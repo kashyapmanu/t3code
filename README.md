@@ -1,3 +1,11 @@
+> [!NOTE]
+> **This is a personal fork built on [Better T3](https://github.com/paolo-auletta/better-t3) by
+> [Paolo Auletta](https://github.com/paolo-auletta).** Better T3's interface design and code are Paolo's
+> work, merged here with the original commit history. It is based on
+> [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, Inc. This fork is unofficial, and neither
+> Paolo nor T3 Tools makes, supports or endorses it. The rest of this README is from Better T3, and
+> its install steps install Paolo's version, not this fork.
+
 <p align="center">
   <img src="./.github/readme/better-t3/logo.svg" width="112" height="112" alt="" />
 </p>
@@ -210,6 +218,7 @@ The [development runbook](./docs/operations/00_development.md#first-checkout) ex
 
 ## Credits
 
+- [Better T3](https://github.com/paolo-auletta/better-t3) by [Paolo Auletta](https://github.com/paolo-auletta), the custom frontend this fork is built on (MIT).
 - [T3 Code](https://github.com/pingdotgg/t3code), the app this is a fork of.
 - [refurnish](https://github.com/maria-rcks/refurnish) by Maria, where the status pill and most of the line icons come from (MIT).
 - [Pierre's icons](https://github.com/pierrecomputer/icons), the solid ones (Apache 2.0).
