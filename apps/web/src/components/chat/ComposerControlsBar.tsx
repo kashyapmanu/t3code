@@ -28,8 +28,8 @@ import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 /**
  * The composer's controls: the model picker, the effort picker (levels and speed) and
- * permissions. A list in the settings panel; one row in the collapsed mobile composer, with an
- * overflow menu for blocks that do not fit.
+ * permissions. A list in the settings panel; the bottom row of a new thread's composer; one row in
+ * the collapsed mobile composer, with an overflow menu for blocks that do not fit.
  */
 // The trigger stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
@@ -54,6 +54,8 @@ export function ComposerControlsBar(props: {
   compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
   composerControlsCollapsed: boolean;
+  /** Lay the controls out in the open, under a new thread's prompt. */
+  inToolbar: boolean;
   composerControlsHidden: boolean;
   restingHiddenBlockCount: number;
   iconOnlyBlockCount: number;
@@ -99,6 +101,7 @@ export function ComposerControlsBar(props: {
     compatibleRuntimeModeOptions,
     handleRuntimeModeChange,
     composerControlsCollapsed,
+    inToolbar,
     composerControlsHidden,
     restingHiddenBlockCount: measuredHiddenBlockCount,
     iconOnlyBlockCount,
@@ -178,7 +181,7 @@ export function ComposerControlsBar(props: {
       compact={false}
       isComposerOwned
       // The trigger grows away from this edge when its model label changes.
-      popupAlign={composerControlsCollapsed ? "start" : "end"}
+      popupAlign={composerControlsCollapsed || inToolbar ? "start" : "end"}
       disabled={providerCatalogPending || isSendBusy}
       multipleModelsEnabled={multipleModelsEnabled}
       multipleModelSelections={multipleModelSelections}
@@ -210,7 +213,9 @@ export function ComposerControlsBar(props: {
       instanceIndicatorBackground={
         composerControlsCollapsed
           ? "color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent)"
-          : "var(--popover)"
+          : inToolbar
+            ? "var(--card)"
+            : "var(--popover)"
       }
       {...(modelPickerIconClassName
         ? { activeProviderIconClassName: modelPickerIconClassName }
@@ -245,6 +250,18 @@ export function ComposerControlsBar(props: {
       <CircleAlertIcon className="size-4" />
       {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
     </ComposerControl>
+  ) : inToolbar ? (
+    <div className="@container flex min-w-0 items-center gap-1">
+      {composerModelPicker}
+      {composerEffortPicker}
+      <div className="ms-auto flex shrink-0 @max-sm:[&_[data-composer-control-label]]:sr-only">
+        {restingBlockDefs.map((def) => (
+          <div key={def.id} className="contents">
+            {def.content}
+          </div>
+        ))}
+      </div>
+    </div>
   ) : !composerControlsCollapsed ? (
     <>
       <ComposerSettingRow label={gt`Model`}>{composerModelPicker}</ComposerSettingRow>

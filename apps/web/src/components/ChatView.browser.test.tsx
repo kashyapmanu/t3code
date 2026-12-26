@@ -1927,6 +1927,52 @@ it("the model's logo opens the chat settings; Escape closes them before it stops
   await expect.element(logo).toHaveAttribute("aria-expanded", "false");
 });
 
+it("a new thread picks its workspace above the prompt, with the model in view", async () => {
+  await page.viewport(1000, 800);
+  using _environment = installFakeEnvironment([]);
+  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: [{ name: "main", current: true, isDefault: true, worktreePath: null }],
+      isRepo: true,
+      hasPrimaryRemote: false,
+      nextCursor: null,
+      totalCount: 1,
+    }),
+  );
+  const draftId = DraftId.make("draft-workspace-first");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-workspace-first"),
+      envMode: "local",
+      workspaceExplicit: true,
+    });
+  await using _app = await openApp(`/draft/${draftId}`);
+  const envMode = () => useComposerDraftStore.getState().getDraftSession(draftId)?.envMode;
+  const workspace = page.getByRole("group", { name: "Workspace" });
+  const newWorktree = workspace.getByRole("button", { name: "New worktree" });
+  await expect.element(newWorktree).toHaveAttribute("aria-pressed", "false");
+  await expect.element(page.getByRole("button", { name: /GPT-5.4/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Permissions/ })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: /^Chat settings/ }))
+    .not.toBeInTheDocument();
+
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("Keep this");
+  await userEvent.click(newWorktree);
+  await expect.element(newWorktree).toHaveAttribute("aria-pressed", "true");
+  expect(envMode()).toBe("worktree");
+  await userEvent.click(newWorktree);
+  expect(envMode()).toBe("worktree");
+
+  await userEvent.click(editor);
+  await userEvent.keyboard("{ControlOrMeta>}{Shift>}x{/Shift}{/ControlOrMeta}");
+  await vi.waitFor(() => expect(envMode()).toBe("local"));
+  await expect.element(editor).toHaveTextContent("Keep this");
+});
+
 // regression: #65493
 it("opening the sidebar sheet with its shortcut closes the composer model picker", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
