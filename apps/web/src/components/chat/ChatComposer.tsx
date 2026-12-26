@@ -545,6 +545,8 @@ export interface ChatComposerProps {
   activeThreadRuns: ReadonlyArray<OrchestrationV2Run>;
   readPromptHistory: () => ComposerPromptHistory;
   forceExpandedOnMobile: boolean;
+  /** A new thread shows its workspace, model and permissions instead of folding them away. */
+  isDraftHero: boolean;
   projectSelectionRequired: boolean;
 
   phase: SessionPhase;
@@ -1498,6 +1500,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isComposerFocused &&
     !hasMultilinePrompt &&
     pendingUserInputs.length === 0;
+  const setupInView = props.isDraftHero && !isComposerCollapsedMobile;
 
   const composerEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const footerStopRef = useRef<ComposerStopHandle>(null);
@@ -3480,12 +3483,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [settingsOpenedOver, setSettingsOpenedOver] = useState<string | null>(null);
   if (
     settingsOpenedOver !== null &&
-    (settingsOpenedOver !== prompt || composerMenusClosed || isComposerCollapsedMobile)
+    (settingsOpenedOver !== prompt ||
+      composerMenusClosed ||
+      isComposerCollapsedMobile ||
+      setupInView)
   ) {
     setSettingsOpenedOver(null);
   }
   // The model picker hangs from its row, so opening it by shortcut opens the list too.
-  const settingsOpen = settingsOpenedOver !== null || isComposerModelPickerOpen;
+  const settingsOpen = !setupInView && (settingsOpenedOver !== null || isComposerModelPickerOpen);
   const closeSettings = () => {
     setSettingsOpenedOver(null);
     setIsComposerModelPickerOpen(false);
@@ -3536,6 +3542,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
         handleRuntimeModeChange={handleRuntimeModeChange}
         composerControlsCollapsed={composerControlsCollapsed}
+        inToolbar={setupInView}
         effortDisplay={settings.effortDisplay}
         composerControlsHidden={composerMenusClosed}
         restingHiddenBlockCount={restingHiddenBlockCount}
@@ -4800,7 +4807,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         flushSync(() => {
           setIsComposerFocused(true);
           // The control sits in the list, and its popup needs the row on screen.
-          if (!isComposerCollapsedMobile) setSettingsOpenedOver(prompt);
+          if (!isComposerCollapsedMobile && !setupInView) setSettingsOpenedOver(prompt);
         });
         const shell = composerFormRef.current?.closest('[data-slot="composer-shell"]');
         const trigger = Array.from(
@@ -5070,6 +5077,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   // One row while the prompt fits beside the buttons; otherwise the prompt takes the full width.
   const composerStacked =
+    setupInView ||
     hasMultilinePrompt ||
     composerAttachmentMediaRow !== null ||
     composerAttachmentFileList !== null ||
@@ -5307,6 +5315,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 !isComposerCollapsedMobile && "bg-card p-2 dark:bg-background/55",
               )}
             >
+              {setupInView ? (
+                <div
+                  ref={onContextHostChange}
+                  data-chat-composer-context="true"
+                  className="col-span-full row-start-1 mb-1 min-w-0 border-border/60 border-b px-1 pt-0.5 pb-2 empty:hidden"
+                />
+              ) : null}
               <div
                 ref={(node) => {
                   setComposerMenuAnchor(node);
@@ -5318,7 +5333,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 }}
                 data-chat-composer-body="true"
                 className={cn(
-                  "relative row-start-1 min-w-0",
+                  "relative min-w-0",
+                  setupInView ? "row-start-2" : "row-start-1",
                   composerStacked
                     ? "col-span-full px-2 pt-1.5 pb-2.5"
                     : "col-start-2 self-center px-1.5",
@@ -5430,7 +5446,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       buildContextClipboardFragment={buildContextClipboardFragmentStable}
                       importContextFragment={importContextFragmentStable}
                       skills={selectedProviderSkills}
-                      className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
+                      className={cn(
+                        showMobilePendingAnswerActions && "max-sm:pb-12",
+                        setupInView && "min-h-18",
+                      )}
                       onChange={onPromptChangeStable}
                       onCommandKeyDown={onComposerCommandKeyStable}
                       onPageScrollKeyDown={onPageScrollKeyDown}
@@ -5538,25 +5557,43 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {composerAttachButton ? (
                     <div
                       data-composer-beside="true"
-                      className={cn("col-start-1", composerStacked ? "row-start-2" : "row-start-1")}
+                      className={cn(
+                        "col-start-1",
+                        setupInView
+                          ? "row-start-3"
+                          : composerStacked
+                            ? "row-start-2"
+                            : "row-start-1",
+                      )}
                     >
                       {composerAttachButton}
+                    </div>
+                  ) : null}
+                  {setupInView ? (
+                    <div
+                      data-composer-beside="true"
+                      data-chat-composer-controls="toolbar"
+                      className="col-start-2 row-start-3 min-w-0 self-center px-1"
+                    >
+                      {composerControls}
                     </div>
                   ) : null}
                   <div
                     data-composer-beside="true"
                     className={cn(
                       "flex min-w-0 items-center gap-1 justify-self-end",
-                      composerStacked
-                        ? "col-span-2 col-start-2 row-start-2"
-                        : "col-start-3 row-start-1",
+                      setupInView
+                        ? "col-start-3 row-start-3"
+                        : composerStacked
+                          ? "col-span-2 col-start-2 row-start-2"
+                          : "col-start-3 row-start-1",
                       showMobilePendingAnswerActions &&
                         keys.length === 0 &&
                         speechInput.state.phase === "idle" &&
                         "hidden sm:flex",
                     )}
                   >
-                    {isComposerCollapsedMobile || pendingPrimaryAction ? null : (
+                    {isComposerCollapsedMobile || setupInView || pendingPrimaryAction ? null : (
                       <ComposerSettingsButton
                         panelId={settingsPanelId}
                         open={settingsOpen}
@@ -5672,7 +5709,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
 
-            {isComposerCollapsedMobile ? null : (
+            {isComposerCollapsedMobile || setupInView ? null : (
               <div
                 ref={settingsPanelRef}
                 id={settingsPanelId}
