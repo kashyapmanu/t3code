@@ -45,3 +45,16 @@ when something would be lost. Otherwise decide, and explain it in the report.
 
 Short and plain: what is new in T3 Code, what was kept, what was restyled, how it was checked, the
 commit that was pushed, and anything you could not verify.
+
+## Building into a folder by hand
+
+If the desktop app loads a frontend folder directly, `scripts/custom-frontend/build.sh` rebuilds it
+once, without the updater. Merge the installed release first, then run:
+
+```sh
+scripts/custom-frontend/build.sh
+```
+
+It installs into the sibling `<repo>-build` folder, or the one given with `--target DIR`, and the app
+reloads. The build it replaces stays in `<folder>.prev`; `--rollback` swaps the two. `--force` builds
+when the installed release isn't merged yet, but does not skip the typecheck. `--help` lists the rest.
