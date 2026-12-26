@@ -38,6 +38,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
+import { ThreadDetailsOpenRow } from "./ThreadDetailsOpenRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 import { GitHubActivitySettingsRows } from "./GitHubActivitySettingsRows";
 
@@ -365,6 +366,7 @@ export function AppearanceSettingsPanel() {
             </div>
           }
         />
+        <ThreadDetailsOpenRow />
         <ThreadDetailsItemsRow />
         <SidebarRowLayoutRow />
         <GitHubActivitySettingsRows />

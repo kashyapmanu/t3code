@@ -18,6 +18,10 @@ import {
   type LinkedThreadSurface,
 } from "./linkedThreadSurface";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
+import {
+  onThreadDetailsOpenByDefaultChange,
+  threadDetailsOpenByDefault,
+} from "./threadDetailsPreferences";
 import type { ChatFileAttachment } from "./types";
 
 const RIGHT_PANEL_KINDS = [
@@ -335,10 +339,10 @@ const EMPTY_THREAD_STATE: ThreadRightPanelState = {
   surfaces: [],
 };
 
-const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
-  inlineOpen: true,
+const defaultThreadPanelVisibility = (): ThreadPanelVisibility => ({
+  inlineOpen: threadDetailsOpenByDefault(),
   popoverOpen: false,
-};
+});
 
 const singletonSurface = (
   kind: Exclude<
@@ -556,9 +560,9 @@ const updateThreadPanelVisibilityMap = (
   threadKey: string,
   updater: (current: ThreadPanelVisibility) => ThreadPanelVisibility,
 ): Record<string, ThreadPanelVisibility> => {
-  const current = byThreadKey[threadKey] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
+  const current = byThreadKey[threadKey] ?? defaultThreadPanelVisibility();
   const next = updater(current);
-  if (next.inlineOpen && !next.popoverOpen) {
+  if (next.inlineOpen === threadDetailsOpenByDefault() && !next.popoverOpen) {
     if (!(threadKey in byThreadKey)) return byThreadKey;
     const { [threadKey]: _removed, ...rest } = byThreadKey;
     return rest;
@@ -1845,7 +1849,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         threadPanelVisibilityByThreadKey: Object.fromEntries(
           Object.entries(state.threadPanelVisibilityByThreadKey).flatMap(
             ([threadKey, visibility]) =>
-              visibility.inlineOpen ? [] : [[threadKey, { inlineOpen: false, popoverOpen: false }]],
+              visibility.inlineOpen === threadDetailsOpenByDefault()
+                ? []
+                : [[threadKey, { inlineOpen: visibility.inlineOpen, popoverOpen: false }]],
           ),
         ),
         terminalObservationsByThreadKey: Object.fromEntries(
@@ -1894,6 +1900,11 @@ useRightPanelStore.subscribe((next, previous) => {
   }
 });
 
+// A new default applies to every thread, including ones shown or hidden by hand before.
+onThreadDetailsOpenByDefaultChange(() =>
+  useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} }),
+);
+
 // Navigates once the open is stored, so the page it leads to reads the new panel.
 useRightPanelStore.subscribe(() => {
   const show = openedPanelPage;
@@ -1938,8 +1949,8 @@ function selectThreadPanelVisibility(
   byThreadKey: Record<string, ThreadPanelVisibility>,
   ref: ScopedThreadRef | null | undefined,
 ): ThreadPanelVisibility {
-  if (!ref) return DEFAULT_THREAD_PANEL_VISIBILITY;
-  return byThreadKey[scopedThreadKey(ref)] ?? DEFAULT_THREAD_PANEL_VISIBILITY;
+  if (!ref) return defaultThreadPanelVisibility();
+  return byThreadKey[scopedThreadKey(ref)] ?? defaultThreadPanelVisibility();
 }
 
 export function selectThreadPanelOpen(

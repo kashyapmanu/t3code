@@ -338,6 +338,7 @@ import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
+import { ReadAloudShortcut } from "./chat/ReadAloudShortcut";
 import {
   resolveProviderMentionSkillsForCwd,
   resolveProvidersForCwd,
@@ -4839,6 +4840,7 @@ export default function ChatView(props: ChatViewProps) {
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
 
+                <ReadAloudShortcut />
                 <ThreadDetailsPanelHost
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}

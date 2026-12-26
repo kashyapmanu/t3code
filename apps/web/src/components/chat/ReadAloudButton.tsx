@@ -67,6 +67,7 @@ function EnabledReadAloudButton({
             variant={reading ? "ghost" : "ghost-muted"}
             aria-label={label}
             aria-pressed={reading}
+            data-read-aloud-button
             onClick={async () => {
               await readAloudController.toggle(id, text, settings, {
                 windowsDrivePaths,

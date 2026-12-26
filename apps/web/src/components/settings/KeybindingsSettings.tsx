@@ -1,4 +1,5 @@
 import { defaultRegionKey, useRegionShortcut } from "../files/regionShortcut";
+import { defaultReadAloudKey, useReadAloudShortcut } from "../../speech/readAloudShortcut";
 import { shortcutConflictKey } from "../../keybindings";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -115,16 +116,34 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-function RegionKeybinding({ rows }: { rows: ReadonlyArray<KeybindingRow> }) {
+/** A shortcut for a command that only this client has, kept on this device. */
+function DeviceKeybinding({
+  rows,
+  title,
+  description,
+  inputLabel,
+  changeLabel,
+  binding: { shortcut, key, setKey },
+  defaultKey,
+  otherShortcut,
+}: {
+  rows: ReadonlyArray<KeybindingRow>;
+  title: string;
+  description: string;
+  inputLabel: string;
+  changeLabel: string;
+  binding: ReturnType<typeof useRegionShortcut>;
+  defaultKey: string;
+  otherShortcut: KeybindingShortcut;
+}) {
   const gt = useGT();
-  const { shortcut, key, setKey } = useRegionShortcut();
   const [recording, setRecording] = useState(false);
   const [warning, setWarning] = useState("");
   return (
     <SettingsGroup>
       <SettingsRow
-        title={gt`Comment on a region`}
-        description={warning || gt`File previews, This device only`}
+        title={title}
+        description={warning || description}
         control={
           <div className="flex items-center gap-2">
             {recording ? (
@@ -132,7 +151,7 @@ function RegionKeybinding({ rows }: { rows: ReadonlyArray<KeybindingRow> }) {
                 autoFocus
                 readOnly
                 className="w-40"
-                aria-label={gt`Region shortcut`}
+                aria-label={inputLabel}
                 placeholder={gt`Press shortcut`}
                 onBlur={() => {
                   setRecording(false);
@@ -158,6 +177,7 @@ function RegionKeybinding({ rows }: { rows: ReadonlyArray<KeybindingRow> }) {
                     return;
                   }
                   if (
+                    shortcutConflictKey(otherShortcut) === shortcutConflictKey(parsed) ||
                     rows.some(
                       (row) =>
                         !row.isUnassigned &&
@@ -174,19 +194,15 @@ function RegionKeybinding({ rows }: { rows: ReadonlyArray<KeybindingRow> }) {
                 }}
               />
             ) : (
-              <button
-                type="button"
-                aria-label={gt`Change region shortcut`}
-                onClick={() => setRecording(true)}
-              >
+              <button type="button" aria-label={changeLabel} onClick={() => setRecording(true)}>
                 <KeybindingPill shortcut={shortcut} />
               </button>
             )}
-            {key !== defaultRegionKey && (
+            {key !== defaultKey && (
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setKey(defaultRegionKey)}
+                onClick={() => setKey(defaultKey)}
               >{gt`Reset`}</Button>
             )}
           </div>
@@ -1655,11 +1671,15 @@ export function KeybindingsSettingsPanel() {
   }
   const whenVariables = buildWhenVariableOptions();
   const { commandOptions, allRows } = useKeybindingCatalog();
-  const showRegion = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => "comment on a region annotate file preview pdf image html".includes(word));
+  const regionShortcut = useRegionShortcut();
+  const readAloudShortcut = useReadAloudShortcut();
+  const queryWords = query.trim().toLowerCase().split(/\s+/);
+  const showRegion = queryWords.every((word) =>
+    "comment on a region annotate file preview pdf image html".includes(word),
+  );
+  const showReadAloud = queryWords.every((word) =>
+    "read aloud reply message speech voice listen pause resume".includes(word),
+  );
   const rows = filterKeybindingRows(allRows, query, m);
   const groups = groupKeybindingRows(rows);
   // Building every row takes a long frame, so the page opens at once and the list fills in
@@ -1842,7 +1862,30 @@ export function KeybindingsSettingsPanel() {
         </div>
       </SettingsSection>
 
-      {showRegion && <RegionKeybinding rows={allRows} />}
+      {showRegion && (
+        <DeviceKeybinding
+          rows={allRows}
+          title={gt`Comment on a region`}
+          description={gt`File previews, This device only`}
+          inputLabel={gt`Region shortcut`}
+          changeLabel={gt`Change region shortcut`}
+          binding={regionShortcut}
+          defaultKey={defaultRegionKey}
+          otherShortcut={readAloudShortcut.shortcut}
+        />
+      )}
+      {showReadAloud && (
+        <DeviceKeybinding
+          rows={allRows}
+          title={gt`Read aloud`}
+          description={gt`Reads the reply on screen, then pauses and resumes it. This device only.`}
+          inputLabel={gt`Read aloud shortcut`}
+          changeLabel={gt`Change read aloud shortcut`}
+          binding={readAloudShortcut}
+          defaultKey={defaultReadAloudKey}
+          otherShortcut={regionShortcut.shortcut}
+        />
+      )}
       {!canWriteSettings ? (
         <p className="text-xs text-muted-foreground">
           {projectScoped
@@ -1872,7 +1915,7 @@ export function KeybindingsSettingsPanel() {
           <KeybindingsGroupsSkeleton />
         ) : shownGroups.length > 0 ? (
           <KeybindingsGroups groups={shownGroups} savingCommand={savingCommand} {...rowActions} />
-        ) : showRegion ? null : (
+        ) : showRegion || showReadAloud ? null : (
           <SettingsGroup>
             <div className="px-4 py-12 text-center text-sm text-muted-foreground">
               <T>No keybindings match your search.</T>
