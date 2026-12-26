@@ -1,3 +1,4 @@
+import { useComposerHandleContext } from "~/composerHandleContext";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
@@ -63,6 +64,7 @@ export function AssistantSelectionToolbar({
     readonly read: (messageId: MessageId, node: Node, offset: number) => void;
   };
 }) {
+  const composer = useComposerHandleContext();
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
     placement: Pick<
@@ -264,6 +266,7 @@ export function AssistantSelectionToolbar({
     readFromHere?.read(messageId, range.startContainer, range.startOffset);
     view.getSelection()?.removeAllRanges();
     dismiss();
+    composer?.current?.focus();
   };
   if (!onCite && !onAskInSideChat && !onAskInMainThread && !readable) return null;
   return createPortal(

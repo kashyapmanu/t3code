@@ -1,3 +1,4 @@
+import { useComposerHandleContext } from "~/composerHandleContext";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
@@ -47,6 +48,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const composer = useComposerHandleContext();
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
@@ -62,8 +64,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
           onClick={(event) => {
             const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
-            if (reading)
-              void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+            if (!reading) return;
+            composer?.current?.focus();
+            void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
           }}
         >
           <AssistantCitationSource

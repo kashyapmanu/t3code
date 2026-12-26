@@ -1,3 +1,4 @@
+import { useComposerHandleContext } from "~/composerHandleContext";
 import { useEffect, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { Volume2Icon } from "lucide-react";
@@ -49,6 +50,7 @@ function EnabledReadAloudButton({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loading the environment's local model while replies are on screen hides its startup from the first click.
   useEffect(() => warmReadAloud(settings), [settings]);
   const gt = useGT();
+  const composer = useComposerHandleContext();
   const reading = action !== "read";
   const label =
     action === "stop" || action === "cancel"
@@ -69,6 +71,7 @@ function EnabledReadAloudButton({
             aria-pressed={reading}
             data-read-aloud-button
             onClick={async () => {
+              composer?.current?.focus();
               await readAloudController.toggle(id, text, settings, {
                 windowsDrivePaths,
                 appOrigins: threadLinkOrigins(environmentId),

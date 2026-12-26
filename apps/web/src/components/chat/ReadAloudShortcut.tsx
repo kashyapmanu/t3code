@@ -1,3 +1,4 @@
+import { useComposerHandleContext } from "~/composerHandleContext";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { useEffect, useEffectEvent } from "react";
 
@@ -12,8 +13,7 @@ const SIDE_CHAT = "[data-side-chat-pane]";
  * The read-aloud button of the reply on screen: the lowest one in view, or else the end of a
  * long reply that runs past the bottom. The list reuses its rows, so DOM order says nothing.
  */
-function readAloudButtonInView(document: Document, target: EventTarget | null) {
-  const pane = isElementOfAnyWindow(target) ? target.closest(SIDE_CHAT) : null;
+function readAloudButtonInView(document: Document, pane: Element | null) {
   const buttons = [
     ...(pane ?? document).querySelectorAll<HTMLButtonElement>("[data-read-aloud-button]"),
   ]
@@ -30,7 +30,8 @@ function readAloudButtonInView(document: Document, target: EventTarget | null) {
 }
 
 /** Reads the reply on screen aloud; while one is read, pauses and resumes it. */
-export function ReadAloudShortcut() {
+export function ReadAloudShortcut({ pane = null }: { pane?: Element | null | undefined }) {
+  const composer = useComposerHandleContext();
   const view = useOwnerWindow();
   const { shortcut } = useReadAloudShortcut();
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
@@ -43,19 +44,20 @@ export function ReadAloudShortcut() {
       view.document.querySelector('[aria-modal="true"]')
     )
       return;
+    const targetPane = isElementOfAnyWindow(event.target) ? event.target.closest(SIDE_CHAT) : null;
+    if (targetPane !== pane) return;
     const { status } = readAloudController.getSnapshot();
     const reading = status === "playing" || status === "loading";
     const button =
-      reading || status === "paused"
-        ? undefined
-        : readAloudButtonInView(view.document, event.target);
+      reading || status === "paused" ? undefined : readAloudButtonInView(view.document, pane);
     if (!reading && status !== "paused" && !button) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
     if (reading) readAloudController.pause();
     else if (status === "paused") void readAloudController.resume();
-    else button?.click();
+    else return button?.click();
+    composer?.current?.focus();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the read-aloud key in the window that shows the chat
   useEffect(() => {
