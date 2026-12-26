@@ -5632,7 +5632,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             {isComposerCollapsedMobile ? null : (
               <div
                 data-chat-composer-footer="true"
-                className="flex min-w-0 items-center gap-2 px-2 py-1"
+                // Important: themes made for stock T3 Code shrink the footer to sit beside the
+                // text box, but here it is a row of its own.
+                className="ml-0! flex min-w-0 flex-[1_0_100%]! items-center gap-2 px-2! py-1"
               >
                 <div
                   ref={onContextHostChange}
