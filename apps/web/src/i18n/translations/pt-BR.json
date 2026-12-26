@@ -2883,6 +2883,7 @@
   "a1ebe663f55465b5": "Executar em",
   "3ee53199085cd423": ["Contexto de execução: ", ["context"]],
   "e7fa4b36cd271dda": "Balanceamento automático",
+  "98b28d934fd1a647": "Pasta",
   "0835c108d19201de": "Executar em",
   "b969a1b480d68ad4": "Workspace",
   "cf13d3cec58613fb": "No project",
@@ -4429,6 +4430,7 @@
   "aa043d5d3cbc027c": "Usar prompt sugerido",
   "6f4555929091e289": "Proteger chave",
   "c26bcadea290b1d5": ["Proteger todas (", ["count"], ")"],
+  "bd1e1a11a5f7c8ae": "Configurações do chat",
   "f8f53a7be3e36bb7": ["Mudar para", " ", { "i": 1, "v": "v" }],
   "bb5a5ea74c0d66a4": "Fast e Ultrafast não estão disponíveis com esta conexão do ChatGPT. Use um login existente do Codex CLI para as opções de velocidade que sua conta permite.",
   "5c0eb4217bb673bd": "Usando o plano do ChatGPT",
@@ -5743,6 +5745,8 @@
       { "one": ["Esse prompt foi restaurado ou excluído antes de ", ["count"], " imagem terminar de ser salva. Anexe-a novamente se ainda precisar dela."], "other": ["Esse prompt foi restaurado ou excluído antes de ", ["count"], " imagens terminarem de ser salvas. Anexe-as novamente se ainda precisar delas."] }
     ]
   ],
+  "26950b0e9cb51495": "Recompile seu frontend personalizado",
+  "055fdd0962e39e00": ["O app está na versão ", ["installedVersion"], ", este frontend foi compilado para a versão ", ["buildVersion"]],
   "c9cebcbb002b8170": "Manter os anexos nesta máquina",
   "57c5c4fe882f1167": "Remova os anexos antes de escolher o roteamento automático e depois anexe-os na máquina selecionada.",
   "f7f2709e6c390635": "Não foi possível trocar de máquina",

@@ -2204,7 +2204,10 @@ export function deriveMessagesTimelineRows(
     locale?: string;
     timelineEntries: ReadonlyArray<TimelineEntry>;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
-    /** The status pill names the subagents a run waits on, so the timeline does not repeat them. */
+    /**
+     * The status pill names the subagents a run waits on, so the timeline does not repeat them. In
+     * Zen it also holds the timer and the latest thought, so the timeline shows no live row.
+     */
     workingStatusDocked?: boolean;
     latestRun?: TimelineLatestRun | null;
     cutOffRun?: CutOffRun | undefined;
@@ -3360,9 +3363,21 @@ export function deriveMessagesTimelineRows(
     });
   }
   const setupShowsInWorkingRow = setupHandedOff && input.worktreeSetup?.phase === "running";
+  const activityOnlyInPill =
+    input.toolCallVisibility === "zen" && input.workingStatusDocked === true;
+  // A worktree setup is drawn under or inside the working row, so that row stays with it.
+  const setupNeedsWorkingRow = setupOwnsWorkingSlot || setupShowsInWorkingRow;
+  const shownRows = activityOnlyInPill
+    ? nextRows.filter(
+        (row) =>
+          !(row.kind === "working" && !setupNeedsWorkingRow) &&
+          // One with a group opens the failed calls under it.
+          !(row.kind === "thinking" && row.groupId === undefined),
+      )
+    : nextRows;
   const result = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(
-      setupShowsInWorkingRow ? nextRows : joinWorkingRowWithUpdates(nextRows),
+      setupShowsInWorkingRow ? shownRows : joinWorkingRowWithUpdates(shownRows),
       timelineEntries,
       collapsedFoldMemberIds,
     ),

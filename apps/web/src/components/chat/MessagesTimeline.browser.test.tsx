@@ -1280,6 +1280,81 @@ describe("MessagesTimeline messages", () => {
     expect(shortfalls).toEqual(shortfalls.map(() => 0));
   });
 
+  it.each([
+    { size: "long", lines: 80 },
+    { size: "short", lines: 2 },
+  ])("in Zen, a $size answer that arrives shows its first line", async ({ size, lines }) => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, toolCallVisibility: "zen" });
+    using _settings = {
+      [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+    };
+    const props = baseProps();
+    const runId = RunId.make("run-zen");
+    const history = [
+      message("Earlier question.", {}, "question-0"),
+      message("Earlier answer.\n\n".repeat(60), { role: "assistant" }, "answer-0"),
+      message("Latest question.", { runId }, "question-1"),
+    ];
+    const run = { runId, startedAt: CREATED_AT, requestedAt: CREATED_AT };
+    function Harness({ done }: { done: boolean }) {
+      const [following, setFollowing] = useState(true);
+      return (
+        <div style={{ height: 700, width: 900, display: "flex", flexDirection: "column" }}>
+          <MessagesTimeline
+            {...props}
+            liveFollowEnabled={following}
+            onViewportAttach={(viewport) =>
+              viewport.subscribe((navigation) => {
+                if (navigation.source === "command" && navigation.releasesFollow)
+                  setFollowing(false);
+              })
+            }
+            isWorking={!done}
+            runningRunId={done ? null : runId}
+            latestRun={
+              done
+                ? { ...run, status: "completed", completedAt: CREATED_AT }
+                : { ...run, status: "running", completedAt: null }
+            }
+            timelineEntries={
+              done
+                ? [
+                    ...history,
+                    message(
+                      `First line.\n\n${"Answer line.\n\n".repeat(lines)}`,
+                      { role: "assistant", runId },
+                      "answer-1",
+                    ),
+                  ]
+                : history
+            }
+          />
+        </div>
+      );
+    }
+    await using screen = await render(<Harness done={false} />);
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const distance = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    await vi.waitFor(() => {
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      expect(distance()).toBeLessThanOrEqual(1);
+    });
+
+    await screen.rerender(<Harness done />);
+    await vi.waitFor(() => {
+      const top =
+        page.getByText("First line.").element().getBoundingClientRect().top -
+        viewport.getBoundingClientRect().top;
+      expect(top).toBeGreaterThanOrEqual(0);
+      if (size === "long") {
+        expect(top).toBeLessThan(80);
+        expect(distance()).toBeGreaterThan(100);
+      } else {
+        expect(distance()).toBeLessThanOrEqual(1);
+      }
+    });
+  });
+
   it("opens at the last user message and lets go of the end when the reply overflows", async () => {
     using _settings = openThreadsAtLastUserMessage();
     const props = baseProps();

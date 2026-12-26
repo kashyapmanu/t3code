@@ -6,6 +6,7 @@ import { useGT } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl } from "./ComposerControl";
+import { ComposerSettingRow } from "./ComposerSettingRow";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
@@ -26,9 +27,9 @@ import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 /**
- * The composer footer controls: the model picker, the effort picker beside it (levels and
- * speed), permissions and the overflow menu for blocks that do not fit. Rendered in the
- * expanded footer or the resting controls host.
+ * The composer's controls: the model picker, the effort picker (levels and speed) and
+ * permissions. A list in the settings panel; one row in the collapsed mobile composer, with an
+ * overflow menu for blocks that do not fit.
  */
 // The trigger stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
@@ -209,7 +210,7 @@ export function ComposerControlsBar(props: {
       instanceIndicatorBackground={
         composerControlsCollapsed
           ? "color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent)"
-          : "var(--contrast-input)"
+          : "var(--popover)"
       }
       {...(modelPickerIconClassName
         ? { activeProviderIconClassName: modelPickerIconClassName }
@@ -218,6 +219,15 @@ export function ComposerControlsBar(props: {
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
       {...(onAddProvider ? { onAddProvider } : {})}
+    />
+  );
+  const composerEffortPicker = (
+    <ComposerEffortPicker
+      traits={traitsInput}
+      effortDisplay={props.effortDisplay}
+      size={controlSize}
+      disabled={providerCatalogPending || isSendBusy}
+      hidden={composerControlsHidden}
     />
   );
   return showProviderUnavailable ? (
@@ -235,16 +245,22 @@ export function ComposerControlsBar(props: {
       <CircleAlertIcon className="size-4" />
       {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
     </ComposerControl>
+  ) : !composerControlsCollapsed ? (
+    <>
+      <ComposerSettingRow label={gt`Model`}>{composerModelPicker}</ComposerSettingRow>
+      <ComposerSettingRow label={gt`Effort`}>{composerEffortPicker}</ComposerSettingRow>
+      <ComposerSettingRow label={gt`Permissions`}>
+        {restingBlockDefs.map((def) => (
+          <div key={def.id} className="contents">
+            {def.content}
+          </div>
+        ))}
+      </ComposerSettingRow>
+    </>
   ) : (
     <>
       {composerModelPicker}
-      <ComposerEffortPicker
-        traits={traitsInput}
-        effortDisplay={props.effortDisplay}
-        size={controlSize}
-        disabled={providerCatalogPending || isSendBusy}
-        hidden={composerControlsHidden}
-      />
+      {composerEffortPicker}
       <>
         {restingBlockDefs.map((def, index) => {
           const hidden = index >= restingBlockDefs.length - restingHiddenBlockCount;

@@ -19,6 +19,10 @@ Configure **Settings → Chat → Tool calls in chat** (web and desktop) or **Se
 | **Hide all**           | Hides every tool call and shows **Thinking** while the agent works.                                                                                       |
 | **Zen**                | Also hides intermediate agent messages, showing only your prompt and the agent's final reply once the turn ends (plus any reply finished before a steer). |
 
+In Zen on web and desktop, the pill above the message box shows what the agent is doing and for how long. Select it to see the latest thought and the steps so far.
+
+When a long reply arrives while you are at the end of the chat, Zen on web and desktop scrolls to its first line. Select **Scroll to end** to jump to the end.
+
 Approvals, questions, and errors are always shown. On web and desktop, opening Find temporarily reveals hidden intermediate messages.
 
 ## Screen reader announcements

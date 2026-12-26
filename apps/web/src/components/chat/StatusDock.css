@@ -375,6 +375,42 @@ button[data-activity="main"]:enabled,
 [data-activity="command"] code {
   font-size: 11px;
 }
+[data-activity="thought"] {
+  padding: 4px 4px 6px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+[data-activity="steps"] {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 168px;
+  margin-bottom: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    height: 24px;
+    padding-inline: 4px;
+  }
+  & svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+}
 @keyframes activity-reveal {
   from {
     opacity: 0;

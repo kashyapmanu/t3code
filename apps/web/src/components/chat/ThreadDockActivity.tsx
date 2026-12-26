@@ -13,17 +13,21 @@ import { CheckIcon, CircleAlertIcon, FileDiffIcon, TerminalIcon } from "lucide-r
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from "react";
 
 import { tickTextContent } from "~/lib/tickTextContent";
-import { useQuietThreadVisibleTurnItemsValue } from "../../state/entities";
+import { useClientSettings } from "../../hooks/useSettings";
+import {
+  useQuietThreadVisibleTurnItemsValue,
+  useThreadVisibleTurnItems,
+} from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { AgentElapsed } from "./AgentElapsed";
-import { useCloseOnOutsidePress } from "./StatusDockCard";
+import { useCloseOnEscape, useCloseOnOutsidePress } from "./StatusDockCard";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { liveWorkEntryLabel } from "./MessagesTimeline.logic";
-import { type ThreadDockStep, threadDockStep } from "./ThreadDockActivity.logic";
+import { type ThreadDockStep, threadDockHistory, threadDockStep } from "./ThreadDockActivity.logic";
 import {
   ThreadBackgroundLabel,
   ThreadBackgroundRows,
@@ -89,6 +93,57 @@ function Diff({ totals }: { totals: TurnChanges["totals"] }) {
   );
 }
 
+/** Reads streamed text, so it is mounted only while the pill is open. */
+function RunHistory({
+  activity,
+  threadRef,
+  currentStepId,
+  windowsHost,
+}: {
+  activity: ThreadDockActivity;
+  /** Named in the pill itself, so the list leaves it out. */
+  currentStepId: string | undefined;
+  threadRef: ScopedThreadRef | null;
+  windowsHost: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { thought, steps: allSteps } = threadDockHistory(
+    useThreadVisibleTurnItems(threadRef),
+    activity.runId,
+    m,
+  );
+  const steps = allSteps.filter((entry) => entry.id !== currentStepId);
+  return (
+    <>
+      <p data-activity="thought" dir="auto">
+        {thought ?? gt`Thinking`}
+      </p>
+      {steps.length > 0 ? (
+        // Reversed, so it opens at the newest step and stays there while more arrive.
+        <div data-activity="steps" role="group" aria-label={gt`Steps so far`} tabIndex={0}>
+          <ol>
+            {steps.map((entry) => (
+              <li key={entry.id}>
+                <TraceSignal pattern={tracePattern(workEntryIconName(entry))} />
+                <span className="truncate" dir="auto">
+                  {liveWorkEntryLabel(
+                    entry,
+                    activity.workspaceRoot,
+                    entry.toolLifecycleStatus === "inProgress",
+                    m,
+                    windowsHost,
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * The working pill: what the agent does and for how long. A press opens the command it runs, the
  * files it changed and its agents. Waiting, it names what for. Once done, it sums the run up for a
@@ -139,7 +194,11 @@ export function ThreadDockActivityFace({
     tool?.itemType === "command_execution" && tool.command
       ? commandDisplayText(tool.command)
       : null;
+  const zen = useClientSettings((settings) => settings.toolCallVisibility === "zen");
+  // Zen leaves the chat to the messages, so the pill is the one place that tells how the run goes.
+  const showHistory = zen && activity.working && activity.label === null;
   const detail =
+    showHistory ||
     command !== null ||
     showChanges ||
     background !== null ||
@@ -147,6 +206,7 @@ export function ThreadDockActivityFace({
     (done && agents.length > 0);
   const open = toggled && detail;
   useCloseOnOutsidePress(ref, open, () => setToggled(false));
+  useCloseOnEscape(ref, open);
 
   const runAgents = activity.working || done ? agents : [];
   const openThread = activity.onOpenThread;
@@ -178,7 +238,9 @@ export function ThreadDockActivityFace({
       data-thread-status={done ? "done" : waiting ? "waiting" : "working"}
       data-expanded={
         open
-          ? command !== null || (background !== null && background.commands.length > 0)
+          ? showHistory ||
+            command !== null ||
+            (background !== null && background.commands.length > 0)
             ? "wide"
             : ""
           : undefined
@@ -187,6 +249,14 @@ export function ThreadDockActivityFace({
     >
       {open ? (
         <div data-activity="details">
+          {showHistory ? (
+            <RunHistory
+              activity={activity}
+              threadRef={threadRef}
+              currentStepId={step?.id}
+              windowsHost={windowsHost}
+            />
+          ) : null}
           {command === null ? null : (
             <div data-activity="command">
               <TerminalIcon aria-hidden />

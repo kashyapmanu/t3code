@@ -86,16 +86,13 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         ) : (
           <FolderIcon className="size-3.5" />
         )}
-        {/* A started thread cannot change its folder, so the icon says it and the tooltip names it. */}
-        {forceNewWorktree ? (
-          <ComposerContextLabel>
+        <ComposerContextLabel>
+          {forceNewWorktree ? (
             <bdi dir="ltr">{resolveEnvModeLabel("worktree", m)}</bdi>
-          </ComposerContextLabel>
-        ) : (
-          <span className="sr-only">
-            {resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)}
-          </span>
-        )}
+          ) : (
+            resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
+          )}
+        </ComposerContextLabel>
       </span>
     );
 

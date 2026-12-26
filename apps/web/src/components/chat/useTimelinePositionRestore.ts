@@ -214,6 +214,101 @@ export function startTimelinePositionRestore({
   return stop;
 }
 
+// The list mounts and measures a new row within a few frames of its data.
+const ROW_MOUNT_MAX_FRAMES = 12;
+
+/**
+ * An answer that arrives whole would leave the reader at its last line. One taller than the
+ * viewport takes follow from the end and scrolls to its first line; a shorter one is all in
+ * view at the end, so follow keeps it. Any navigation on the viewport stops the scroll.
+ */
+export function startAnswerScroll({
+  list,
+  viewport,
+  rowId,
+  bottomInset,
+  animated,
+  onLeftEnd,
+  onAnchored,
+  onDone,
+}: {
+  readonly list: LegendListRef;
+  readonly viewport: TimelineViewport;
+  readonly rowId: string;
+  /** What the composer covers at the bottom of the viewport. */
+  readonly bottomInset: number;
+  readonly animated: boolean;
+  readonly onLeftEnd: () => void;
+  readonly onAnchored: (target: TimelineRowTarget) => void;
+  readonly onDone: () => void;
+}): () => void {
+  const target: TimelineRowTarget = { rowId, offsetWithinRow: -CHAT_LIST_ANCHOR_OFFSET };
+  let stopped = false;
+  let frame: number | null = null;
+  let release = () => {};
+  const stop = () => {
+    stopped = true;
+    if (frame !== null) cancelAnimationFrame(frame);
+    release();
+  };
+  const scrollToStart = (index: number) => {
+    // Before the scroll: whatever else follows the end must not pull the view back down.
+    viewport.navigate({ releasesFollow: true });
+    onLeftEnd();
+    const releaseScrollHold = viewport.holdProgrammaticScroll();
+    const unsubscribe = viewport.subscribe(() => {
+      stop();
+      void list.scrollToOffset({ offset: viewport.scrollNode.scrollTop, animated: false });
+      onDone();
+    });
+    release = () => {
+      releaseScrollHold();
+      unsubscribe();
+    };
+    void Promise.resolve(
+      list.scrollToIndex({
+        index,
+        animated,
+        viewPosition: 0,
+        viewOffset: -target.offsetWithinRow,
+      }),
+    )
+      .then(() =>
+        settleListScroll(
+          list,
+          (element) => {
+            const offset = rowTargetOffset(list, element, target);
+            return offset === undefined ? undefined : Math.min(offset, measuredEndOffset(element));
+          },
+          () => stopped,
+        ),
+      )
+      .then(() => {
+        if (stopped) return;
+        stop();
+        onAnchored(target);
+        onDone();
+      });
+  };
+  const measure = (framesLeft: number) => {
+    frame = null;
+    const state = list.getState();
+    const index = state.indexByKey(rowId);
+    const height =
+      index === undefined ? 0 : (state.elementAtIndex(index)?.getBoundingClientRect().height ?? 0);
+    if (index === undefined || height === 0) {
+      if (framesLeft === 0) return onDone();
+      frame = requestAnimationFrame(() => measure(framesLeft - 1));
+      return;
+    }
+    const visibleHeight = viewport.scrollNode.clientHeight - bottomInset;
+    if (height + CHAT_LIST_ANCHOR_OFFSET <= visibleHeight) return onDone();
+    scrollToStart(index);
+  };
+  frame = requestAnimationFrame(() => measure(ROW_MOUNT_MAX_FRAMES));
+  return stop;
+}
+
 /**
  * Images and other late content resize rows after the restore landed: a short
  * reply grows until the target is reachable, and the list header can grow above

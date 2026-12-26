@@ -5,11 +5,14 @@ import {
   type RefObject,
   useEffect,
   useEffectEvent,
+  useRef,
 } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { ESCAPE_LAYER_SELECTOR } from "./composerFocusRedirect";
+import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import "./StatusDock.css";
 
 /** The surface of a notice, which stands on its own between the status pill and the composer. */
@@ -40,7 +43,10 @@ export function useCloseOnOutsidePress(
   const onPress = useEffectEvent((event: PointerEvent) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (ref.current?.closest('[data-activity="frame"]')?.contains(target)) return;
+    const element = ref.current;
+    if ((element?.closest('[data-activity="frame"]') ?? element)?.contains(target)) return;
+    // Its toggle closes it by itself.
+    if (element?.id && target.closest(`[aria-controls="${CSS.escape(element.id)}"]`)) return;
     // Its own tooltips render in portals.
     if (target.closest("[data-base-ui-portal]")) return;
     close();
@@ -52,6 +58,61 @@ export function useCloseOnOutsidePress(
     ownerDocument.addEventListener("pointerdown", onPress, true);
     return () => ownerDocument.removeEventListener("pointerdown", onPress, true);
   }, [open, ref]);
+}
+
+/** What is open in the pill or over the composer. Escape closes it before it may stop the agent. */
+export const DOCK_ESCAPE_LAYER_SELECTOR =
+  "[data-thread-status][data-expanded], [data-dock-card][data-open], [data-dock-notices][data-open], [data-composer-settings][data-open]";
+
+/**
+ * Closes what `ref` holds open on Escape, through its own toggle inside it or the one that names it
+ * in `aria-controls`. It listens on the document, so
+ * inner handlers go first and the chat's window listener sees the key as taken.
+ */
+export function useCloseOnEscape(ref: RefObject<HTMLElement | null>, active: boolean) {
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const element = ref.current;
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      !element?.matches(DOCK_ESCAPE_LAYER_SELECTOR) ||
+      // A notice or dictation can take the pill's place while it stays open.
+      !element.checkVisibility()
+    )
+      return;
+    const doc = element.ownerDocument;
+    if (getTerminalFocusOwner(doc) !== null) return;
+    // A menu or dialog over the pill, or thread find in the same chat, takes the key first.
+    const pane = (event.target as Element).closest("[data-side-chat-pane]");
+    const findOpen = [...doc.querySelectorAll("[data-thread-find-bar]")].some(
+      (bar) => !bar.closest("[inert]") && bar.closest("[data-side-chat-pane]") === pane,
+    );
+    const layerAbove = [...doc.querySelectorAll(ESCAPE_LAYER_SELECTOR)].some(
+      (layer) => !layer.contains(element),
+    );
+    if (findOpen || layerAbove) return;
+    const toggle = element.id
+      ? doc.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(element.id)}"]`)
+      : element.querySelector<HTMLElement>('[aria-expanded="true"]');
+    if (!toggle) return;
+    const focusInside = element.contains(doc.activeElement);
+    event.preventDefault();
+    toggle.click();
+    if (focusInside) toggle.focus();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for Escape while the pill is shown
+  useEffect(() => {
+    const ownerDocument = ref.current?.ownerDocument;
+    if (!active || !ownerDocument) return;
+    ownerDocument.addEventListener("keydown", onKeyDown);
+    return () => ownerDocument.removeEventListener("keydown", onKeyDown);
+  }, [active, ref]);
 }
 
 /** What an open pill or card shows over its bar. */
@@ -158,8 +219,11 @@ export function StatusDockCard({
   wide?: boolean;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useCloseOnEscape(ref, true);
   return (
     <Collapsible
+      ref={ref}
       data-dock-card=""
       data-wide={wide ? "" : undefined}
       className="group/dock"

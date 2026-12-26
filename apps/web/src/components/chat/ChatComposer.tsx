@@ -415,6 +415,8 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import { ComposerSettingsButton } from "./ComposerSettingsButton";
+import { useCloseOnEscape, useCloseOnOutsidePress } from "./StatusDockCard";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -1706,11 +1708,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     iconOnlyBlockCount: restingControlsIconOnlyBlockCount,
     controlsVisible: restingControlsVisible,
   } = useRestingComposerControlsLayout(inlineRestingControlsHost);
-  const {
-    attachControls: attachExpandedComposerControls,
-    hiddenBlockCount: expandedControlsHiddenBlockCount,
-    iconOnlyBlockCount: expandedControlsIconOnlyBlockCount,
-  } = useRestingComposerControlsLayout(null, true);
   const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
   const showResumeAction =
     canResume &&
@@ -3476,6 +3473,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   if (composerMenusClosed && isComposerModelPickerOpen) {
     setIsComposerModelPickerOpen(false);
   }
+  const settingsPanelId = useId();
+  const settingsPanelRef = useRef<HTMLDivElement>(null);
+  // Holds the prompt it was opened over, so typing or sending closes it.
+  const [settingsOpenedOver, setSettingsOpenedOver] = useState<string | null>(null);
+  if (
+    settingsOpenedOver !== null &&
+    (settingsOpenedOver !== prompt || composerMenusClosed || isComposerCollapsedMobile)
+  ) {
+    setSettingsOpenedOver(null);
+  }
+  // The model picker hangs from its row, so opening it by shortcut opens the list too.
+  const settingsOpen = settingsOpenedOver !== null || isComposerModelPickerOpen;
+  const closeSettings = () => {
+    setSettingsOpenedOver(null);
+    setIsComposerModelPickerOpen(false);
+  };
+  useCloseOnOutsidePress(settingsPanelRef, settingsOpen, closeSettings);
+  useCloseOnEscape(settingsPanelRef, settingsOpen);
   const collapsedComposerImagePreviews =
     standaloneComposerImages.length > 0 ? (
       <ComposerRestingImagePreviews
@@ -3497,16 +3512,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     panelAnimationsActive,
     panelAnimationDurationMs,
   );
-  const restingHiddenBlockCount = showInlineRestingControls
-    ? restingControlsHiddenBlockCount
-    : composerControlsCollapsed
-      ? 0
-      : expandedControlsHiddenBlockCount;
-  const iconOnlyBlockCount = showInlineRestingControls
-    ? restingControlsIconOnlyBlockCount
-    : composerControlsCollapsed
-      ? 0
-      : expandedControlsIconOnlyBlockCount;
+  const restingHiddenBlockCount = showInlineRestingControls ? restingControlsHiddenBlockCount : 0;
+  const iconOnlyBlockCount = showInlineRestingControls ? restingControlsIconOnlyBlockCount : 0;
   const composerControls = (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
@@ -4788,7 +4795,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           window.cancelAnimationFrame(composerBlurFrameRef.current);
           composerBlurFrameRef.current = null;
         }
-        flushSync(() => setIsComposerFocused(true));
+        flushSync(() => {
+          setIsComposerFocused(true);
+          // The control sits in the list, and its popup needs the row on screen.
+          if (!isComposerCollapsedMobile) setSettingsOpenedOver(prompt);
+        });
         const shell = composerFormRef.current?.closest('[data-slot="composer-shell"]');
         const trigger = Array.from(
           shell?.querySelectorAll<HTMLButtonElement>(
@@ -5583,6 +5594,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       keepFullHistory={props.keepFullHistory}
                       onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                     >
+                      {isComposerCollapsedMobile || pendingPrimaryAction ? null : (
+                        <ComposerSettingsButton
+                          panelId={settingsPanelId}
+                          open={settingsOpen}
+                          onToggle={() =>
+                            settingsOpen ? closeSettings() : setSettingsOpenedOver(prompt)
+                          }
+                          instanceId={selectedInstanceId}
+                          instanceEntries={providerInstanceEntries}
+                          modelLabel={
+                            modelOptionsByInstance
+                              .get(selectedInstanceId)
+                              ?.find((o) => o.slug === selectedModelForPickerWithCustomFallback)
+                              ?.name ?? selectedModelForPickerWithCustomFallback
+                          }
+                          modelCount={multipleModelSelections?.length ?? 1}
+                          unavailable={showProviderUnavailable}
+                          permission={
+                            compatibleRuntimeMode === props.defaultRuntimeMode
+                              ? null
+                              : (compatibleRuntimeModeOptions.find(
+                                  (option) => option.mode === compatibleRuntimeMode,
+                                ) ?? null)
+                          }
+                        />
+                      )}
                       {speechControls}
                       <VoiceInputSetup
                         environmentId={speechInput.transcriptionEnvironmentId}
@@ -5631,24 +5668,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
             {isComposerCollapsedMobile ? null : (
               <div
-                data-chat-composer-footer="true"
-                // Important: themes made for stock T3 Code shrink the footer to sit beside the
-                // text box, but here it is a row of its own.
-                className="ml-0! flex min-w-0 flex-[1_0_100%]! items-center gap-2 px-2! py-1"
+                ref={settingsPanelRef}
+                id={settingsPanelId}
+                role="group"
+                aria-label={gt`Chat settings`}
+                hidden={!settingsOpen}
+                data-composer-settings=""
+                data-open={settingsOpen ? "" : undefined}
+                className="absolute end-2 bottom-12 z-30 w-max min-w-64 max-w-[calc(100%-1rem)] rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none"
               >
+                <div data-chat-composer-controls="settings">{composerControls}</div>
                 <div
                   ref={onContextHostChange}
                   data-chat-composer-context="true"
-                  className="min-w-0 flex-2 empty:hidden"
+                  className="empty:hidden"
                 />
-                <div
-                  ref={attachExpandedComposerControls}
-                  data-chat-composer-controls="footer"
-                  data-chat-composer-footer-controls="true"
-                  className="relative flex min-w-0 flex-3 items-center justify-end gap-0.5"
-                >
-                  {composerControls}
-                </div>
               </div>
             )}
             {showInlineRestingControls ? (

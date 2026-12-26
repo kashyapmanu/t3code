@@ -7,7 +7,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerBanner, type ComposerBannerVariant } from "./ComposerBanner";
 import { cn } from "~/lib/utils";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
-import { DOCK_SURFACE_CLASS, useCloseOnOutsidePress } from "./StatusDockCard";
+import { DOCK_SURFACE_CLASS, useCloseOnEscape, useCloseOnOutsidePress } from "./StatusDockCard";
 import { observeResize } from "~/lib/observeResize";
 
 /**
@@ -295,6 +295,7 @@ export function DockNotices({ items }: { readonly items: ReadonlyArray<ComposerB
   // One that lists something was asked for, such as the usage limits, so it starts open.
   const open = toggled?.id === id ? toggled.open : Boolean(face?.children);
   useCloseOnOutsidePress(ref, open, () => setToggled({ id, open: false }));
+  useCloseOnEscape(ref, open && face !== undefined);
   if (!face) return null;
   return (
     <div

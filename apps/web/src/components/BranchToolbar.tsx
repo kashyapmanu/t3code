@@ -31,7 +31,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -56,7 +55,6 @@ import {
   type EnvMode,
   type EnvironmentOption,
   type PreviousWorktreeSeed,
-  resolveContextStripLabelsCompact,
   resolveCurrentWorkspaceLabel,
   resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
@@ -81,6 +79,7 @@ import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
 } from "./chat/threadDetailsPanelStyles";
 import { ComposerControl } from "./chat/ComposerControl";
+import { ComposerSettingRow } from "./chat/ComposerSettingRow";
 import {
   Menu,
   MenuGroup,
@@ -95,13 +94,11 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "./ui/menu";
-import { Separator } from "./ui/separator";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { cn } from "~/lib/utils";
 
-import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
 
@@ -580,167 +577,6 @@ const RunContextSelector = memo(function RunContextSelector({
   );
 });
 
-const COMPOSER_CONTEXT_MOTION_DURATION_MS = 180;
-const COMPOSER_CONTEXT_MOTION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
-const COMPOSER_CONTEXT_LABEL_SELECTOR = "[data-composer-label]";
-
-/** A hidden or squeezed label's scrollWidth loses its tail, causing label/icon flapping. */
-function labelTextWidth(label: HTMLElement, range: Range): number {
-  const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
-  let width = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    range.selectNodeContents(node);
-    width += range.getBoundingClientRect().width;
-  }
-  const motion = label.querySelector<HTMLElement>("[data-composer-label-motion]");
-  const maxWidth = motion ? Number.parseFloat(getComputedStyle(motion).maxWidth) : Number.NaN;
-  return Number.isFinite(maxWidth) ? Math.min(width, maxWidth) : width;
-}
-
-function animateLabelWidths(
-  previousRects: ReadonlyMap<HTMLElement, DOMRect>,
-  animations: Map<HTMLElement, Animation>,
-) {
-  for (const animation of animations.values()) animation.cancel();
-  animations.clear();
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-  for (const [label, previousRect] of previousRects) {
-    if (!label.isConnected) continue;
-    const nextWidth = label.getBoundingClientRect().width;
-    if (Math.abs(previousRect.width - nextWidth) < 0.5) continue;
-
-    const animation = label.animate(
-      [
-        { width: `${previousRect.width}px`, maxWidth: `${previousRect.width}px` },
-        { width: `${nextWidth}px`, maxWidth: `${nextWidth}px` },
-      ],
-      {
-        duration: COMPOSER_CONTEXT_MOTION_DURATION_MS,
-        easing: COMPOSER_CONTEXT_MOTION_EASING,
-        fill: "backwards",
-      },
-    );
-    animations.set(label, animation);
-    animation.addEventListener(
-      "finish",
-      () => {
-        if (animations.get(label) === animation) animations.delete(label);
-      },
-      { once: true },
-    );
-  }
-}
-
-/**
- * Whether the strip's labels must collapse to icons. The strip is measured when
- * it, a control group or a hosted control resizes, when its text or children
- * change, and when fonts load, which covers everything the widths depend on.
- */
-function useLabelsOverflow(): readonly [
-  attach: (element: HTMLDivElement | null) => (() => void) | undefined,
-  overflows: boolean,
-] {
-  const [overflows, setOverflows] = useState(false);
-
-  const attach = (current: HTMLDivElement | null) => {
-    if (!current) return;
-    const labelAnimations = new Map<HTMLElement, Animation>();
-
-    const measure = () => {
-      // The committed attribute, not render state, so a stale closure cannot misread it.
-      const compact = current.hasAttribute("data-compact");
-      const stripWidth = current.clientWidth;
-      if (stripWidth === 0) return;
-      const stripStyle = getComputedStyle(current);
-      const available =
-        stripWidth -
-        (Number.parseFloat(stripStyle.paddingInlineStart) || 0) -
-        (Number.parseFloat(stripStyle.paddingInlineEnd) || 0);
-      const contentWidth = (parent: Element): number => {
-        const gap = Number.parseFloat(getComputedStyle(parent).columnGap) || 0;
-        let width = 0;
-        let counted = 0;
-        for (const child of parent.children) {
-          if (!(child instanceof HTMLElement)) continue;
-          if (child.offsetWidth === 0) continue;
-          const style = getComputedStyle(child);
-          const position = style.position;
-          if (position === "absolute" || position === "fixed") continue;
-          width +=
-            child.offsetWidth +
-            (Number.parseFloat(style.marginInlineStart) || 0) +
-            (Number.parseFloat(style.marginInlineEnd) || 0);
-          counted += 1;
-        }
-        return width + gap * Math.max(0, counted - 1);
-      };
-      const stripGap = Number.parseFloat(stripStyle.columnGap) || 0;
-      let needed = 0;
-      let groups = 0;
-      for (const child of current.children) {
-        if (!(child instanceof HTMLElement)) continue;
-        const width = contentWidth(child);
-        if (width <= 1) continue;
-        groups += 1;
-        needed += width;
-      }
-      needed += stripGap * Math.max(0, groups - 1);
-      const range = document.createRange();
-      for (const label of current.querySelectorAll<HTMLElement>("[data-composer-label]")) {
-        needed += Math.max(0, labelTextWidth(label, range) - label.getBoundingClientRect().width);
-      }
-      const nextOverflows = resolveContextStripLabelsCompact({
-        compact,
-        neededWidth: needed,
-        availableWidth: available,
-      });
-      if (nextOverflows === compact) return;
-      const previousRects = new Map(
-        Array.from(current.querySelectorAll<HTMLElement>(COMPOSER_CONTEXT_LABEL_SELECTOR)).map(
-          (label) => [label, label.getBoundingClientRect()] as const,
-        ),
-      );
-      flushSync(() => setOverflows(nextOverflows));
-      animateLabelWidths(previousRects, labelAnimations);
-    };
-
-    let stopResize = () => {};
-    const observeSizes = () => {
-      stopResize();
-      stopResize = observeResize(
-        [
-          current,
-          ...Array.from(current.children),
-          ...Array.from(current.querySelectorAll(COMPOSER_CONTEXT_LABEL_SELECTOR)),
-        ],
-        measure,
-      );
-    };
-    observeSizes();
-    // Text and control changes alter natural widths without resizing a hidden
-    // or squeezed label, so they re-measure too. Only added or removed elements
-    // can change the observed set; re-subscribing delivers a measure itself.
-    const mutations = new MutationObserver((records) => {
-      const elementsChanged = records.some((record) =>
-        [...record.addedNodes, ...record.removedNodes].some((node) => node instanceof Element),
-      );
-      if (elementsChanged) observeSizes();
-      else measure();
-    });
-    mutations.observe(current, { childList: true, characterData: true, subtree: true });
-    document.fonts.addEventListener("loadingdone", measure);
-    return () => {
-      stopResize();
-      mutations.disconnect();
-      document.fonts.removeEventListener("loadingdone", measure);
-      for (const animation of labelAnimations.values()) animation.cancel();
-    };
-  };
-
-  return [attach, overflows] as const;
-}
-
 export const BranchToolbar = memo(function BranchToolbar({
   layout = "composer",
   panelSection = "all",
@@ -773,6 +609,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   availableEnvironments,
   onEnvironmentChange,
 }: BranchToolbarProps) {
+  const gt = useGT();
   const m = useMessages();
   const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
@@ -840,7 +677,6 @@ export const BranchToolbar = memo(function BranchToolbar({
     activeEnvironment: activeEnvironmentOption,
     canPickEnvironment: hasMultipleEnvironments,
   });
-  const [attachStrip, labelsOverflow] = useLabelsOverflow();
   const plainProjectBaseBranch = useWorktreeBaseBranch(activeProject ?? null);
 
   if (!activeProject) return null;
@@ -923,91 +759,68 @@ export const BranchToolbar = memo(function BranchToolbar({
   }
 
   return (
-    <ComposerSurface.ContextStrip
-      ref={attachStrip}
-      data-compact={labelsOverflow ? "" : undefined}
-      className={cn("gap-1 text-sm font-normal text-foreground/70 dark:text-muted-foreground")}
-    >
-      {showGitControls ? (
-        <div className="contents @xl/composer-surface:hidden">
-          <RunContextSelector {...runContextProps} />
-        </div>
+    <ComposerSurface.ContextStrip className="flex-col items-stretch gap-0 text-sm font-normal text-foreground/70 dark:text-muted-foreground">
+      {showEnvironmentIndicator && availableEnvironments ? (
+        <ComposerSettingRow label={gt`Run on`}>
+          <BranchToolbarEnvironmentSelector
+            autoEnvironmentLabel={autoEnvironmentLabel}
+            onAutoEnvironment={onAutoEnvironment}
+            envLocked={machineLocked}
+            environmentId={environmentId}
+            availableEnvironments={availableEnvironments}
+            {...(showEnvironmentPicker ? { onEnvironmentChange } : {})}
+            {...(addTargets.length > 0 ? { onAddToMachine: () => onAddToMachine(null) } : {})}
+          />
+        </ComposerSettingRow>
       ) : null}
-      {showGitControls || showEnvironmentIndicator ? (
-        <div
-          className={cn(
-            "min-h-7 min-w-6 items-center gap-1 sm:min-h-6",
-            showGitControls ? "hidden @xl/composer-surface:flex" : "flex",
-          )}
-        >
-          {showEnvironmentIndicator && availableEnvironments && (
-            <>
-              <BranchToolbarEnvironmentSelector
-                autoEnvironmentLabel={autoEnvironmentLabel}
-                onAutoEnvironment={onAutoEnvironment}
-                envLocked={machineLocked}
-                environmentId={environmentId}
-                availableEnvironments={availableEnvironments}
-                {...(showEnvironmentPicker ? { onEnvironmentChange } : {})}
-                {...(addTargets.length > 0 ? { onAddToMachine: () => onAddToMachine(null) } : {})}
+      <ComposerSettingRow label={gt`Folder`}>
+        {showGitControls ? (
+          <BranchToolbarEnvModeSelector
+            forceNewWorktree={forceNewWorktree}
+            envLocked={envModeLocked}
+            effectiveEnvMode={effectiveEnvMode}
+            activeWorktreePath={activeWorktreePath}
+            onEnvModeChange={onEnvModeChange}
+            previousWorktreeLabel={previousWorktreeLabel}
+            previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
+            onUsePreviousWorktree={onUsePreviousWorktree}
+          />
+        ) : (
+          <SharedTooltipTrigger
+            render={
+              <span
+                className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.75 text-sm sm:h-6"
+                onContextMenu={(event) =>
+                  showWorkspaceContextMenu(event, activeProject.workspaceRoot, m)
+                }
+                data-composer-context-control
               />
-              {showGitControls ? (
-                <Separator
-                  orientation="vertical"
-                  className="mx-0.5 h-3.5!"
-                  data-composer-context-control
-                />
-              ) : null}
-            </>
-          )}
-          {showGitControls ? (
-            <BranchToolbarEnvModeSelector
-              forceNewWorktree={forceNewWorktree}
-              envLocked={envModeLocked}
-              effectiveEnvMode={effectiveEnvMode}
-              activeWorktreePath={activeWorktreePath}
-              onEnvModeChange={onEnvModeChange}
-              previousWorktreeLabel={previousWorktreeLabel}
-              previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
-              onUsePreviousWorktree={onUsePreviousWorktree}
-            />
-          ) : null}
-        </div>
-      ) : null}
-
-      {showGitControls ? null : (
-        <SharedTooltipTrigger
-          render={
-            <span
-              className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.75 text-sm sm:h-6"
-              onContextMenu={(event) =>
-                showWorkspaceContextMenu(event, activeProject.workspaceRoot, m)
-              }
-              data-composer-context-control
-            />
-          }
-          label={<bdi dir="ltr">{activeProject.workspaceRoot}</bdi>}
-        >
-          {isScratchProject ? (
-            <SquareDashedIcon className="size-3.5 shrink-0" />
-          ) : (
-            <FolderIcon className="size-3.5 shrink-0" />
-          )}
-          <ComposerContextLabel>
-            {isScratchProject ? <T>No project</T> : <bdi>{activeProject.title}</bdi>}
-          </ComposerContextLabel>
-        </SharedTooltipTrigger>
-      )}
+            }
+            label={<bdi dir="ltr">{activeProject.workspaceRoot}</bdi>}
+          >
+            {isScratchProject ? (
+              <SquareDashedIcon className="size-3.5 shrink-0" />
+            ) : (
+              <FolderIcon className="size-3.5 shrink-0" />
+            )}
+            <ComposerContextLabel>
+              {isScratchProject ? <T>No project</T> : <bdi>{activeProject.title}</bdi>}
+            </ComposerContextLabel>
+          </SharedTooltipTrigger>
+        )}
+      </ComposerSettingRow>
       {offersRepositoryChoice ? (
-        <WorktreeRepositoriesControl
-          project={activeProject}
-          draftTarget={draftId ?? threadRef}
-          offersBaseBranch={!showBranchControls}
-        />
+        <ComposerSettingRow label={gt`Repositories`}>
+          <WorktreeRepositoriesControl
+            project={activeProject}
+            draftTarget={draftId ?? threadRef}
+            offersBaseBranch={!showBranchControls}
+          />
+        </ComposerSettingRow>
       ) : null}
       {!showGitControls ? null : !showBranchControls ? (
         startsNewWorktree ? (
-          <span className="min-w-0 flex-initial truncate px-1.75" data-composer-context-control>
+          <span className="px-2 py-1" data-composer-context-control>
             {plainProjectBaseBranch === ""
               ? m(msg("Each repository starts from its own default branch"))
               : m(
@@ -1016,22 +829,24 @@ export const BranchToolbar = memo(function BranchToolbar({
           </span>
         ) : null
       ) : (
-        <BranchToolbarBranchSelector
-          forceNewWorktree={forceNewWorktree}
-          ref={branchSelectorRef}
-          className="min-w-0 flex-initial"
-          environmentId={environmentId}
-          threadId={threadId}
-          {...(draftId ? { draftId } : {})}
-          envLocked={envLocked}
-          effectiveEnvModeOverride={effectiveEnvMode}
-          {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
-          {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
-          startFromOrigin={startFromOrigin}
-          onStartFromOriginChange={onStartFromOriginChange}
-          {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
-          {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
-        />
+        <ComposerSettingRow label={gt`Branch`}>
+          <BranchToolbarBranchSelector
+            forceNewWorktree={forceNewWorktree}
+            ref={branchSelectorRef}
+            className="min-w-0 flex-initial"
+            environmentId={environmentId}
+            threadId={threadId}
+            {...(draftId ? { draftId } : {})}
+            envLocked={envLocked}
+            effectiveEnvModeOverride={effectiveEnvMode}
+            {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
+            {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
+            startFromOrigin={startFromOrigin}
+            onStartFromOriginChange={onStartFromOriginChange}
+            {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
+            {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
+          />
+        </ComposerSettingRow>
       )}
     </ComposerSurface.ContextStrip>
   );

@@ -16,6 +16,7 @@ import {
   MessageId,
   ProjectId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -120,6 +121,12 @@ function acceptAttachmentUploads(): Disposable {
 
 // One input event, where typing a key at a time takes seconds on a loaded CI runner.
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
+
+/** The model picker sits in the list the logo opens; a phone-sized composer has no logo. */
+async function openChatSettings() {
+  if (window.innerWidth < 640) await page.viewport(1000, 800);
+  await userEvent.click(page.getByRole("button", { name: /^Chat settings/ }));
+}
 
 /** Holds every call to `method` until `release`, then ends it with `end`, until disposed. */
 class LaunchRefused extends Schema.TaggedError<LaunchRefused>()("LaunchRefused", {}) {}
@@ -1559,6 +1566,7 @@ it("a model picked for an existing thread reaches the server before any message 
   const modelSets = () =>
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
 
+  await openChatSettings();
   await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
   await page.getByRole("option", { name: /GPT-5\.5/ }).click();
   await vi.waitFor(() =>
@@ -1574,6 +1582,7 @@ it("a model picked for an existing thread reaches the server before any message 
   await userEvent.keyboard("{Escape}");
   await app.router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
   await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
+  await openChatSettings();
   await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
   await page.getByRole("option", { name: /GPT-5\.4/ }).click();
   await vi.waitFor(() =>
@@ -1628,6 +1637,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
+  await openChatSettings();
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
   // The picker lists only the active provider's models until you search.
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
@@ -1707,6 +1717,7 @@ it("keeps Codex while it is still being checked", async () => {
     auth: { status: "unknown" },
   });
 
+  await openChatSettings();
   await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
 });
 
@@ -1792,6 +1803,111 @@ it("a tool call's start and finish reach the timeline without rendering the chat
   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
 });
 
+it("Zen keeps a run's timer, thought and steps in the pill and out of the chat", async () => {
+  const history = threadWithHistory("zen", 1);
+  const [prompt] = history.items;
+  const attemptId = RunAttemptId.make("zen-attempt");
+  const item = (id: string, ordinal: number, fields: object) =>
+    ({
+      ...prompt!,
+      id: TurnItemId.make(id),
+      ordinal,
+      status: "completed",
+      completedAt: prompt!.updatedAt,
+      ...fields,
+    }) as never;
+  const command = (id: string, ordinal: number, input: string, exitCode: number) =>
+    item(id, ordinal, { type: "command_execution", input, output: "", exitCode });
+  const thread = {
+    ...history,
+    runs: [
+      {
+        ...history.runs[0]!,
+        activeAttemptId: attemptId,
+        status: "running" as const,
+        completedAt: null,
+      },
+    ],
+    items: [
+      prompt!,
+      item("thought", 1, { type: "reasoning", text: "Checking the trail times first." }),
+      command("list", 2, "ls docs", 0),
+      command("search", 3, "git status", 0),
+      item("live", 4, {
+        type: "command_execution",
+        input: "pnpm test",
+        output: "",
+        exitCode: null,
+        status: "running",
+        completedAt: null,
+      }),
+    ],
+  };
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    toolCallVisibility: "zen",
+  });
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  pushThreadEvent({
+    id: EventId.make("event-zen-turn"),
+    type: "provider-turn.updated",
+    threadId: thread.id,
+    occurredAt: prompt!.updatedAt,
+    payload: {
+      id: "zen-turn",
+      providerThreadId: "zen-provider",
+      nodeId: "zen-node",
+      runAttemptId: attemptId,
+      nativeTurnRef: null,
+      ordinal: 1,
+      status: "running",
+      startedAt: prompt!.updatedAt,
+      completedAt: null,
+    },
+  } as never);
+  const pill = page.getByRole("button", { name: /^Running pnpm test/ });
+  await expect.element(pill).toHaveAttribute("aria-expanded", "false");
+  expect(page.getByText(/^Working for/).query()).toBeNull();
+  expect(page.getByText("Checking the trail times first.").query()).toBeNull();
+
+  // These scenarios load no styles, so the pill never holds still for a pointer.
+  (pill.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Checking the trail times first.")).toBeVisible();
+  const steps = page.getByRole("group", { name: "Steps so far" });
+  await expect.element(steps.getByText("Ran git")).toBeVisible();
+  expect(steps.getByRole("listitem").elements()).toHaveLength(2);
+});
+
+it("the model's logo opens the chat settings; Escape closes them before it stops the agent", async () => {
+  await page.viewport(1000, 640);
+  const history = threadWithHistory("settings", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [run] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const logo = page.getByRole("button", { name: /^Chat settings/ });
+  await expect.element(logo).toHaveAttribute("aria-expanded", "false");
+  const settings = page.getByRole("group", { name: "Chat settings" });
+  await expect.element(settings).not.toBeInTheDocument();
+
+  await userEvent.click(logo);
+  await expect.element(settings.getByRole("button", { name: /GPT-5.4/ })).toBeVisible();
+  await expect.element(settings.getByRole("button", { name: /^Permissions/ })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(logo).toHaveAttribute("aria-expanded", "false");
+  expect(dispatchedCommands()).not.toContainEqual(
+    expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
+  );
+
+  await userEvent.click(logo);
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await expect.element(logo).toHaveAttribute("aria-expanded", "false");
+});
+
 // regression: #65493
 it("opening the sidebar sheet with its shortcut closes the composer model picker", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -1803,6 +1919,7 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await page.viewport(700, 800);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await openChatSettings();
   const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("composer model picker trigger missing");
   await userEvent.click(trigger);

@@ -1741,6 +1741,18 @@ describe("v2 run and attempt history", () => {
       "live-activity-row",
     ]);
     expect(liveAnswerPreview([user, step, passed])).toBe("step");
+    const docked = (toolCallVisibility: "hideAll" | "zen") =>
+      deriveMessagesTimelineRows({
+        timelineEntries: [user, step, passed],
+        isWorking: true,
+        workingStatusDocked: true,
+        latestRun: running,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        toolCallVisibility,
+      }).map((row) => row.id);
+    expect(docked("zen")).toEqual(["user"]);
+    expect(docked("hideAll")).toContain("working-indicator-row");
     expect(rows(turn, "zen", ended)).toEqual(["user", "final"]);
     const followUp = message("follow-up", "user", 30);
     expect(rows([...turn, followUp], "zen", ended)).toEqual([

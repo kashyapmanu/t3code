@@ -28,6 +28,7 @@ import {
   threadFindTakesEscape,
   TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR,
 } from "./composerFocusRedirect";
+import { DOCK_ESCAPE_LAYER_SELECTOR } from "./StatusDockCard";
 import { COMPOSER_SHORTCUT_COMMANDS, composerShortcutCommands } from "./composerShortcuts";
 
 /** Returning false lets the key through, except for cycling while a terminal owns focus. */
@@ -162,6 +163,9 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       event.isComposing ||
       event.keyCode === 229 ||
       owner.querySelector(ESCAPE_LAYER_SELECTOR) ||
+      [...owner.querySelectorAll(DOCK_ESCAPE_LAYER_SELECTOR)].some((element) =>
+        element.checkVisibility(),
+      ) ||
       input.getShortcutContext(event.target).modelPickerOpen
     )
       return true;

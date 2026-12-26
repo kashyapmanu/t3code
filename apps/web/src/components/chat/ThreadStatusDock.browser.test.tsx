@@ -1,4 +1,4 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { type ComponentProps, useState } from "react";
 import { createPortal } from "react-dom";
@@ -7,10 +7,13 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+
 import { render } from "../../../test/render";
 import { type ComposerBannerStackItem, DockNotices } from "./ComposerBannerStack";
 import { ComposerSpeechStatus } from "./ComposerSpeechButton";
 import { ThreadStatusDock } from "./ThreadStatusDock";
+import { useChatShortcuts } from "./useChatShortcuts";
 
 type SpeechState = ComponentProps<typeof ComposerSpeechStatus>["state"];
 
@@ -316,4 +319,141 @@ it("a notice takes the pill, with what the agent waits on behind it and its labe
   await main.click();
   await expect.poll(() => frame.querySelector("[data-dock-ghost]")).toBeNull();
   expect(ghosts).toBeGreaterThan(0);
+});
+
+function Shortcuts({ onStop }: { onStop: () => void }) {
+  useChatShortcuts({
+    enabled: true,
+    keybindings: DEFAULT_RESOLVED_KEYBINDINGS.filter(({ command }) => command === "thread.stop"),
+    scriptKeybindings: [],
+    getShortcutContext: (target) => ({
+      // The default binding stops from an editor only when it is the empty composer.
+      editableFocus: target instanceof HTMLTextAreaElement,
+      composerFocus: target instanceof HTMLTextAreaElement,
+      composerEmpty: target instanceof HTMLTextAreaElement && target.value === "",
+      terminalFocus: false,
+      terminalOpen: false,
+      previewFocus: false,
+      previewOpen: false,
+      isWeb: true,
+      isDesktop: false,
+      modelPickerOpen: false,
+    }),
+    threadFindActive: false,
+    composerRef: { current: null },
+    branchToolbarRef: { current: null },
+    closeThreadFind: () => {},
+    commands: { "thread.stop": onStop },
+    fallback: () => undefined,
+  });
+  return <textarea aria-label="Composer" />;
+}
+
+it("Escape closes what is open in the pill before it stops the agent", async () => {
+  const onStop = vi.fn();
+  const dock = (approval: boolean) => (
+    <div className="flex h-100 w-150 flex-col justify-end">
+      <ThreadStatusDock
+        environmentId={EnvironmentId.make("local")}
+        threadRef={null}
+        questionHostRef={() => {}}
+        noticeHostRef={() => {}}
+        speechHostRef={() => {}}
+        hasQuestion={false}
+        approvals={
+          approval
+            ? [
+                {
+                  requestId: RuntimeRequestId.make("approval-1"),
+                  requestKind: "command",
+                  createdAt: "2026-12-26T00:00:00Z",
+                  responseCapability: "live",
+                },
+              ]
+            : []
+        }
+        respondingRequestIds={[]}
+        canOperateThread
+        onRespondToApproval={async () => {}}
+        onOpenThread={() => {}}
+        activity={{
+          ...WORKING,
+          onChanges: () => {},
+          changes: {
+            rootFiles: [],
+            repositories: [],
+            totals: { count: 3, additions: 12, deletions: 4 },
+          },
+        }}
+        scroll={null}
+      />
+      <Shortcuts onStop={onStop} />
+    </div>
+  );
+  await using screen = await render(dock(false));
+  const pill = screen.getByRole("button", { name: "Working" });
+  const composer = screen.getByRole("textbox", { name: "Composer" });
+
+  // From inside the pill, focus goes back to its button.
+  await pill.click();
+  const row = screen.getByRole("button", { name: /3 files changed/ });
+  (row.element() as HTMLElement).focus();
+  await expect.element(row).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(pill).toHaveAttribute("aria-expanded", "false");
+  await expect.element(pill).toHaveFocus();
+  expect(onStop).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(onStop).toHaveBeenCalledTimes(1);
+
+  // From the empty composer and the page body, focus stays put.
+  for (const focusComposer of [true, false]) {
+    onStop.mockClear();
+    await pill.click();
+    if (focusComposer) (composer.element() as HTMLElement).focus();
+    else (document.activeElement as HTMLElement).blur();
+    await expect.element(pill).toHaveAttribute("aria-expanded", "true");
+    const focused = focusComposer ? composer.element() : document.body;
+    expect(document.activeElement).toBe(focused);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(pill).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(focused);
+    expect(onStop).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(onStop).toHaveBeenCalledOnce();
+  }
+
+  // A menu over the pill or thread find takes the key, so the pill stays open.
+  for (const attribute of ['data-slot="menu-popup" data-open', "data-thread-find-bar"]) {
+    onStop.mockClear();
+    await pill.click();
+    document.body.insertAdjacentHTML("beforeend", `<div data-above ${attribute}></div>`);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(pill).toHaveAttribute("aria-expanded", "true");
+    expect(onStop).not.toHaveBeenCalled();
+    document.querySelector("[data-above]")!.remove();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(pill).toHaveAttribute("aria-expanded", "false");
+  }
+
+  // An open pill that something else has taken the place of does not spend a press.
+  onStop.mockClear();
+  await pill.click();
+  const face = document.querySelector<HTMLElement>("[data-dock-face]")!;
+  face.style.display = "none";
+  await userEvent.keyboard("{Escape}");
+  expect(onStop).toHaveBeenCalledOnce();
+  face.style.display = "";
+  await userEvent.keyboard("{Escape}");
+
+  onStop.mockClear();
+  await screen.rerender(dock(true));
+  const card = screen.getByRole("button", { name: "Command approval", exact: true });
+  await expect.element(card).toHaveAttribute("aria-expanded", "true");
+  await composer.click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(card).toHaveAttribute("aria-expanded", "false");
+  expect(onStop).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(onStop).toHaveBeenCalledOnce();
 });

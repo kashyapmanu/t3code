@@ -2,6 +2,10 @@
 
 Use the composer to send prompts, attach files, reference threads or pull requests, invoke skills, and steer or queue follow-ups.
 
+## Model and chat settings
+
+On web and desktop, select the model's logo beside **Send** to see or change the model, effort, permissions, folder and branch. The permission's icon shows beside the logo when it differs from your default. On a phone-sized window, these settings stay in a row under the collapsed composer.
+
 ## Limits and large pastes
 
 - **Message length**: Up to 120,000 characters.

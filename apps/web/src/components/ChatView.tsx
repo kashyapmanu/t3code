@@ -4541,7 +4541,7 @@ export default function ChatView(props: ChatViewProps) {
                           : null
                       }
                     />
-                    <div className="pointer-events-auto relative">
+                    <div className="pointer-events-auto relative has-[[data-composer-settings][data-open]]:z-50">
                       <ComposerSurface.Shell>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}

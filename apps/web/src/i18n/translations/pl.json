@@ -3355,6 +3355,7 @@
   "a1ebe663f55465b5": "Uruchom na",
   "3ee53199085cd423": ["Kontekst uruchomienia: ", ["context"]],
   "e7fa4b36cd271dda": "Automatyczne balansowanie",
+  "98b28d934fd1a647": "Folder",
   "0835c108d19201de": "Uruchom na",
   "b969a1b480d68ad4": "Workspace",
   "cf13d3cec58613fb": "No project",
@@ -4963,6 +4964,7 @@
   "aa043d5d3cbc027c": "Użyj sugerowanego promptu",
   "6f4555929091e289": "Zabezpiecz klucz",
   "c26bcadea290b1d5": ["Zabezpiecz wszystkie (", ["count"], ")"],
+  "bd1e1a11a5f7c8ae": "Ustawienia czatu",
   "f8f53a7be3e36bb7": ["Przełącz na", " ", { "i": 1, "v": "v" }],
   "bb5a5ea74c0d66a4": "Opcje Fast i Ultrafast są niedostępne przy tym połączeniu ChatGPT. Użyj istniejącego loginu Codex CLI, aby korzystać z opcji prędkości obsługiwanych przez Twoje konto.",
   "5c0eb4217bb673bd": "Użycie planu ChatGPT",
@@ -6302,6 +6304,8 @@
       }
     ]
   ],
+  "26950b0e9cb51495": "Przebuduj swój niestandardowy frontend",
+  "055fdd0962e39e00": ["Aplikacja ma wersję ", ["installedVersion"], ", ten frontend zbudowano dla wersji ", ["buildVersion"]],
   "c9cebcbb002b8170": "Zachowaj załączniki na tym komputerze",
   "57c5c4fe882f1167": "Usuń załączniki przed wyborem automatycznego routingu, a potem załącz je na wybranym komputerze.",
   "f7f2709e6c390635": "Nie udało się przełączyć komputera",

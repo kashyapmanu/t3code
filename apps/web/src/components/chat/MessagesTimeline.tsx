@@ -168,6 +168,7 @@ import {
   lastUserMessageRowIndex,
   resolveTimelineOpeningTarget,
   holdTimelineRowTarget,
+  startAnswerScroll,
   startTimelinePositionRestore,
   type TimelineRowTarget,
 } from "./useTimelinePositionRestore";
@@ -998,6 +999,61 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   }, [attachedViewport, heldOpeningTarget, listIdentityKey, listRef]);
 
+  // Zen holds an answer back until it is whole, so it lands in one piece under the reader.
+  const newestMessage = rows.findLast(isMessageRow);
+  const [seenMessages, setSeenMessages] = useState({
+    identity: listIdentityKey,
+    newestId: newestMessage?.id,
+    rows,
+  });
+  const [arrivedAnswer, setArrivedAnswer] = useState<{
+    readonly identity: string;
+    readonly rowId: string;
+  } | null>(null);
+  if (seenMessages.identity !== listIdentityKey || seenMessages.newestId !== newestMessage?.id) {
+    setSeenMessages({ identity: listIdentityKey, newestId: newestMessage?.id, rows });
+    const arrived =
+      toolCallVisibility === "zen" &&
+      seenMessages.identity === listIdentityKey &&
+      seenMessages.newestId !== undefined &&
+      newestMessage?.kind === "message" &&
+      newestMessage.message.role === "assistant" &&
+      // A revert makes an older answer the newest one again.
+      !seenMessages.rows.some((row) => row.id === newestMessage.id) &&
+      liveFollowEnabled &&
+      !restoringThreadPosition &&
+      anchorMessageId === null &&
+      citationRequest === null;
+    setArrivedAnswer(
+      arrived && newestMessage ? { identity: listIdentityKey, rowId: newestMessage.id } : null,
+    );
+  }
+  const readBottomInset = useStableCallback(() => contentInsetEndAdjustment);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to an answer's first line once LegendList has laid the new row out
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const viewport = attachedViewport;
+    if (!arrivedAnswer || arrivedAnswer.identity !== listIdentityKey || !list || !viewport) return;
+    return startAnswerScroll({
+      list,
+      viewport,
+      rowId: arrivedAnswer.rowId,
+      bottomInset: readBottomInset(),
+      animated: !prefersReducedMotion,
+      onLeftEnd: reportLeftEnd,
+      onAnchored: (target) => setHeldOpeningTarget({ identity: listIdentityKey, target }),
+      onDone: () => setArrivedAnswer(null),
+    });
+  }, [
+    arrivedAnswer,
+    attachedViewport,
+    listIdentityKey,
+    listRef,
+    prefersReducedMotion,
+    readBottomInset,
+    reportLeftEnd,
+  ]);
+
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
@@ -1429,6 +1485,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     citationPositioning ||
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
+    arrivedAnswer !== null ||
     !liveFollowEnabled ||
     fullscreenAppRowId !== null
       ? false

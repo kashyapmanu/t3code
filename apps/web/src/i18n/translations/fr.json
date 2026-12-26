@@ -2945,6 +2945,7 @@
   "a1ebe663f55465b5": "Exécuter sur",
   "3ee53199085cd423": ["Contexte d’exécution : ", ["context"]],
   "e7fa4b36cd271dda": "Répartition automatique",
+  "98b28d934fd1a647": "Dossier",
   "0835c108d19201de": "Exécuter sur",
   "b969a1b480d68ad4": "Espace de travail",
   "cf13d3cec58613fb": "No project",
@@ -4496,6 +4497,7 @@
   "aa043d5d3cbc027c": "Utiliser le prompt suggéré",
   "6f4555929091e289": "Protéger la clé",
   "c26bcadea290b1d5": ["Tout protéger (", ["count"], ")"],
+  "bd1e1a11a5f7c8ae": "Paramètres du chat",
   "f8f53a7be3e36bb7": ["Passer à", " ", { "i": 1, "v": "v" }],
   "bb5a5ea74c0d66a4": "Fast et Ultrafast ne sont pas disponibles avec cette connexion ChatGPT. Utilisez une connexion Codex CLI existante pour les options de vitesse prises en charge par votre compte.",
   "5c0eb4217bb673bd": "Forfait ChatGPT utilisé",
@@ -5826,6 +5828,8 @@
       }
     ]
   ],
+  "26950b0e9cb51495": "Recompilez votre frontend personnalisé",
+  "055fdd0962e39e00": ["L’application est en version ", ["installedVersion"], ", ce frontend a été compilé pour la version ", ["buildVersion"]],
   "c9cebcbb002b8170": "Garder les pièces jointes sur cette machine",
   "57c5c4fe882f1167": "Retirez les pièces jointes avant de choisir le routage automatique, puis joignez-les sur la machine sélectionnée.",
   "f7f2709e6c390635": "Impossible de changer de machine",

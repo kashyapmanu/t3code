@@ -3033,6 +3033,7 @@
   "a1ebe663f55465b5": "Ausführen auf",
   "3ee53199085cd423": ["Ausführungskontext: ", ["context"]],
   "e7fa4b36cd271dda": "Automatisch verteilen",
+  "98b28d934fd1a647": "Ordner",
   "0835c108d19201de": "Ausführen auf",
   "b969a1b480d68ad4": "Arbeitsbereich",
   "cf13d3cec58613fb": "No project",
@@ -4635,6 +4636,7 @@
   "aa043d5d3cbc027c": "Vorgeschlagenen Prompt verwenden",
   "6f4555929091e289": "Schlüssel schützen",
   "c26bcadea290b1d5": ["Alle schützen (", ["count"], ")"],
+  "bd1e1a11a5f7c8ae": "Chat-Einstellungen",
   "f8f53a7be3e36bb7": ["Wechseln zu", " ", { "i": 1, "v": "v" }],
   "bb5a5ea74c0d66a4": "Fast und Ultrafast sind mit dieser ChatGPT-Verbindung nicht verfügbar. Verwende ein vorhandenes Codex-CLI-Login für die Geschwindigkeitsoptionen, die dein Konto unterstützt.",
   "5c0eb4217bb673bd": "ChatGPT-Abo wird verwendet",
@@ -5966,6 +5968,8 @@
       }
     ]
   ],
+  "26950b0e9cb51495": "Baue dein eigenes Frontend neu",
+  "055fdd0962e39e00": ["Die App ist ", ["installedVersion"], ", dieses Frontend wurde für ", ["buildVersion"], " gebaut"],
   "c9cebcbb002b8170": "Anhänge auf diesem Rechner behalten",
   "57c5c4fe882f1167": "Entferne die Anhänge, bevor du automatisches Routing wählst, und hänge sie dann auf dem ausgewählten Rechner an.",
   "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",

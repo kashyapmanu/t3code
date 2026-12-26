@@ -2689,6 +2689,7 @@
   "a1ebe663f55465b5": "Kör på",
   "3ee53199085cd423": ["Körkontext: ", ["context"]],
   "e7fa4b36cd271dda": "Balansera automatiskt",
+  "98b28d934fd1a647": "Mapp",
   "0835c108d19201de": "Kör på",
   "b969a1b480d68ad4": "Arbetsyta",
   "cf13d3cec58613fb": "No project",
@@ -4223,6 +4224,7 @@
   "aa043d5d3cbc027c": "Använd föreslagen prompt",
   "6f4555929091e289": "Skydda nyckel",
   "c26bcadea290b1d5": ["Skydda alla (", ["count"], ")"],
+  "bd1e1a11a5f7c8ae": "Chattinställningar",
   "f8f53a7be3e36bb7": ["Byt till", " ", { "i": 1, "v": "v" }],
   "bb5a5ea74c0d66a4": "Snabb och Ultrasnabb är inte tillgängliga med den här ChatGPT-anslutningen. Använd en befintlig Codex CLI-inloggning för de hastighetsalternativ ditt konto stöder.",
   "5c0eb4217bb673bd": "Använder ChatGPT-abonnemang",
@@ -5540,6 +5542,8 @@
   "261365d87de40a75": [
     ["count", "plural", { "one": ["Prompten återställdes eller togs bort innan ", ["count"], " bild hade sparats. Bifoga den igen om du fortfarande behöver den."], "other": ["Prompten återställdes eller togs bort innan ", ["count"], " bilder hade sparats. Bifoga dem igen om du fortfarande behöver dem."] }]
   ],
+  "26950b0e9cb51495": "Bygg om ditt anpassade gränssnitt",
+  "055fdd0962e39e00": ["Appen är ", ["installedVersion"], ", det här gränssnittet byggdes för ", ["buildVersion"]],
   "c9cebcbb002b8170": "Behåll bilagorna på den här datorn",
   "57c5c4fe882f1167": "Ta bort bilagorna innan du väljer automatisk routning och bifoga dem sedan på den valda datorn.",
   "f7f2709e6c390635": "Kunde inte byta dator",
