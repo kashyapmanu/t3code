@@ -5543,13 +5543,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : null}
                   <div
                     data-composer-beside="true"
-                    data-chat-composer-actions="right"
-                    data-chat-composer-transition-actions="true"
-                    data-chat-composer-primary-actions-compact={
-                      isComposerPrimaryActionsCompact ? "true" : "false"
-                    }
                     className={cn(
-                      "relative flex h-9 min-w-0 items-center gap-0.5 justify-self-end rounded-xl bg-foreground/6 p-0.5 sm:h-8",
+                      "flex min-w-0 items-center gap-1 justify-self-end",
                       composerStacked
                         ? "col-span-2 col-start-2 row-start-2"
                         : "col-start-3 row-start-1",
@@ -5559,84 +5554,93 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         "hidden sm:flex",
                     )}
                   >
-                    <ComposerFooterPrimaryActions
-                      // Stop state belongs to one thread; the composer stays mounted across threads.
-                      key={`${environmentId}:${activeThreadId ?? "new"}`}
-                      compact={isComposerPrimaryActionsCompact}
-                      canOperateThread={canOperateThread}
-                      pendingAction={pendingPrimaryAction}
-                      isRunning={
-                        (phase === "running" || phase === "connecting") && !draftRunsLocally
-                      }
-                      canInterrupt={canInterrupt}
-                      runId={activeThread?.runtime?.activeRunId ?? null}
-                      followUpBehavior={followUpBehavior}
-                      canSteer={canSteer}
-                      alternateShortcutLabel={alternateSendShortcutLabel}
-                      stopShortcutLabel={stopShortcutLabel}
-                      voiceInputActive={voiceInputActive}
-                      isSendBusy={isSendBusy}
-                      isSendHeld={composerSendHeld}
-                      sendDisabledReason={primaryActionSendDisabledReason}
-                      isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
-                      isPreparingWorktree={isPreparingWorktree}
-                      hasSendableContent={hasMessageToSend || voiceInputActive}
-                      canResume={showResumeAction}
-                      preserveComposerFocusOnPointerDown={isMobileViewport}
-                      isEditingQueuedMessage={isEditingQueuedMessage}
-                      onSubmitMessage={handleSubmitMessageStable}
-                      onResume={onResume}
-                      onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
-                      onInterrupt={handleInterruptPrimaryActionStable}
-                      stopRef={footerStopRef}
-                      compactBeforeSendTokens={props.resumeCompactionTokens}
-                      hideCompactToggle={false}
-                      keepFullHistory={props.keepFullHistory}
-                      onToggleKeepFullHistory={props.onToggleKeepFullHistory}
-                    >
-                      {isComposerCollapsedMobile || pendingPrimaryAction ? null : (
-                        <ComposerSettingsButton
-                          panelId={settingsPanelId}
-                          open={settingsOpen}
-                          onToggle={() =>
-                            settingsOpen ? closeSettings() : setSettingsOpenedOver(prompt)
-                          }
-                          instanceId={selectedInstanceId}
-                          instanceEntries={providerInstanceEntries}
-                          modelLabel={
-                            modelOptionsByInstance
-                              .get(selectedInstanceId)
-                              ?.find((o) => o.slug === selectedModelForPickerWithCustomFallback)
-                              ?.name ?? selectedModelForPickerWithCustomFallback
-                          }
-                          modelCount={multipleModelSelections?.length ?? 1}
-                          unavailable={showProviderUnavailable}
-                          permission={
-                            compatibleRuntimeMode === props.defaultRuntimeMode
-                              ? null
-                              : (compatibleRuntimeModeOptions.find(
-                                  (option) => option.mode === compatibleRuntimeMode,
-                                ) ?? null)
-                          }
-                        />
-                      )}
-                      {speechControls}
-                      <VoiceInputSetup
-                        environmentId={speechInput.transcriptionEnvironmentId}
-                        open={speechInput.setup.open}
-                        step={speechInput.setup.step}
-                        status={speechInput.status}
-                        model={speechInput.setup.model}
-                        language={speechInput.setup.language}
-                        downloading={speechInput.setup.downloading}
-                        error={speechInput.setup.error}
-                        onOpenChange={speechInput.setup.setOpen}
-                        onRetryCatalog={speechInput.setup.retryCatalog}
-                        onDownload={downloadSpeechModel}
-                        onCancelDownload={cancelSpeechModelDownload}
-                        onStartRecording={startSetupRecording}
+                    {isComposerCollapsedMobile || pendingPrimaryAction ? null : (
+                      <ComposerSettingsButton
+                        panelId={settingsPanelId}
+                        open={settingsOpen}
+                        onToggle={() =>
+                          settingsOpen ? closeSettings() : setSettingsOpenedOver(prompt)
+                        }
+                        instanceId={selectedInstanceId}
+                        instanceEntries={providerInstanceEntries}
+                        modelLabel={
+                          modelOptionsByInstance
+                            .get(selectedInstanceId)
+                            ?.find((o) => o.slug === selectedModelForPickerWithCustomFallback)
+                            ?.name ?? selectedModelForPickerWithCustomFallback
+                        }
+                        modelCount={multipleModelSelections?.length ?? 1}
+                        unavailable={showProviderUnavailable}
+                        permission={
+                          compatibleRuntimeMode === props.defaultRuntimeMode
+                            ? null
+                            : (compatibleRuntimeModeOptions.find(
+                                (option) => option.mode === compatibleRuntimeMode,
+                              ) ?? null)
+                        }
                       />
-                    </ComposerFooterPrimaryActions>
+                    )}
+                    <div
+                      data-chat-composer-actions="right"
+                      data-chat-composer-transition-actions="true"
+                      data-chat-composer-primary-actions-compact={
+                        isComposerPrimaryActionsCompact ? "true" : "false"
+                      }
+                      className="relative flex h-9 min-w-0 items-center gap-0.5 rounded-xl bg-foreground/6 p-0.5 sm:h-8"
+                    >
+                      <ComposerFooterPrimaryActions
+                        // Stop state belongs to one thread; the composer stays mounted across threads.
+                        key={`${environmentId}:${activeThreadId ?? "new"}`}
+                        compact={isComposerPrimaryActionsCompact}
+                        canOperateThread={canOperateThread}
+                        pendingAction={pendingPrimaryAction}
+                        isRunning={
+                          (phase === "running" || phase === "connecting") && !draftRunsLocally
+                        }
+                        canInterrupt={canInterrupt}
+                        runId={activeThread?.runtime?.activeRunId ?? null}
+                        followUpBehavior={followUpBehavior}
+                        canSteer={canSteer}
+                        alternateShortcutLabel={alternateSendShortcutLabel}
+                        stopShortcutLabel={stopShortcutLabel}
+                        voiceInputActive={voiceInputActive}
+                        isSendBusy={isSendBusy}
+                        isSendHeld={composerSendHeld}
+                        sendDisabledReason={primaryActionSendDisabledReason}
+                        isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
+                        isPreparingWorktree={isPreparingWorktree}
+                        hasSendableContent={hasMessageToSend || voiceInputActive}
+                        canResume={showResumeAction}
+                        preserveComposerFocusOnPointerDown={isMobileViewport}
+                        isEditingQueuedMessage={isEditingQueuedMessage}
+                        onSubmitMessage={handleSubmitMessageStable}
+                        onResume={onResume}
+                        onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
+                        onInterrupt={handleInterruptPrimaryActionStable}
+                        stopRef={footerStopRef}
+                        compactBeforeSendTokens={props.resumeCompactionTokens}
+                        hideCompactToggle={false}
+                        keepFullHistory={props.keepFullHistory}
+                        onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+                      >
+                        {speechControls}
+                        <VoiceInputSetup
+                          environmentId={speechInput.transcriptionEnvironmentId}
+                          open={speechInput.setup.open}
+                          step={speechInput.setup.step}
+                          status={speechInput.status}
+                          model={speechInput.setup.model}
+                          language={speechInput.setup.language}
+                          downloading={speechInput.setup.downloading}
+                          error={speechInput.setup.error}
+                          onOpenChange={speechInput.setup.setOpen}
+                          onRetryCatalog={speechInput.setup.retryCatalog}
+                          onDownload={downloadSpeechModel}
+                          onCancelDownload={cancelSpeechModelDownload}
+                          onStartRecording={startSetupRecording}
+                        />
+                      </ComposerFooterPrimaryActions>
+                    </div>
                   </div>
                 </>
               )}
