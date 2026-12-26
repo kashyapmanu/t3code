@@ -13,21 +13,31 @@ export const EMPTY_SCRATCHPAD: ScratchpadDraft = { text: "", language: null };
 interface ScratchpadStore {
   readonly drafts: Readonly<Record<string, ScratchpadDraft>>;
   readonly update: (threadKey: string, patch: Partial<ScratchpadDraft>) => void;
-  /** Closing the tab forgets what was written. */
-  readonly discard: (threadKey: string) => void;
+  /** The last closed draft with text, held for reopening its tab. */
+  readonly closed: { readonly threadKey: string; readonly draft: ScratchpadDraft } | null;
+  /** Forgets a thread's draft. `keep` holds its text for `restore`. */
+  readonly discard: (threadKey: string, keep: boolean) => void;
+  readonly restore: (threadKey: string) => void;
 }
 
 /** Memory only, on purpose: a draft survives switching tabs and threads, and nothing else. */
 export const useScratchpadStore = create<ScratchpadStore>()((set) => ({
   drafts: {},
+  closed: null,
   update: (threadKey, patch) =>
     set(({ drafts }) => ({
       drafts: { ...drafts, [threadKey]: { ...(drafts[threadKey] ?? EMPTY_SCRATCHPAD), ...patch } },
     })),
-  discard: (threadKey) =>
+  discard: (threadKey, keep) =>
     set((state) => {
-      if (!(threadKey in state.drafts)) return state;
-      const { [threadKey]: _discarded, ...drafts } = state.drafts;
-      return { drafts };
+      const { [threadKey]: draft, ...drafts } = state.drafts;
+      if (!draft) return state;
+      return keep && draft.text !== "" ? { drafts, closed: { threadKey, draft } } : { drafts };
     }),
+  restore: (threadKey) =>
+    set(({ drafts, closed }) =>
+      closed?.threadKey === threadKey
+        ? { drafts: { ...drafts, [threadKey]: closed.draft }, closed: null }
+        : {},
+    ),
 }));

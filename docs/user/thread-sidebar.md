@@ -153,7 +153,7 @@ Choose **Scratchpad** from the right panel's **+** menu to write a longer prompt
 
 A new scratchpad starts in the language you picked last. Pick **Auto** to detect it from the text again.
 
-Your text is never saved. It stays while you switch tabs and threads, and is gone when you close the tab or reload the app.
+Your text is never saved. It stays while you switch tabs and threads. Closing the tab clears it, but **Reopen Closed Tab** brings back the text and language of the last scratchpad you closed with text in it. Reloading the app forgets everything.
 
 ## Side chats
 

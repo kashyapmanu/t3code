@@ -21,6 +21,7 @@ import {
   startPanelOpen,
   useRightPanelStore,
 } from "./rightPanelStore";
+import { reopenClosedView } from "./reopenClosedView";
 
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
@@ -472,7 +473,7 @@ describe("rightPanelStore", () => {
     );
   });
 
-  it("keeps a scratchpad's text until its tab closes, by any path", () => {
+  it("keeps a scratchpad's text until its tab closes, by any path, and on reopening", async () => {
     const store = useRightPanelStore.getState();
     const scratchpads = useScratchpadStore.getState();
     const keyA = scopedThreadKey(refA);
@@ -503,6 +504,27 @@ describe("rightPanelStore", () => {
 
     scratchpads.update(keyA, { text: "written after closing" });
     store.open(refA, "scratchpad");
+    expect(texts()).toEqual({ [keyB]: "other thread" });
+
+    const reopen = (threadRef: typeof refA) =>
+      reopenClosedView(
+        { kind: "panel-tab", threadRef, surface: { id: "scratchpad", kind: "scratchpad" } },
+        { openPreview: vi.fn(), workspaceAvailable: true },
+      );
+    for (const text of ["first", "second"]) {
+      scratchpads.update(keyA, { text, language: "json" });
+      store.closeSurface(refA, "scratchpad");
+      scratchpads.update(keyA, { text: "written after closing" });
+      await reopen(refA);
+      expect(useScratchpadStore.getState().drafts[keyA]).toEqual({ text, language: "json" });
+    }
+
+    // Only the last closed draft is held, and only for its own thread.
+    store.closeSurface(refA, "scratchpad");
+    store.closeSurface(refB, "scratchpad");
+    await reopen(refA);
+    expect(texts()).toEqual({});
+    await reopen(refB);
     expect(texts()).toEqual({ [keyB]: "other thread" });
   });
 

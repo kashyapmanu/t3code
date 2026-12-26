@@ -1,8 +1,10 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import type { OpenPreviewMutation } from "./browser/openFileInPreview";
 import type { ClosedView, ClosedViewEntry } from "./closedViewStore";
 import { openPreviewSession } from "./components/preview/openPreviewSession";
+import { useScratchpadStore } from "./components/scratchpad/scratchpadStore";
 import {
   openPanelInPlace,
   rightPanelHostRef,
@@ -176,6 +178,16 @@ function reopenPanelTab(
       break;
     case "workflow-run":
       return false;
+    case "scratchpad": {
+      const host = rightPanelHostRef(ref);
+      const alreadyThere = selectThreadRightPanelState(panels.byThreadKey, host).surfaces.some(
+        (current) => current.kind === "scratchpad",
+      );
+      panels.open(ref, "scratchpad");
+      // After opening, which drops anything written since the tab closed.
+      if (!alreadyThere) useScratchpadStore.getState().restore(scopedThreadKey(host));
+      break;
+    }
     default:
       panels.open(ref, surface.kind);
   }

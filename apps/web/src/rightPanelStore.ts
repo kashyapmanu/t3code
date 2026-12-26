@@ -1908,17 +1908,19 @@ useRightPanelStore.subscribe((next, previous) => {
 const hasScratchpad = (thread: ThreadRightPanelState | undefined) =>
   thread?.surfaces.some((surface) => surface.kind === "scratchpad") === true;
 
-// A draft lives as long as its tab. One written after the tab closed, such as by a slow format,
-// goes when the tab opens again.
+// A draft lives as long as its tab, and closing the tab holds it for reopening. One written after
+// the tab closed, such as by a slow format, goes when the tab opens again.
 useRightPanelStore.subscribe((next, previous) => {
   if (next.byThreadKey === previous.byThreadKey) return;
   const { drafts, discard } = useScratchpadStore.getState();
   for (const threadKey of Object.keys(drafts)) {
-    if (
-      !hasScratchpad(next.byThreadKey[threadKey]) ||
-      !hasScratchpad(previous.byThreadKey[threadKey])
-    )
-      discard(threadKey);
+    const had = hasScratchpad(previous.byThreadKey[threadKey]);
+    if (had && hasScratchpad(next.byThreadKey[threadKey])) continue;
+    // A removed thread loses its revision, and has no tab to reopen.
+    const revision = next.closeRevisionByThreadKey[threadKey];
+    const closed =
+      revision !== undefined && revision !== previous.closeRevisionByThreadKey[threadKey];
+    discard(threadKey, had && closed);
   }
 });
 
