@@ -215,9 +215,12 @@ export function ThreadBackgroundLabel({
 }
 
 function WaitingSubagentRow({
+  hostId,
   agent,
   onOpenThread,
 }: {
+  /** Stamped the start time, also for a subagent on another machine. */
+  hostId: EnvironmentId;
   agent: WaitingSubagent;
   onOpenThread: ThreadBackgroundWork["onOpenThread"];
 }) {
@@ -245,6 +248,7 @@ function WaitingSubagentRow({
       <span className="truncate">{name}</span>
       <span className="ms-auto shrink-0 text-2xs text-muted-foreground">
         <AgentElapsed
+          environmentId={hostId}
           agent={{ status: "running", startedAt: agent.startedAt, completedAt: null }}
         />
       </span>
@@ -287,7 +291,10 @@ export function ThreadBackgroundRows({
             />
             {startedAt !== null && view.commands.length + view.agents.length > 1 ? (
               <span className="ms-auto shrink-0 text-2xs">
-                <AgentElapsed agent={{ status: "running", startedAt, completedAt: null }} />
+                <AgentElapsed
+                  environmentId={work.environmentId}
+                  agent={{ status: "running", startedAt, completedAt: null }}
+                />
               </span>
             ) : null}
           </div>
@@ -304,7 +311,12 @@ export function ThreadBackgroundRows({
         </Fragment>
       ))}
       {shown.map((agent) => (
-        <WaitingSubagentRow key={agent.id} agent={agent} onOpenThread={work.onOpenThread} />
+        <WaitingSubagentRow
+          hostId={work.environmentId}
+          key={agent.id}
+          agent={agent}
+          onOpenThread={work.onOpenThread}
+        />
       ))}
       {agents.length > shown.length ? (
         <button
