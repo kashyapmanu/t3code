@@ -1927,7 +1927,7 @@ it("the model's logo opens the chat settings; Escape closes them before it stops
   await expect.element(logo).toHaveAttribute("aria-expanded", "false");
 });
 
-it("a new thread picks its workspace above the prompt, with the model in view", async () => {
+it("a new thread picks its workspace under the prompt, with the model in view", async () => {
   await page.viewport(1000, 800);
   using _environment = installFakeEnvironment([]);
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>

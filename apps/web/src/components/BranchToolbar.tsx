@@ -139,7 +139,7 @@ export interface BranchToolbarHandle {
 }
 
 interface BranchToolbarProps {
-  /** `setup` is the row above a new thread's prompt; `composer` lists the same controls. */
+  /** `setup` is the shelf under a new thread's prompt; `composer` lists the same controls. */
   layout?: "composer" | "panel" | "setup";
   panelSection?: "all" | "machine" | "workspace" | "branch";
   /** Marks the machine row's icon with local checkout or worktree, for when no workspace row shows. */

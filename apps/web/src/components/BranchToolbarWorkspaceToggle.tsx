@@ -43,6 +43,7 @@ export function BranchToolbarWorkspaceToggle(props: {
   ];
   return (
     <ToggleGroup
+      variant="trackless"
       aria-label={gt`Workspace`}
       value={[props.effectiveEnvMode]}
       onValueChange={([next]) => {

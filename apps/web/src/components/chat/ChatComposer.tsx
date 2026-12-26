@@ -5219,6 +5219,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
               "rounded-2xl transition-[background-color] duration-200",
+              setupInView && "has-[[data-chat-composer-context]:not(:empty)]:bg-foreground/6",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               projectSelectionRequired ? "opacity-75" : null,
               composerProviderState.composerSurfaceClassName,
@@ -5313,15 +5314,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               className={cn(
                 "relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-end rounded-2xl",
                 !isComposerCollapsedMobile && "bg-card p-2 dark:bg-background/55",
+                setupInView && "ring-1 ring-border/60",
               )}
             >
-              {setupInView ? (
-                <div
-                  ref={onContextHostChange}
-                  data-chat-composer-context="true"
-                  className="col-span-full row-start-1 mb-1 min-w-0 border-border/60 border-b px-1 pt-0.5 pb-2 empty:hidden"
-                />
-              ) : null}
               <div
                 ref={(node) => {
                   setComposerMenuAnchor(node);
@@ -5333,8 +5328,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 }}
                 data-chat-composer-body="true"
                 className={cn(
-                  "relative min-w-0",
-                  setupInView ? "row-start-2" : "row-start-1",
+                  "relative row-start-1 min-w-0",
                   composerStacked
                     ? "col-span-full px-2 pt-1.5 pb-2.5"
                     : "col-start-2 self-center px-1.5",
@@ -5446,10 +5440,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       buildContextClipboardFragment={buildContextClipboardFragmentStable}
                       importContextFragment={importContextFragmentStable}
                       skills={selectedProviderSkills}
-                      className={cn(
-                        showMobilePendingAnswerActions && "max-sm:pb-12",
-                        setupInView && "min-h-18",
-                      )}
+                      className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                       onChange={onPromptChangeStable}
                       onCommandKeyDown={onComposerCommandKeyStable}
                       onPageScrollKeyDown={onPageScrollKeyDown}
@@ -5557,14 +5548,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {composerAttachButton ? (
                     <div
                       data-composer-beside="true"
-                      className={cn(
-                        "col-start-1",
-                        setupInView
-                          ? "row-start-3"
-                          : composerStacked
-                            ? "row-start-2"
-                            : "row-start-1",
-                      )}
+                      className={cn("col-start-1", composerStacked ? "row-start-2" : "row-start-1")}
                     >
                       {composerAttachButton}
                     </div>
@@ -5573,7 +5557,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     <div
                       data-composer-beside="true"
                       data-chat-composer-controls="toolbar"
-                      className="col-start-2 row-start-3 min-w-0 self-center px-1"
+                      className="col-start-2 row-start-2 min-w-0 self-center px-1"
                     >
                       {composerControls}
                     </div>
@@ -5583,7 +5567,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     className={cn(
                       "flex min-w-0 items-center gap-1 justify-self-end",
                       setupInView
-                        ? "col-start-3 row-start-3"
+                        ? "col-start-3 row-start-2"
                         : composerStacked
                           ? "col-span-2 col-start-2 row-start-2"
                           : "col-start-3 row-start-1",
@@ -5709,7 +5693,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
 
-            {isComposerCollapsedMobile || setupInView ? null : (
+            {isComposerCollapsedMobile ? null : setupInView ? (
+              <div
+                ref={onContextHostChange}
+                data-chat-composer-context="true"
+                className="min-w-0 px-2 py-1 empty:hidden"
+              />
+            ) : (
               <div
                 ref={settingsPanelRef}
                 id={settingsPanelId}

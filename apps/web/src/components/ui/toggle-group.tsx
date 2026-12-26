@@ -20,7 +20,7 @@ function ToggleGroup({
   ...props
 }: ToggleGroupPrimitive.Props & VariantProps<typeof toggleVariants>) {
   const size =
-    sizeProp === undefined ? (variant === "segmented" ? "segmented" : "default") : sizeProp;
+    sizeProp ?? (variant === "segmented" || variant === "trackless" ? "segmented" : "default");
   const value = { size, variant };
   return (
     <ToggleGroupPrimitive
@@ -36,7 +36,7 @@ function ToggleGroup({
               // the toolbar group carries the same 1px border, transparent, to match it exactly.
               size === "toolbar" && "border border-transparent",
             )
-          : variant === "default"
+          : variant === "default" || variant === "trackless"
             ? "gap-0.5"
             : orientation === "horizontal"
               ? "*:not-first:not-data-[slot=separator]:before:-start-[0.5px] *:not-last:not-data-[slot=separator]:before:-end-[0.5px] *:not-first:rounded-s-none *:not-last:rounded-e-none *:not-first:border-s-0 *:not-last:border-e-0 *:not-first:before:rounded-s-none *:not-last:before:rounded-e-none"
