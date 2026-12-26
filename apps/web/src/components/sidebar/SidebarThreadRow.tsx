@@ -26,7 +26,12 @@ import {
   resolveThreadActivityTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
-import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import {
+  formatWorkingDurationLabel,
+  resolveThreadProviderStack,
+  workingDurationShownMs,
+} from "@t3tools/client-runtime/state/models";
+import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -61,6 +66,7 @@ import {
   Fragment,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -88,7 +94,9 @@ import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time
 import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
+import { visibleClock } from "~/lib/visibleClock";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
@@ -112,6 +120,7 @@ import {
   type SidebarDropVerb,
   type SidebarSection,
   resolveThreadLastVisitedAt,
+  resolveWorkingStartedAt,
   useRetainedValue,
   withoutRemovedCheckout,
   useSidebarRowSubscriptionLease,
@@ -854,13 +863,47 @@ export function resolveSidebarThreadStatus(
   return { status, topStatus, isWoke, isUnread };
 }
 
-/** A status is its icon alone; the name is for assistive technology and the hover card. */
+function StatusDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
+  const startedMs = props.startedAt !== null ? Date.parse(props.startedAt) : Number.NaN;
+  if (Number.isNaN(startedMs)) return null;
+  return <StatusDurationLabel environmentId={props.environmentId} startedMs={startedMs} />;
+}
+
+// Self-ticking on the shared clock, keeping the snapshot stable until the displayed duration changes.
+function StatusDurationLabel(props: { environmentId: EnvironmentId; startedMs: number }) {
+  const readShownMs = () =>
+    workingDurationShownMs(
+      toServerClock(props.environmentId, secondTick.getSnapshot()) - props.startedMs,
+    );
+  const clock = visibleClock(secondTick, useOwnerWindow());
+  const shownMs = useSyncExternalStore(clock.subscribe, readShownMs, readShownMs);
+  const messages = useMessages();
+  return (
+    <span aria-hidden className="font-normal text-secondary-label text-xs tabular-nums">
+      {formatWorkingDurationLabel(shownMs, messages)}
+    </span>
+  );
+}
+
+/**
+ * A status is its icon, after how long the thread has been working or waiting. The name is for
+ * assistive technology and the hover card.
+ */
 export function ThreadTopStatusLabel(props: {
   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
+  status: ThreadListStatus;
+  thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
 }) {
-  const { topStatus } = props;
+  const { topStatus, status, thread } = props;
+  const durationStart =
+    status === "preparing" || status === "working"
+      ? resolveWorkingStartedAt(thread)
+      : status === "waiting"
+        ? (thread.latestRun?.completedAt ?? null)
+        : null;
   return (
-    <span className={cn("inline-flex items-center font-medium", topStatus.className)}>
+    <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
+      <StatusDuration environmentId={thread.environmentId} startedAt={durationStart} />
       <TopStatusIcon icon={topStatus.icon} />
       {/* Not a live region: a collapsed sidebar is inert, so
           BackgroundThreadAnnouncer and the open thread's
@@ -1659,7 +1702,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} />
+    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -2058,7 +2101,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
                   ) : (inFolder || isWokeStatus) && topStatus ? (
-                    <ThreadTopStatusLabel topStatus={topStatus} />
+                    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
                   ) : outline ? null : (
                     <span className="text-xs">
                       <RelativeTimeLabel
