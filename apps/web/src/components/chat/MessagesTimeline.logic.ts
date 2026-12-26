@@ -26,6 +26,7 @@ import {
   IDLE_COMPACTING_LABELS,
   IDLE_COMPACTION_TITLES,
 } from "@t3tools/client-runtime/user-message";
+import type { CutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
@@ -517,7 +518,9 @@ export function resolveTimelineMinimapCurrentIndex(input: {
 }
 
 export function resolveTimelineMinimapHasPersistentGutter(sideGutter: number): boolean {
-  return sideGutter >= TIMELINE_MINIMAP_PERSISTENT_GUTTER;
+  // ChatCanvas subtracts half of a scrollbar width measured in whole pixels, so under
+  // browser zoom a 48px gutter can measure up to half a pixel off.
+  return Math.round(sideGutter) >= TIMELINE_MINIMAP_PERSISTENT_GUTTER;
 }
 
 const TIMELINE_MINIMAP_HIT_STRIP_LEFT = 32;
@@ -1530,6 +1533,7 @@ function deriveTurnFolds(input: {
   commandLaunches?: ReadonlyMap<RunId, ReadonlySet<RunId>>;
   terminalAssistantMessageIds: ReadonlySet<string>;
   latestRun: TimelineLatestRun | null;
+  cutOffRun?: CutOffRun | undefined;
   unfoldedRunIds: ReadonlySet<RunId>;
   runlessWorkActive: boolean;
   retainedAssistantReplyEntryIds: ReadonlySet<string>;
@@ -1657,9 +1661,11 @@ function deriveTurnFolds(input: {
     const lastEntryEnd = maxIsoTimestamp(lastWorkEnd, stoppedAt) ?? lastWorkEnd;
     const turnEnd =
       maxIsoTimestamp(terminalEntry?.message.updatedAt ?? null, lastEntryEnd) ?? lastEntryEnd;
+    const cutOffStart = input.cutOffRun?.id === runId && input.cutOffRun.startedAt;
+    const firstStart = cutOffStart ? DateTime.formatIso(cutOffStart) : firstEntry.createdAt;
     // Wake runs folded into this turn count their own time, not the wait before them.
     const runSpans = [
-      { runId, startIndex: 0, start: group.startBoundary ?? firstEntry.createdAt },
+      { runId, startIndex: 0, start: group.startBoundary ?? firstStart },
       ...group.wakeSegments.map((segment) => ({
         ...segment,
         start: group.entries[segment.startIndex]?.createdAt ?? firstEntry.createdAt,
@@ -2201,6 +2207,7 @@ export function deriveMessagesTimelineRows(
     /** The status pill names the subagents a run waits on, so the timeline does not repeat them. */
     workingStatusDocked?: boolean;
     latestRun?: TimelineLatestRun | null;
+    cutOffRun?: CutOffRun | undefined;
     runningRunId?: RunId | null;
     expandedRunIds?: ReadonlySet<RunId>;
     subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
@@ -2302,6 +2309,7 @@ export function deriveMessagesTimelineRows(
           turnGroups,
           terminalAssistantMessageIds,
           latestRun: input.latestRun ?? null,
+          cutOffRun: input.cutOffRun,
           unfoldedRunIds: activeVisualResponseRunIds,
           runlessWorkActive,
           retainedAssistantReplyEntryIds: new Set([

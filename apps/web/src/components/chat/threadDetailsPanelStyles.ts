@@ -11,7 +11,7 @@ const THREAD_DETAILS_PANEL_SPLIT_GROUP_SURFACE_CLASS = `${THREAD_DETAILS_PANEL_H
 
 // Rows keep their hover fill under a press; only small buttons react, as every other icon button does.
 export const THREAD_DETAILS_PANEL_BUTTON_PRESS_CLASS =
-  "transition-[box-shadow,scale] [&:not([aria-haspopup]):not(:disabled):not([aria-disabled=true])]:will-change-[scale] [&:active:not([aria-haspopup])]:scale-[0.97]";
+  "transition-[box-shadow,scale] [&:is(:hover,:active):not([aria-haspopup]):not(:disabled):not([aria-disabled=true])]:will-change-[scale] [&:active:not([aria-haspopup])]:scale-[0.97]";
 
 // Every row shares three edges: icons 10px in, labels 36px in, and chevrons or values 10px from the end.
 export const THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS = "gap-2.5 px-2.5 text-left";
