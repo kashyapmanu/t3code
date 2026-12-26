@@ -1,0 +1,12 @@
+/* On the empty line itself, so it sits where the first letter will and uses the code font. */
+[data-content] > [data-line]:only-of-type::before {
+  content: var(--scratchpad-placeholder, none);
+  position: absolute;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  opacity: 0.7;
+  pointer-events: none;
+}

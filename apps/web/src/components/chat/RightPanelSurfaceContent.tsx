@@ -17,6 +17,7 @@ import SideThreadPane from "./SideThreadPane";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
 import type { ShortcutMatchContext } from "../../keybindings";
+import { useComposerHandleContext } from "../../composerHandleContext";
 import { trackRequiredChunkLoad } from "../../lib/chunkReloadGuard";
 import { lazyPanel } from "../../lib/lazyPanel";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
@@ -34,6 +35,7 @@ import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
+import { toastManager } from "../ui/toast";
 import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKeptDocuments.logic";
 import {
   IssueDetailPanel,
@@ -49,6 +51,7 @@ const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
+const ScratchpadPanel = lazyPanel(() => import("../scratchpad/ScratchpadPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
 type RightPanelTerminalProps = Omit<
@@ -245,6 +248,32 @@ function FilePanel(
   );
 }
 
+function ScratchpadSurface({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const composerRef = useComposerHandleContext();
+  const addToMessage = (text: string) => {
+    const composer = composerRef?.current;
+    const written = composer?.getSendContext().prompt ?? "";
+    const separator =
+      written.trim() === "" || written.endsWith("\n\n")
+        ? ""
+        : written.endsWith("\n")
+          ? "\n"
+          : "\n\n";
+    if (!composer?.insertTextAtEnd(`${separator}${text}`)) {
+      toastManager.add({
+        type: "error",
+        title: gt`Unable to add to chat`,
+        description: gt`The chat isn't ready to accept input right now.`,
+      });
+      return;
+    }
+    // A maximized panel hides the message box that takes focus next.
+    useRightPanelStore.getState().setMaximized(threadRef, false);
+  };
+  return <ScratchpadPanel threadRef={threadRef} onAddToMessage={addToMessage} />;
+}
+
 function SelectedSurface(props: RightPanelSurfaceContentProps) {
   const { surface, threadRef, visible } = props;
   const gt = useGT();
@@ -406,6 +435,8 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+    case "scratchpad":
+      return <ScratchpadSurface key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

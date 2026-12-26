@@ -129,12 +129,36 @@ function pendingResponsePlugin(): Plugin {
   };
 }
 
+// Found only on the first Format; optimizing them then reloads the page and loses the scratchpad.
+const scratchpadFormatterDeps = [
+  "prettier/standalone",
+  "prettier/plugins/babel",
+  "prettier/plugins/estree",
+  "prettier/plugins/graphql",
+  "prettier/plugins/html",
+  "prettier/plugins/markdown",
+  "prettier/plugins/postcss",
+  "prettier/plugins/typescript",
+  "prettier/plugins/yaml",
+  "@prettier/plugin-php/standalone",
+  "@prettier/plugin-xml",
+  "@wasm-fmt/clang-format/web",
+  "@wasm-fmt/gofmt/web",
+  "@wasm-fmt/lua_fmt/web",
+  "@wasm-fmt/ruff_fmt/web",
+  "@wasm-fmt/shfmt/web",
+  "@wasm-fmt/taplo_fmt/web",
+  "saxes",
+  "sql-formatter",
+];
+
 const browserTestProject = {
   extends: true,
   plugins: [pendingResponsePlugin()],
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.
   optimizeDeps: {
     include: [
+      ...scratchpadFormatterDeps,
       "vite-plus/test/browser",
       "@base-ui/react/autocomplete",
       "@effect/vitest",
@@ -470,6 +494,7 @@ export default defineConfig(({ command, mode }) => {
     ],
     optimizeDeps: {
       include: [
+        ...scratchpadFormatterDeps,
         "@clerk/clerk-js",
         "@clerk/react/internal",
         "@pierre/diffs",

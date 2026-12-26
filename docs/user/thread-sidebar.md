@@ -147,6 +147,12 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 - A browser tab that the desktop app hosts stays in the main window. Its tab in the pop-out offers **Return to main window to view browser**. Side chats and other threads opened as right-panel tabs show again when the thread returns.
 - Pop-outs close with the main window.
 
+## Scratchpad
+
+Choose **Scratchpad** from the right panel's **+** menu to write a longer prompt, some code, or Markdown. It colors most languages, and **Format** tidies many of them. **Add to message** puts the text in the message box.
+
+Nothing is saved. The text stays while you switch tabs and threads, and is gone when you close the tab or reload the app.
+
 ## Side chats
 
 Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.

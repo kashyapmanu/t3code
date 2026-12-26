@@ -80,6 +80,7 @@ import {
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
+  NotebookPenIcon,
   PinIcon,
   PinOffIcon,
   PlugIcon,
@@ -1796,6 +1797,33 @@ function OpenCommandPaletteDialog(props: {
       icon: <SubagentIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");
+      },
+    });
+  }
+
+  if (
+    referencePanelRef !== null &&
+    referencePanelRef !== PULL_REQUESTS_PANEL_REF &&
+    referencePanelRef !== ISSUES_PANEL_REF
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-scratchpad",
+      searchTerms: [
+        "scratchpad",
+        "editor",
+        "notes",
+        "text",
+        "code",
+        "markdown",
+        "format",
+        "prompt",
+        "panel",
+      ],
+      title: gt`Open scratchpad`,
+      icon: <NotebookPenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(referencePanelRef, "scratchpad");
       },
     });
   }

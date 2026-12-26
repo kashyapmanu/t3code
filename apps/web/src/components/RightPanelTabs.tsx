@@ -52,6 +52,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  NotebookPen,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -189,6 +190,8 @@ export interface RightPanelTabsProps {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Absent on pages that are not a thread. */
+  onAddScratchpad?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -388,6 +391,8 @@ function RightPanelEmptyState(props: {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Absent on pages that are not a thread. */
+  onAddScratchpad?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -487,6 +492,19 @@ function RightPanelEmptyState(props: {
             disabledReason:
               props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
             onClick: props.onAddSideChat,
+          },
+        ]
+      : []),
+    ...(props.onAddScratchpad
+      ? [
+          {
+            label: msg("Scratchpad"),
+            description: msg("Write and format text for as long as the tab is open."),
+            icon: NotebookPen,
+            shortcut: "E",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddScratchpad,
           },
         ]
       : []),
@@ -669,6 +687,8 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "subagents":
       return resolve(msg("Subagents"));
+    case "scratchpad":
+      return resolve(msg("Scratchpad"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -786,6 +806,8 @@ function SurfaceIcon({
           ) : null}
         </>
       );
+    case "scratchpad":
+      return <NotebookPen className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -1468,6 +1490,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddScratchpad
+      ? [
+          {
+            label: msg("Scratchpad"),
+            icon: NotebookPen,
+            shortcut: "E",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddScratchpad,
+          },
+        ]
+      : []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -2097,6 +2131,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
+            onAddScratchpad={props.onAddScratchpad}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

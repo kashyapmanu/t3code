@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { useScratchpadStore } from "./components/scratchpad/scratchpadStore";
 import { createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -34,6 +35,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "subagents",
+  "scratchpad",
   "issue",
   "thread",
   "linked-thread",
@@ -98,6 +100,7 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  | { id: "scratchpad"; kind: "scratchpad" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -366,6 +369,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "scratchpad":
+      return { id: "scratchpad", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -1897,6 +1902,23 @@ useRightPanelStore.subscribe((next, previous) => {
         continue;
       useClosedViewStore.getState().remember({ kind: "panel-tab", threadRef, surface });
     }
+  }
+});
+
+const hasScratchpad = (thread: ThreadRightPanelState | undefined) =>
+  thread?.surfaces.some((surface) => surface.kind === "scratchpad") === true;
+
+// A draft lives as long as its tab. One written after the tab closed, such as by a slow format,
+// goes when the tab opens again.
+useRightPanelStore.subscribe((next, previous) => {
+  if (next.byThreadKey === previous.byThreadKey) return;
+  const { drafts, discard } = useScratchpadStore.getState();
+  for (const threadKey of Object.keys(drafts)) {
+    if (
+      !hasScratchpad(next.byThreadKey[threadKey]) ||
+      !hasScratchpad(previous.byThreadKey[threadKey])
+    )
+      discard(threadKey);
   }
 });
 

@@ -1,8 +1,9 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { useScratchpadStore } from "./components/scratchpad/scratchpadStore";
 import { createMemoryStorage } from "./lib/storage";
 import {
   hostRightPanel,
@@ -469,6 +470,40 @@ describe("rightPanelStore", () => {
     expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
       "thread:child-1",
     );
+  });
+
+  it("keeps a scratchpad's text until its tab closes, by any path", () => {
+    const store = useRightPanelStore.getState();
+    const scratchpads = useScratchpadStore.getState();
+    const keyA = scopedThreadKey(refA);
+    const keyB = scopedThreadKey(refB);
+    const texts = () =>
+      Object.fromEntries(
+        Object.entries(useScratchpadStore.getState().drafts).map(([key, { text }]) => [key, text]),
+      );
+    store.open(refB, "scratchpad");
+    scratchpads.update(keyB, { text: "other thread" });
+
+    for (const close of [
+      () => store.closeSurface(refA, "scratchpad"),
+      () => store.closeOtherSurfaces(refA, "diff"),
+      () => store.closeAllSurfaces(refA),
+      () => store.removeThread(refA),
+    ]) {
+      store.open(refA, "scratchpad");
+      scratchpads.update(keyA, { text: "draft" });
+      store.open(refA, "diff");
+      store.close(refA);
+      store.show(refA);
+      store.open(refA, "scratchpad");
+      expect(texts()).toEqual({ [keyA]: "draft", [keyB]: "other thread" });
+      close();
+      expect(texts()).toEqual({ [keyB]: "other thread" });
+    }
+
+    scratchpads.update(keyA, { text: "written after closing" });
+    store.open(refA, "scratchpad");
+    expect(texts()).toEqual({ [keyB]: "other thread" });
   });
 
   it("keeps saved linked threads it can show and drops surfaces it cannot", () => {
