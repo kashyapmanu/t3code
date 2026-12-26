@@ -58,3 +58,35 @@ scripts/custom-frontend/build.sh
 It installs into the sibling `<repo>-build` folder, or the one given with `--target DIR`, and the app
 reloads. The build it replaces stays in `<folder>.prev`; `--rollback` swaps the two. `--force` builds
 when the installed release isn't merged yet, but does not skip the typecheck. `--help` lists the rest.
+
+## Rebuilding from the app's notice
+
+When the installed app is newer than the build, the pill above the composer offers **Rebuild**. It
+starts an agent in this checkout with the model picked there. For that agent:
+
+1. Keep a task list with these four steps, since the pill shows it: merge the nightly, resolve
+   conflicts, run checks, build and install.
+2. Check that the checkout is clean and on the fork's branch. If it holds unfinished work, stop and ask.
+3. Fetch the release tag from `upstream` and merge it in a sibling worktree, following "Merge" and
+   "Check" above. The app shows the old build meanwhile. Don't restyle new features yet: they are
+   the person's choice, below.
+4. Compare the two releases' web UI and list what someone can see or use differently. Leave out
+   fixes nobody would notice. The list may be empty.
+5. Fast-forward the fork's branch, run `vp i`, then
+   `scripts/custom-frontend/build.sh --ui-changes N`, where N is the length of that list. The app
+   reloads by itself.
+6. Push the fork's branch to `origin`, without force, and remove the worktree.
+
+### Explore the new UI
+
+If the list isn't empty, go through it in the same thread, after the build is installed. For each
+change, say what it does, where to try it and how it could fit [design.md](./design.md), with a
+picture when it helps. Then ask with your question tool, one question for each change:
+
+- **Keep as is**
+- **Fit my design**, and how
+- **Leave out**
+
+Put your suggestion first. Make the chosen changes in commits of their own, check and render them,
+and run `build.sh` once more. A choice that later updates should follow goes into the table in
+design.md, in the same commit; so does anything left out, so it stays out.
