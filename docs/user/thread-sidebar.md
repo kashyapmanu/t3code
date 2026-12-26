@@ -151,7 +151,9 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 
 Choose **Scratchpad** from the right panel's **+** menu to write a longer prompt, some code, or Markdown. It colors most languages, and **Format** tidies many of them. **Add to message** puts the text in the message box.
 
-Nothing is saved. The text stays while you switch tabs and threads, and is gone when you close the tab or reload the app.
+A new scratchpad starts in the language you picked last. Pick **Auto** to detect it from the text again.
+
+Your text is never saved. It stays while you switch tabs and threads, and is gone when you close the tab or reload the app.
 
 ## Side chats
 

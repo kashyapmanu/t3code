@@ -40,6 +40,7 @@ import { detectScratchpadLanguage } from "./detectScratchpadLanguage";
 import { formatScratchpad } from "./formatScratchpad";
 import scratchpadEditorCss from "./scratchpadEditor.css?inline";
 import { scratchpadLanguage, type ScratchpadLanguageId } from "./scratchpadLanguages";
+import { lastScratchpadLanguage, rememberScratchpadLanguage } from "./scratchpadLanguagePreference";
 import { EMPTY_SCRATCHPAD, useScratchpadStore } from "./scratchpadStore";
 import { caretAfterFormat, changedLines, messageText, textStats } from "./scratchpadText";
 import { ScratchpadToolbar } from "./ScratchpadToolbar";
@@ -147,7 +148,11 @@ function ScratchpadSurface({
 
   // Read once: from here on the editor owns the text, and the store only keeps a copy.
   const [draft] = useState(
-    () => useScratchpadStore.getState().drafts[threadKey] ?? EMPTY_SCRATCHPAD,
+    () =>
+      useScratchpadStore.getState().drafts[threadKey] ?? {
+        ...EMPTY_SCRATCHPAD,
+        language: lastScratchpadLanguage(),
+      },
   );
   const [choice, setChoice] = useState(draft.language);
   const [language, setLanguage] = useState<ScratchpadLanguageId>(
@@ -240,7 +245,7 @@ function ScratchpadSurface({
 
   const onEditChange = ({ file, editor, changes }: PadChange) => {
     const text = file.contents;
-    useScratchpadStore.getState().update(threadKey, { text });
+    useScratchpadStore.getState().update(threadKey, { text, language: choice });
     setEmpty(text === "");
     const { canUndo, canRedo } = editor;
     setHistory((now) =>
@@ -256,6 +261,7 @@ function ScratchpadSurface({
     setChoice(next);
     setProblem(null);
     useScratchpadStore.getState().update(threadKey, { language: next });
+    rememberScratchpadLanguage(next);
     if (next === null) inspect(null);
     else void showIn(next);
   };

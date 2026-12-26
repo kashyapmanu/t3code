@@ -1,7 +1,7 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
@@ -28,6 +28,7 @@ const threadRef = {
 
 async function setup() {
   useScratchpadStore.setState({ drafts: {} });
+  localStorage.removeItem("t3code:scratchpad:language");
   vi.mocked(formatScratchpad).mockReset();
   await Promise.all(["markdown", "javascript"].map(getSyntaxHighlighterPromise));
 }
@@ -108,4 +109,37 @@ it("drops a formatted answer once the text has changed", async () => {
   answer.resolve({ ok: true, text: "# ONE\n" });
   await expect.element(screen.getByRole("button", { name: /^Format \(/ })).toBeInTheDocument();
   expect(draft()?.text).toBe("# one two");
+});
+
+it("starts a new scratchpad in the language picked last, until Auto is picked", async () => {
+  await setup();
+  const picker = (name: string) =>
+    page.getByRole("combobox", { name: `Language: ${name}`, exact: true });
+  const pick = async (from: string, to: string) => {
+    await picker(from).click();
+    await page.getByRole("option", { name: to, exact: true }).click();
+    await expect.element(picker(to === "Auto" ? "Auto: Markdown" : to)).toBeInTheDocument();
+  };
+  const closeTab = () => useScratchpadStore.setState({ drafts: {} });
+  {
+    await using _screen = await render(pad());
+    await ready();
+    await pick("Auto: Markdown", "JavaScript");
+  }
+  closeTab();
+  {
+    await using _screen = await render(pad());
+    await expect.element(picker("JavaScript")).toBeInTheDocument();
+    await ready();
+    await userEvent.keyboard("x");
+    await vi.waitFor(() => expect(draft()).toEqual({ text: "x", language: "javascript" }));
+  }
+  closeTab();
+  {
+    await using _screen = await render(pad());
+    await pick("JavaScript", "Auto");
+  }
+  closeTab();
+  await using _screen = await render(pad());
+  await expect.element(picker("Auto: Markdown")).toBeInTheDocument();
 });
