@@ -51,6 +51,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
+import { coverWhileWaiting } from "./mediaWait";
 import { isQueuedFileAttachment } from "./queuedMessageEdit";
 import { fileFitsUploadLimit } from "./composerAttachmentFiles";
 import { composerFloatingLayerProps } from "./composerEventScope";
@@ -58,6 +59,7 @@ import type { PreparingComposerImage } from "./preparingComposerImages";
 import {
   attachVideoThumbnail,
   buildAttachmentVideoAsset,
+  buildAttachmentVideoPreview,
   buildExpandedImagePreview,
   type ExpandedImagePreview,
 } from "./ExpandedImagePreview";
@@ -89,7 +91,7 @@ function ComposerImageFallback() {
     <span
       role="img"
       aria-label={gt`Image attachment`}
-      className="flex size-full items-center justify-center p-3 text-secondary-label"
+      className="media-still flex size-full items-center justify-center p-3 text-white/60 [--media-still-calm:transparent]"
     >
       <ImageIcon aria-hidden="true" className="size-4" />
     </span>
@@ -207,7 +209,6 @@ export function ComposerAttachmentMediaRow({
   onExpandImage,
   onCopySnapshot,
   onSaveImageEdit,
-  onFileOpen,
   onRemoveImage,
   onRemoveFile,
 }: {
@@ -228,7 +229,6 @@ export function ComposerAttachmentMediaRow({
   readonly onCopySnapshot: (imageId: string) => Promise<void>;
   readonly onSaveImageEdit: (imageId: string, file: File) => Promise<EditedImage | null>;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
-  readonly onFileOpen: (attachment: ChatFileAttachment) => void;
   readonly onRemoveImage: (imageId: string) => void;
   readonly onRemoveFile: (fileId: string) => void;
 }) {
@@ -287,8 +287,9 @@ export function ComposerAttachmentMediaRow({
             >
               {!ready || ready.previewUrl ? (
                 <button
+                  ref={!ready || upload?.status === "uploading" ? coverWhileWaiting : undefined}
                   type="button"
-                  className={cn("h-full w-full", ready && "cursor-zoom-in")}
+                  className={cn("relative block h-full w-full", ready && "cursor-zoom-in")}
                   aria-label={gt`Preview ${{ name: image.name }}`}
                   disabled={!ready}
                   onClick={() => {
@@ -453,8 +454,16 @@ export function ComposerAttachmentMediaRow({
                   if (preview) onExpandImage(preview);
                   return;
                 }
-                if (!file.uploadedAttachmentId) return;
-                onFileOpen({ ...file, id: file.uploadedAttachmentId });
+                // A video from a saved draft plays in the same dialog as one just added.
+                if (!file.uploadedAttachmentId || !file.uploadEnvironmentId) return;
+                const preview = buildAttachmentVideoPreview(file.uploadEnvironmentId, {
+                  type: "file",
+                  id: file.uploadedAttachmentId,
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  sizeBytes: file.sizeBytes,
+                });
+                if (preview) onExpandImage(preview);
               }}
             >
               {thumbnail && (
@@ -865,8 +874,7 @@ export function ComposerAttachButton({
   readonly onAddSecret?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
-  const icon = <PaperclipIcon className="translate-y-px" />;
+  const icon = <PaperclipIcon className="size-4.5" />;
   if (onPickFolder === undefined && onAddSecret === undefined) {
     return (
       <SharedTooltipTrigger

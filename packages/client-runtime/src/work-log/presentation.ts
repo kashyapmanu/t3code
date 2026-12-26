@@ -354,10 +354,10 @@ export function workEntryCommandDescription(entry: WorkLogPresentationEntry, res
   const label = item.description?.trim();
   if (!label) return undefined;
   const status = entry.toolLifecycleStatus;
-  if (status === "declined") return resolve(msg`Declined · ${{ label }}`);
-  if (status === "stopped") return resolve(msg`Stopped · ${{ label }}`);
-  if (status === "inProgress") return resolve(msg`Running · ${{ label }}`);
-  if (workEntryDisplayIndicatesToolFailure(entry)) return resolve(msg`Failed · ${{ label }}`);
+  if (status === "declined") return resolve(msg`Declined: ${{ label }}`);
+  if (status === "stopped") return resolve(msg`Stopped: ${{ label }}`);
+  if (status === "inProgress") return resolve(msg`Running: ${{ label }}`);
+  if (workEntryDisplayIndicatesToolFailure(entry)) return resolve(msg`Failed: ${{ label }}`);
   return label;
 }
 
@@ -556,8 +556,8 @@ export function workEntryFileLabel(
   const action = workEntryFileAction(entry);
   if (!action || !label) return undefined;
   const status = entry.toolLifecycleStatus;
-  if (status === "declined") return resolve(msg`Declined · ${{ path: label }}`);
-  if (status === "stopped") return resolve(msg`Stopped · ${{ path: label }}`);
+  if (status === "declined") return resolve(msg`Declined: ${{ path: label }}`);
+  if (status === "stopped") return resolve(msg`Stopped: ${{ path: label }}`);
   if (status === "failed")
     return action === "create"
       ? resolve(msg`Failed to create ${{ label }}`)
@@ -933,6 +933,96 @@ function toolGroupActionLabel(action: ToolGroupAction, count: number, resolve: M
   }
 }
 
+/** The clause of a group with a call still running. */
+function runningToolGroupActionLabel(action: ToolGroupAction, count: number, resolve: M): string {
+  switch (action) {
+    case "link-pr":
+      return resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Linking ${{ count }} pull request`,
+            other: part`Linking ${{ count }} pull requests`,
+          },
+        )}`,
+      );
+    case "unlink-pr":
+      return resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Unlinking ${{ count }} pull request`,
+            other: part`Unlinking ${{ count }} pull requests`,
+          },
+        )}`,
+      );
+    case "read":
+      return resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Reading ${{ count }} file`,
+            other: part`Reading ${{ count }} files`,
+          },
+        )}`,
+      );
+    case "edit":
+      return resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Changing ${{ count }} file`,
+            other: part`Changing ${{ count }} files`,
+          },
+        )}`,
+      );
+    case "command":
+      return resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Running ${{ count }} command`,
+            other: part`Running ${{ count }} commands`,
+          },
+        )}`,
+      );
+    case "thread-create":
+      return resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Creating ${{ count }} thread`,
+            other: part`Creating ${{ count }} threads`,
+          },
+        )}`,
+      );
+    case "other":
+      return resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Using ${{ count }} tool`,
+            other: part`Using ${{ count }} tools`,
+          },
+        )}`,
+      );
+    case "list-prs":
+      return resolve(msg("Checking linked pull requests"));
+    case "browser":
+      return resolve(msg("Using the browser"));
+    case "device":
+      return resolve(msg("Using device controls"));
+    case "search":
+      return resolve(msg("Searching the web"));
+    case "file-search":
+      return resolve(msg("Searching files"));
+    case "code-search":
+      return resolve(msg("Searching code"));
+    default:
+      return toolGroupActionLabel(action, count, resolve);
+  }
+}
+
 function joinClauses(items: ReadonlyArray<string>, resolve: M, locale = "en"): string {
   if (items.length === 2) {
     return resolve(msg`${{ first: items[0]! }} and ${{ second: items[1]! }}`);
@@ -1014,10 +1104,12 @@ function summarizedSteps(
   return steps.length > 0 ? steps : entries;
 }
 
+/** `running` words the calls in the present, for a group with one still running. */
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
   resolve: M = mSource,
   locale?: string,
+  running = false,
 ): {
   summary: string;
   hasFailure: boolean;
@@ -1064,7 +1156,7 @@ export function summarizeToolGroup(
     ...(group.t3Action
       ? summarizeT3ToolCalls(group.t3Action, group.entries.map(t3ToolSummaryCall), resolve)
       : {
-          label: toolGroupActionLabel(
+          label: (running ? runningToolGroupActionLabel : toolGroupActionLabel)(
             group.action,
             toolGroupActionCount(group.action, group.entries),
             resolve,
@@ -1085,15 +1177,23 @@ export function summarizeToolGroup(
     labels.unshift(
       allIntegrations
         ? resolve(
-            msg`${plural(
-              { count: sourceNames.length },
-              {
-                "=1": part`Used ${{ names }} integration`,
-                other: part`Used ${{ names }} integrations`,
-              },
-            )}`,
+            running
+              ? msg`${plural(
+                  { count: sourceNames.length },
+                  {
+                    "=1": part`Using ${{ names }} integration`,
+                    other: part`Using ${{ names }} integrations`,
+                  },
+                )}`
+              : msg`${plural(
+                  { count: sourceNames.length },
+                  {
+                    "=1": part`Used ${{ names }} integration`,
+                    other: part`Used ${{ names }} integrations`,
+                  },
+                )}`,
           )
-        : resolve(msg`Used ${{ names }}`),
+        : resolve(running ? msg`Using ${{ names }}` : msg`Used ${{ names }}`),
     );
   }
   const sourcedCount = entries.filter(
@@ -1106,13 +1206,21 @@ export function summarizeToolGroup(
   if (remainingCount > 0) {
     labels.push(
       resolve(
-        msg`${plural(
-          { count: remainingCount },
-          {
-            one: part`Performed ${{ count: remainingCount }} other action`,
-            other: part`Performed ${{ count: remainingCount }} other actions`,
-          },
-        )}`,
+        running
+          ? msg`${plural(
+              { count: remainingCount },
+              {
+                one: part`Performing ${{ count: remainingCount }} other action`,
+                other: part`Performing ${{ count: remainingCount }} other actions`,
+              },
+            )}`
+          : msg`${plural(
+              { count: remainingCount },
+              {
+                one: part`Performed ${{ count: remainingCount }} other action`,
+                other: part`Performed ${{ count: remainingCount }} other actions`,
+              },
+            )}`,
       ),
     );
   }

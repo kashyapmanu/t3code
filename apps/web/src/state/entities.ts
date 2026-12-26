@@ -1,3 +1,4 @@
+import { selectLatestSubagentsByChildThread } from "@t3tools/client-runtime/state/thread-relationships";
 import type * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -533,6 +534,12 @@ export function readThreadTurnItems(ref: ScopedThreadRef) {
     appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref))?.projection
       .visibleTurnItems ?? []
   );
+}
+
+/** The latest record `ref`'s thread keeps of its subagent `childThreadId`, once loaded. */
+export function readThreadSubagent(ref: ScopedThreadRef, childThreadId: ThreadId) {
+  const projection = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref))?.projection;
+  return selectLatestSubagentsByChildThread(projection?.subagents ?? []).get(childThreadId) ?? null;
 }
 
 /** An environment's thread shells with `threadId`'s family, which the shell can leave out. */

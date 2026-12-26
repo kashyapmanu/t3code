@@ -1,3 +1,5 @@
+import { SubagentIcon } from "~/icons/lucideReplacement";
+import { SubagentProviderIcon } from "./chat/SubagentProviderIcon";
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -13,9 +15,10 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import * as Atom from "effect/reactivity/Atom";
-import { useProjects, useServerConfigs } from "~/state/entities";
+import { readThreadShell, useProjects, useServerConfigs } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { IssueTrackerKind } from "@t3tools/contracts/issue";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
@@ -40,7 +43,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  Bot,
   CircleDotIcon,
   Smartphone,
   ChevronDown,
@@ -71,6 +73,7 @@ import {
   useState,
 } from "react";
 
+import { type DraggedReference, followPointerReferenceDrag } from "./chat/referenceDrag";
 import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
@@ -85,6 +88,7 @@ import {
 } from "~/keybindings";
 import { readLocalApi } from "~/localApi";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useSideThreadTabActions } from "~/components/chat/useSideThreadTabActions";
 import { Button } from "~/components/ui/button";
 import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Kbd } from "~/components/ui/kbd";
@@ -148,6 +152,8 @@ export interface RightPanelTabsProps {
   selectionScope?: string | null;
   surfaces: readonly RightPanelSurface[];
   environmentId: EnvironmentId | null;
+  /** The thread the panel belongs to, which its side chat tabs can be added to. */
+  panelThreadRef?: ScopedThreadRef | undefined;
   activeSurfaceId: string | null;
   pendingSurfaceIds: ReadonlySet<string>;
   previewSessions: Readonly<Record<string, PreviewSessionSnapshot>>;
@@ -254,6 +260,10 @@ const SURFACE_UNAVAILABLE_HINTS = {
 } as const;
 
 type TabContextMenuAction =
+  | "add-to-chat"
+  | "delete-side-chat"
+  | "stop-subagent"
+  | "all-subagents"
   | "open-in-main-view"
   | "keep-open"
   | "rename"
@@ -458,7 +468,7 @@ function RightPanelEmptyState(props: {
           {
             label: msg("Subagents"),
             description: msg("Watch and open subagents running for this thread."),
-            icon: Bot,
+            icon: SubagentIcon,
             shortcut: "A",
             available: props.subagentsAvailable,
             disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.subagents),
@@ -562,92 +572,71 @@ function RightPanelEmptyState(props: {
       )}
     >
       <div className="w-full max-w-xs py-6">
-        <h3 className="mb-3 text-center font-medium text-foreground text-sm">
-          <T>Open a surface</T>
-        </h3>
         <div className="flex flex-col gap-0.5">
-          {actions.map((action) =>
-            action.available ? (
-              <div
-                key={action.label}
-                className="group relative"
-                onMouseEnter={() => setHighlight(availableActions.indexOf(action))}
-                onMouseLeave={() =>
-                  setHighlight((current) =>
-                    current === availableActions.indexOf(action) ? -1 : current,
-                  )
-                }
+          {/* What this thread cannot open is left out, so the list is only what works now. */}
+          {availableActions.map((action) => (
+            <div
+              key={action.label}
+              className="group relative"
+              onMouseEnter={() => setHighlight(availableActions.indexOf(action))}
+              onMouseLeave={() =>
+                setHighlight((current) =>
+                  current === availableActions.indexOf(action) ? -1 : current,
+                )
+              }
+            >
+              <button
+                type="button"
+                onPointerEnter={"onPreload" in action ? action.onPreload : undefined}
+                onFocus={"onPreload" in action ? action.onPreload : undefined}
+                onClick={action.onClick}
+                className={cn(
+                  "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
+                  isHighlighted(action) &&
+                    "bg-accent/60 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+                )}
               >
-                <button
-                  type="button"
-                  onPointerEnter={"onPreload" in action ? action.onPreload : undefined}
-                  onFocus={"onPreload" in action ? action.onPreload : undefined}
-                  onClick={action.onClick}
+                {actionIcon(action, "size-4")}
+                <span
                   className={cn(
-                    "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
-                    isHighlighted(action) &&
-                      "bg-accent/60 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+                    "min-w-0 flex-1 truncate",
+                    action.label === "Browser" && props.browserProfiles.length > 1 && "pr-7",
                   )}
                 >
-                  {actionIcon(action, "size-4")}
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1 truncate",
-                      action.label === "Browser" && props.browserProfiles.length > 1 && "pr-7",
-                    )}
+                  {messages(action.label)}
+                </span>
+                <Kbd>{action.shortcut}</Kbd>
+              </button>
+              {action.label === "Browser" && props.browserProfiles.length > 1 ? (
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button
+                        aria-label={gt`Open browser in a profile`}
+                        className="absolute top-1/2 right-8 -translate-y-1/2"
+                        size="icon-xs"
+                        variant="ghost-muted"
+                      />
+                    }
                   >
-                    {messages(action.label)}
-                  </span>
-                  <Kbd>{action.shortcut}</Kbd>
-                </button>
-                {action.label === "Browser" && props.browserProfiles.length > 1 ? (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          aria-label={gt`Open browser in a profile`}
-                          className="absolute top-1/2 right-8 -translate-y-1/2"
-                          size="icon-xs"
-                          variant="ghost-muted"
-                        />
-                      }
-                    >
-                      <ChevronDown className="size-3.5" />
-                    </MenuTrigger>
-                    <MenuPopup align="end" side="bottom" sideOffset={6} className="max-w-56">
-                      {props.browserProfiles.map((profile) => (
-                        <MenuItem
-                          key={profile.id}
-                          onClick={() => props.onAddBrowserInProfile(profile.id)}
-                        >
-                          <span className="min-w-0 truncate" dir={textDirection(profile.name)}>
-                            {profile.name}
-                          </span>
-                        </MenuItem>
-                      ))}
-                    </MenuPopup>
-                  </Menu>
-                ) : null}
-              </div>
-            ) : (
-              <DisabledReasonTooltip
-                key={action.label}
-                reason={action.disabledReason}
-                trigger={
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-disabled="true"
-                    className="flex h-8 w-full cursor-default items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm opacity-50"
-                  >
-                    {actionIcon(action, "size-4")}
-                    <span className="min-w-0 flex-1 truncate">{messages(action.label)}</span>
-                    <Kbd>{action.shortcut}</Kbd>
-                  </div>
-                }
-              />
-            ),
-          )}
+                    <ChevronDown className="size-3.5" />
+                  </MenuTrigger>
+                  <MenuPopup align="end" side="bottom" sideOffset={6} className="max-w-56">
+                    {props.browserProfiles.map((profile) => (
+                      <MenuItem
+                        key={profile.id}
+                        onClick={() => props.onAddBrowserInProfile(profile.id)}
+                      >
+                        <span className="min-w-0 truncate" dir={textDirection(profile.name)}>
+                          {profile.name}
+                        </span>
+                      </MenuItem>
+                    ))}
+                  </MenuPopup>
+                </Menu>
+              ) : null}
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -785,7 +774,7 @@ function SurfaceIcon({
     case "subagents":
       return (
         <>
-          <Bot className="size-3 shrink-0" />
+          <SubagentIcon className="size-3 shrink-0" />
           {subagentsStatus ? (
             <span
               className={cn(
@@ -837,6 +826,8 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
 const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 const selectIsSubagentTab = (shell: EnvironmentThreadShell | null) =>
   shell !== null && shell.lineage.sideChat !== true;
+const selectTabProviderInstanceId = (shell: EnvironmentThreadShell | null) =>
+  shell !== null && selectIsSubagentTab(shell) ? shell.modelSelection.instanceId : null;
 const selectSideChatTabTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null
     ? null
@@ -854,10 +845,18 @@ function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId:
         );
   const state = useAtomValue(shellAtom, sideChatTabState);
   const isSubagent = useAtomValue(shellAtom, selectIsSubagentTab);
-  const Icon = isSubagent ? Bot : MessagesSquare;
+  const providerInstanceId = useAtomValue(shellAtom, selectTabProviderInstanceId);
   return (
     <>
-      <Icon className="size-3 shrink-0" />
+      {isSubagent && props.environmentId !== null ? (
+        <SubagentProviderIcon
+          environmentId={props.environmentId}
+          providerInstanceId={providerInstanceId}
+          className="size-3 shrink-0"
+        />
+      ) : (
+        <MessagesSquare className="size-3 shrink-0" />
+      )}
       {state === null ? null : (
         <span
           className={cn(
@@ -999,6 +998,7 @@ function SortableTabList(props: {
   selectedIds: readonly string[];
   onClearSelection: () => void;
   onMove: RightPanelTabsProps["onMoveSurfaces"];
+  referenceOf: (surface: RightPanelSurface) => DraggedReference | null;
   children: ReactNode;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -1016,7 +1016,12 @@ function SortableTabList(props: {
     surfaceIds.findIndex((id) => id === selectedIds[0]),
     selectedIds.length,
   );
+  // A tab dragged out of the strip and onto a chat refers to what it shows.
+  const finishReferenceDrag = useRef<ReturnType<typeof followPointerReferenceDrag> | null>(null);
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    const dropped = finishReferenceDrag.current?.(false);
+    finishReferenceDrag.current = null;
+    if (dropped) return;
     if (!mounted.current || !over) return;
     const activeId = String(active.id);
     const targetId = String(over.id);
@@ -1028,8 +1033,17 @@ function SortableTabList(props: {
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={TAB_DRAG_MODIFIERS}
-      onDragStart={({ active }) => {
+      onDragStart={({ active, activatorEvent }) => {
+        const surface = props.surfaces.find((candidate) => candidate.id === active.id);
+        const reference = surface ? props.referenceOf(surface) : null;
+        finishReferenceDrag.current?.(true);
+        finishReferenceDrag.current =
+          reference === null ? null : followPointerReferenceDrag(activatorEvent, reference);
         if (mounted.current && !selectedIds.includes(String(active.id))) props.onClearSelection();
+      }}
+      onDragCancel={() => {
+        finishReferenceDrag.current?.(true);
+        finishReferenceDrag.current = null;
       }}
       onDragEnd={handleDragEnd}
     >
@@ -1270,7 +1284,9 @@ function RightPanelTab(
       ref={setNodeRef}
       style={{ transform: translation, transition }}
       className={cn(
-        "cursor-pointer group/tab relative isolate flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        "cursor-pointer group/tab relative isolate flex h-6 shrink-0 items-center gap-1 rounded-md pr-2 pl-1.5 text-xs",
+        // An open side chat or subagent has no other title, so its tab shows more of it.
+        props.active && surface.kind === "thread" ? "max-w-60" : "max-w-36",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
           ? "bg-accent text-foreground"
@@ -1295,6 +1311,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
+  const sideThreadActions = useSideThreadTabActions(props.environmentId);
   const browserProfiles = useBrowserDefaults().profiles;
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
@@ -1430,7 +1447,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       ? [
           {
             label: msg("Subagents"),
-            icon: Bot,
+            icon: SubagentIcon,
             shortcut: "A",
             available: props.subagentsAvailable === true,
             disabledReason: messages(SURFACE_DISABLED_REASONS.subagents),
@@ -1519,9 +1536,32 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     const surfaceIndex = props.surfaces.findIndex((entry) => entry.id === surface.id);
     if (surfaceIndex < 0) return;
 
+    const { panelThreadRef } = props;
+    const threadShell =
+      surface.kind === "thread" && panelThreadRef
+        ? readThreadShell(scopeThreadRef(panelThreadRef.environmentId, surface.threadId))
+        : null;
+    const sideChatShell = threadShell?.lineage.sideChat === true ? threadShell : null;
+
+    const subagentStopTarget =
+      surface.kind === "thread" && panelThreadRef && !sideChatShell
+        ? sideThreadActions.subagentStopTarget(panelThreadRef, surface)
+        : null;
+
     const items: ContextMenuItem<TabContextMenuAction>[] = [];
+    if (sideChatShell) {
+      items.push({
+        id: "add-to-chat",
+        label: gt`Add to chat`,
+        // Closing an unused side chat deletes it, which would leave the link unreadable.
+        disabled: sideChatShell.latestUserMessageAt === null,
+      });
+    }
     if ((surface.kind === "thread" || surface.kind === "linked-thread") && props.onOpenInMainView) {
       items.push({ id: "open-in-main-view", label: gt`Open in main view` });
+    }
+    if (surface.kind === "thread" && !sideChatShell && props.subagentsAvailable) {
+      items.push({ id: "all-subagents", label: gt`Show all subagents` });
     }
     if (isPreviewFileSurface(surface) && props.onKeepFile) {
       items.push({ id: "keep-open", label: gt`Keep open` });
@@ -1571,6 +1611,24 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         disabled: props.surfaces.length === 0,
       },
     );
+    if (sideChatShell) {
+      items.push({
+        id: "delete-side-chat",
+        label: gt`Delete side chat`,
+        destructive: true,
+        separatorBefore: true,
+        disabled: !sideThreadActions.canDelete,
+      });
+    }
+    if (subagentStopTarget) {
+      items.push({
+        id: "stop-subagent",
+        label:
+          subagentStopTarget.kind === "workflow" ? gt`Stop entire workflow` : gt`Stop subagent`,
+        destructive: true,
+        separatorBefore: true,
+      });
+    }
 
     const action = await api.contextMenu.show(
       items,
@@ -1578,6 +1636,24 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       contextMenuSourceOf(event),
     );
     switch (action) {
+      case "add-to-chat":
+        if (surface.kind === "thread" && panelThreadRef) {
+          sideThreadActions.addToChat(panelThreadRef, surface);
+        }
+        break;
+      case "delete-side-chat":
+        if (surface.kind === "thread" && panelThreadRef) {
+          await sideThreadActions.deleteSideChat(panelThreadRef, surface);
+        }
+        break;
+      case "stop-subagent":
+        if (subagentStopTarget && panelThreadRef) {
+          await sideThreadActions.stopSubagent(panelThreadRef.environmentId, subagentStopTarget);
+        }
+        break;
+      case "all-subagents":
+        props.onAddSubagents?.();
+        break;
       case "open-in-main-view":
         if (surface.kind === "thread" || surface.kind === "linked-thread") {
           props.onOpenInMainView?.(surface);
@@ -1711,6 +1787,28 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     };
   };
 
+  const referenceOfSurface = (surface: RightPanelSurface): DraggedReference | null => {
+    const { environmentId } = props;
+    const title = surfaceTitle(surface, props.previewSessions, props.terminalLabelsById, messages);
+    switch (surface.kind) {
+      case "thread": {
+        if (environmentId === null) return null;
+        const { threadId } = surface;
+        const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
+        return { type: "thread", environmentId, threadId, title: shell?.title || title };
+      }
+      case "pull-request":
+      case "issue":
+        return surface.url === undefined ? null : { type: "link", url: surface.url, title };
+      case "file":
+        return surface.attachment
+          ? null
+          : { type: "file", environmentId, path: surface.relativePath };
+      default:
+        return null;
+    }
+  };
+
   return (
     <PreviewPanelShell
       workspaceArea
@@ -1780,6 +1878,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 selectedIds={selectedIds}
                 onClearSelection={clearSelection}
                 onMove={props.onMoveSurfaces}
+                referenceOf={referenceOfSurface}
               >
                 {props.surfaces.map((surface) => {
                   const previewTabId = previewTabIdOf(surface, props.previewSessions);
@@ -2034,7 +2133,7 @@ function DeviceTabTooltip(props: {
       <span dir={textDirection(props.title)}>{props.title}</span>
       {target ? (
         <span className="text-muted-foreground">
-          {host?.label ?? gt`Device host`} ·{" "}
+          {host?.label ?? gt`Device host`},{" "}
           {device?.version ?? (target.platform === "ios" ? "iOS" : "Android")}
         </span>
       ) : null}

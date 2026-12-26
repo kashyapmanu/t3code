@@ -1,5 +1,4 @@
 import type { ClientSettings } from "@t3tools/contracts/settings";
-import { arrayMove } from "@dnd-kit/sortable";
 import { msg } from "gt-react";
 
 // Ids are stored in client settings, so never rename one.
@@ -9,7 +8,7 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
   { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
   { id: "branch", label: msg("Branch and pull request"), defaultVisible: true },
-  { id: "gitActions", label: msg("Git actions"), defaultVisible: false },
+  { id: "gitActions", label: msg("Git actions"), defaultVisible: true },
   { id: "repositories", label: msg("Repositories"), defaultVisible: true },
   {
     id: "changes",
@@ -52,7 +51,10 @@ const SPLIT_FROM = { repositories: "gitActions", workspace: "environment" } as c
 
 // People who turned on the retired Labs toggle keep Usage and Context until they change them here.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
-  if (item.id === "usage" || item.id === "context") return settings.threadDetailsUsageEnabled;
+  if (item.id === "usage") return settings.threadDetailsUsageEnabled;
+  // Context reads as one more limit, so it shows where the limits do.
+  if (item.id === "context")
+    return settings.threadDetailsUsageEnabled || settings.threadDetailsItems.usage === true;
   if (item.id === "repositories" || item.id === "workspace")
     return settings.threadDetailsItems[SPLIT_FROM[item.id]] ?? true;
   return item.defaultVisible;
@@ -88,7 +90,7 @@ export function isDefaultThreadDetailsVisibility(visibility: ThreadDetailsVisibi
   return THREAD_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultVisible);
 }
 
-// The card's movable blocks. A block in a group shares one section with group neighbors next to it.
+// The card's blocks, in their default order. A block in a group shares one section with group neighbors next to it.
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_BLOCKS = [
   { id: "environment", group: "workspace", label: msg("Environment") },
@@ -136,16 +138,6 @@ export function resolveThreadDetailsOrder(
     order.splice(previous === undefined ? 0 : order.indexOf(previous) + 1, 0, id);
   });
   return order;
-}
-
-/** Moves a block to where `target` is; an order equal to the default saves as `[]`. */
-export function moveThreadDetailsBlock(
-  order: ReadonlyArray<ThreadDetailsBlockId>,
-  id: ThreadDetailsBlockId,
-  target: ThreadDetailsBlockId,
-): ClientSettings["threadDetailsOrder"] {
-  const next = arrayMove([...order], order.indexOf(id), order.indexOf(target));
-  return isDefaultThreadDetailsOrder(next) ? [] : next;
 }
 
 export function isDefaultThreadDetailsOrder(order: ReadonlyArray<ThreadDetailsBlockId>) {

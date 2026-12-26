@@ -1,3 +1,4 @@
+import { SubagentIcon } from "~/icons/lucideReplacement";
 import {
   DndContext,
   type DragMoveEvent,
@@ -9,7 +10,6 @@ import {
 } from "@dnd-kit/core";
 import { T, useGT, useMessages } from "gt-react";
 import {
-  BotIcon,
   ChevronDownIcon,
   ClockIcon,
   FolderIcon,
@@ -389,7 +389,7 @@ function SidebarRowLayoutEditor({
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
-              <T>Layout · drag items to move them</T>
+              <T>Layout, drag items to move them</T>
             </span>
             <Button
               type="button"
@@ -855,7 +855,7 @@ const ITEM_ICONS: Record<Exclude<SidebarRowItemId, "spacer">, typeof TypeIcon> =
   environment: LaptopIcon,
   branch: GitBranchIcon,
   terminals: TerminalIcon,
-  subagents: BotIcon,
+  subagents: SubagentIcon,
   pullRequest: PullRequestGlyph.pullRequest,
   issues: IssueGlyph.issue,
   agents: CpuIcon,

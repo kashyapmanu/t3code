@@ -514,6 +514,49 @@ describe("MessagesTimeline work rows", () => {
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
   });
 
+  it("counts the live calls on one line, and shows a thought as plain text without a label", async () => {
+    const runId = RunId.make("live-run");
+    const step = (id: string, entry: object) =>
+      work(id, { runId, tone: "tool", toolLifecycleStatus: "inProgress", ...entry } as never);
+    const command = step("command", {
+      label: "Command",
+      itemType: "command_execution",
+      command: "sleep 60",
+    });
+    const thought = step("thought", {
+      label: "Thinking",
+      tone: "thinking",
+      itemType: "reasoning",
+      detail: "**Checking the list**\n\nThe rows come from the sidebar.",
+    });
+    const props = {
+      ...baseProps(),
+      isWorking: true,
+      runningRunId: runId,
+      activeTurnStartedAt: CREATED_AT,
+    };
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[
+          command,
+          step("read", {
+            label: "Read shot.png",
+            itemType: "dynamic_tool",
+            viewedImagePath: "/repo/shot.png",
+          }),
+        ]}
+      />,
+    );
+    expect(screen.text()).toContain("Running 1 command and reading 1 file");
+    expect(screen.text()).not.toContain("sleep");
+
+    await screen.rerender(<MessagesTimeline {...props} timelineEntries={[thought]} />);
+    expect(screen.text()).toContain("The rows come from the sidebar.");
+    expect(screen.text()).not.toContain("Thinking");
+    expect(screen.container.querySelector("[data-trace-signal]")).toBeNull();
+  });
+
   it("keeps a turn the reader expanded open when the next run starts", async () => {
     const readRunId = RunId.make("read-run");
     const nextRunId = RunId.make("next-run");
@@ -740,64 +783,85 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
-  it("keeps the work disclosure per thread when a fork shares its agents", async () => {
+  it("opens earlier updates one by one, and keeps them per thread when a fork shares them", async () => {
     setup();
     using _threadAtom = vi
       .spyOn(environmentThreadDetails, "threadAtom")
       .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
-    const subagent = (id: string) =>
-      ({
-        id,
-        kind: "event",
-        createdAt: CREATED_AT,
-        projectedItem: v2Item("subagent", {
+    const run = (index: number) => RunId.make(`run-${index}`);
+    const reply = (index: number, text: string) =>
+      message(text, { role: "assistant", runId: run(index) }, `reply-${index}`);
+    const agents = ["a", "b", "c", "d"].map(
+      (id) =>
+        ({
           id,
-          status: "running",
-          subagentId: id,
-          origin: "app_owned",
-          driver: "codex",
-          providerInstanceId: "codex",
-          childThreadId: `${id}-thread`,
-          prompt: `Inspect ${id}`,
-          result: null,
-        }),
-      }) as Entry;
+          kind: "event",
+          createdAt: CREATED_AT,
+          projectedItem: v2Item("subagent", {
+            id,
+            runId: run(0),
+            status: "completed",
+            subagentId: id,
+            origin: "app_owned",
+            driver: "codex",
+            providerInstanceId: "codex",
+            childThreadId: `${id}-thread`,
+            prompt: `Inspect ${id}`,
+            result: null,
+          }),
+        }) as Entry,
+    );
+    const entries = [
+      message("Run the council"),
+      ...agents,
+      reply(0, "The council has started. Four reviewers are reading the change."),
+      reply(1, "Sol approved. The other three are still reading the change."),
+      reply(2, "All four reviewers approved, so the change is ready to merge."),
+    ];
     const props = baseProps();
     const parent = props.routeThreadKey;
-    const fork = `${parent}-fork`;
     const timeline = (routeThreadKey: string) => (
-      <MessagesTimeline
-        {...props}
-        routeThreadKey={routeThreadKey}
-        isWorking
-        runningRunId={RunId.make("run-1")}
-        timelineEntries={[
-          subagent("child-a"),
-          subagent("child-b"),
-          subagent("child-c"),
-          subagent("child-d"),
-        ]}
-      />
+      <MessagesTimeline {...props} routeThreadKey={routeThreadKey} timelineEntries={entries} />
     );
     await using screen = await renderElement(timeline(parent));
-    const work = screen.getByRole("button", { name: /Working/ });
+    expect(screen.text()).toContain("2 updates, 4 subagents");
+    expect(screen.text()).toContain("ready to merge");
+    expect(screen.text()).not.toContain("The council has started");
+    expect(screen.buttons("Open Subagent")).toHaveLength(0);
+
+    await click(screen.button(/^Worked for/));
+    expect(screen.text()).toContain("The council has started.");
+    expect(screen.text()).not.toContain("Four reviewers are reading");
+    const line = screen.button(/The council has started/);
+    const place = () => {
+      const { top, height } = line.getBoundingClientRect();
+      const chevron = line.querySelector("svg")!.getBoundingClientRect();
+      const chevronOffset = chevron.top + chevron.height / 2 - (top + height / 2);
+      return { top, height, chevronX: chevron.left, chevronOffset };
+    };
+    const closed = place();
+    expect(Math.abs(closed.chevronOffset)).toBeLessThan(1);
+    await click(line);
     await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(3));
+    // An open update keeps its line as it was: only the chevron turns.
+    expect(line.textContent).toContain("The council has started.");
+    await vi.waitFor(() => {
+      const open = place();
+      expect(open.height).toBe(closed.height);
+      expect(open.top).toBeCloseTo(closed.top, 0);
+      expect(open.chevronX).toBeCloseTo(closed.chevronX, 0);
+      expect(Math.abs(open.chevronOffset)).toBeLessThan(1);
+    });
+    expect(screen.text()).toContain("Four reviewers are reading");
+    expect(screen.text()).not.toContain("The other three are still");
     await screen.getByRole("button", { name: "Show 1 more" }).click();
     await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(4));
-    await screen.getByRole("button", { name: "Show less" }).click();
-    await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(3));
-    await work.click();
-    await expect.element(work).toHaveAttribute("aria-expanded", "false");
-    await vi.waitFor(() => {
-      expect(screen.text()).toContain("4 active agents");
-      expect(screen.buttons("Open Subagent")).toHaveLength(0);
-    });
 
-    await screen.rerender(timeline(fork));
-    await expect.element(work).toHaveAttribute("aria-expanded", "true");
-
+    await screen.rerender(timeline(`${parent}-fork`));
+    await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(0));
+    expect(screen.text()).not.toContain("The council has started");
     await screen.rerender(timeline(parent));
-    await expect.element(work).toHaveAttribute("aria-expanded", "false");
+    await vi.waitFor(() => expect(screen.buttons("Open Subagent")).toHaveLength(4));
   });
 
   it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {
@@ -1078,7 +1142,7 @@ describe("MessagesTimeline work rows", () => {
       }),
     );
     const row = screen.button(/Which target\?/);
-    expect(row.textContent).toContain("Submit empty value · None selected");
+    expect(row.textContent).toContain("Submit empty value, None selected");
     await click(row);
     await vi.waitFor(() => expect(screen.text()).toContain("Which extras?None selected"));
   });
@@ -1584,10 +1648,12 @@ describe("MessagesTimeline citations", () => {
     entries,
     routeThreadKey,
     citationRequest,
+    run,
   }: {
     entries: Entry[];
     routeThreadKey: string;
     citationRequest: NonNullable<TimelineProps["citationRequest"]> | null;
+    run?: Pick<TimelineProps, "isWorking" | "latestRun" | "runningRunId">;
   }) {
     const [staticProps] = useState(baseProps);
     const listRef = useRef<LegendListRef | null>(null);
@@ -1615,6 +1681,7 @@ describe("MessagesTimeline citations", () => {
       <div className="relative flex h-80 w-[640px] flex-col">
         <MessagesTimeline
           {...staticProps}
+          {...run}
           listRef={listRef}
           routeThreadKey={routeThreadKey}
           displayThreadKey={routeThreadKey}
@@ -1670,6 +1737,111 @@ describe("MessagesTimeline citations", () => {
       ]),
     ).toEqual([[true, true, false]]);
     await expect.element(screen.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+  });
+
+  it("moves nothing on screen when the live work list opens and closes", async () => {
+    setup();
+    const runId = RunId.make("live-disclosure-run");
+    const time = (second: number) => DateTime.makeUnsafe(Date.UTC(2026, 0, 1, 0, 0, second));
+    const item = (ordinal: number, fields: Record<string, unknown>) => {
+      const id = TurnItemId.make(`live-disclosure-${ordinal}`);
+      return {
+        position: ordinal,
+        visibility: "local",
+        sourceThreadId: ThreadId.make("live-disclosure"),
+        sourceItemId: id,
+        item: {
+          id,
+          threadId: ThreadId.make("live-disclosure"),
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          status: "completed",
+          title: null,
+          startedAt: time(ordinal),
+          completedAt: time(ordinal),
+          updatedAt: time(ordinal),
+          ...fields,
+        },
+      } as never;
+    };
+    const command = (ordinal: number, fields: Record<string, unknown>) =>
+      item(ordinal, {
+        type: "command_execution",
+        input: `echo ${ordinal}`,
+        output: "",
+        ...fields,
+      });
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        item(0, {
+          type: "assistant_message",
+          messageId: MessageId.make("live-disclosure-reply"),
+          text: Array.from({ length: 30 }, (_, line) => `Line ${line} of the reply.`).join("\n\n"),
+          streaming: false,
+        }),
+        item(1, {
+          type: "reasoning",
+          text: "Weighing the two ways to do this. ".repeat(12),
+          streaming: false,
+        }),
+        command(2, { exitCode: 0 }),
+        command(3, { exitCode: 0 }),
+        command(4, { status: "running", completedAt: null }),
+      ],
+      optimisticMessages: [],
+    });
+    await using screen = await renderElement(
+      <CitationFollowTimeline
+        entries={entries}
+        routeThreadKey={`environment-local:thread-live-${Math.random().toString(36).slice(2)}`}
+        citationRequest={null}
+        run={{
+          isWorking: true,
+          runningRunId: runId,
+          latestRun: {
+            runId,
+            status: "running",
+            startedAt: DateTime.formatIso(time(0)),
+            completedAt: null,
+          },
+        }}
+      />,
+    );
+    const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    const toggle = () =>
+      [...viewport.querySelectorAll<HTMLElement>("button[aria-expanded]")].find((button) =>
+        button.textContent!.includes("Weighing the two ways"),
+      )!;
+    await vi.waitFor(() => {
+      expect(toggle()).toBeDefined();
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      expect(
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight,
+      ).toBeLessThanOrEqual(2);
+    });
+    const place = () => {
+      const { top, height } = toggle().getBoundingClientRect();
+      return { top: Math.round(top), height: Math.round(height) };
+    };
+    const closed = place();
+    const closedHeight = viewport.scrollHeight;
+
+    toggle().click();
+    await vi.waitFor(() => expect(viewport.scrollHeight).toBeGreaterThan(closedHeight + 28));
+    await expect.element(screen.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+    expect(place()).toEqual(closed);
+
+    toggle().click();
+    // Back at the end, so the chat follows new work again.
+    await expect
+      .element(screen.getByRole("button", { name: "Scroll to end" }))
+      .not.toBeInTheDocument();
+    await vi.waitFor(() => expect(place()).toEqual(closed));
   });
 
   it("shows Scroll to end when opening a remembered scrolled-up thread", async () => {
@@ -2127,6 +2299,7 @@ describe("MessagesTimeline attachments", () => {
               path,
               pending: false,
             })),
+            generating: [],
           }}
         />
       </TimelineRowCtx>,
@@ -2172,6 +2345,26 @@ describe("MessagesTimeline attachments", () => {
     );
     await click(screen.button(/^File attachment, photo\.jfif,/));
     expect(onFileOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "photo" }));
+  });
+
+  it("a sent image that cannot load says so in its place", async () => {
+    setup();
+    await using screen = await renderTimeline([
+      message("Look", {
+        attachments: [
+          {
+            type: "image",
+            id: "broken",
+            name: "shot.png",
+            mimeType: "image/png",
+            sizeBytes: 4,
+            previewUrl: "data:image/png;base64,AAAA",
+          },
+        ],
+      }),
+    ]);
+    await expect.element(screen.getByText("Image unavailable")).toBeVisible();
+    await expect.element(screen.getByText("shot.png")).toBeVisible();
   });
 
   it("expands a photo sent as a generic file beside an image attachment", async () => {
@@ -2813,6 +3006,74 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await expect.element(screen.getByText("Open the current tab", { exact: true })).toBeVisible();
 });
 
+it("labels a steer with a tab on its bubble and keeps its actions under it", async () => {
+  setup();
+  await using screen = await renderTimeline([
+    message("Start here", { inputIntent: "turn_start" }, "first"),
+    message("Working on it.", { role: "assistant" }, "reply"),
+    message("ok", { inputIntent: "steer" }, "steer"),
+  ]);
+  const tab = screen.container.querySelector<HTMLElement>('[data-user-message-intent="steer"]')!;
+  const bubble = tab.closest<HTMLElement>("[data-user-message-bubble]")!;
+  expect(tab.textContent).toBe("Steer");
+  expect(tab.getBoundingClientRect().left).toBeGreaterThan(bubble.getBoundingClientRect().left);
+  const copy = [...bubble.parentElement!.querySelectorAll("button")].at(-1)!;
+  expect(bubble.contains(copy)).toBe(false);
+  expect(copy.getBoundingClientRect().top).toBeGreaterThan(bubble.getBoundingClientRect().bottom);
+
+  // The tab sits on a picture wide enough for it, else at the start of the text below.
+  const picture = (width: number) => [
+    {
+      type: "image",
+      id: "tall",
+      name: "tall.svg",
+      mimeType: "image/svg+xml",
+      sizeBytes: 1,
+      previewUrl: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="300"/>`)}`,
+    },
+  ];
+  await screen.rerender(
+    <MessagesTimeline
+      {...baseProps()}
+      timelineEntries={[
+        message("ok", { inputIntent: "steer", attachments: picture(60) as never }, "narrow"),
+        message("Reading it.", { role: "assistant" }, "between"),
+        message("ok", { inputIntent: "steer", attachments: picture(600) as never }, "wide"),
+        message("Read it.", { role: "assistant" }, "after"),
+        message("", { inputIntent: "steer", attachments: picture(60) as never }, "narrow-only"),
+        message("Read that.", { role: "assistant" }, "last"),
+        message(
+          "a message long enough to hold the tab beside the picture",
+          { inputIntent: "steer", attachments: picture(60) as never },
+          "narrow-long",
+        ),
+      ]}
+    />,
+  );
+  const tabs = () => [
+    ...screen.container.querySelectorAll<HTMLElement>('[data-user-message-intent="steer"]'),
+  ];
+  await vi.waitFor(() =>
+    expect(tabs().map((element) => element.dataset.tabSide)).toEqual([
+      "start",
+      "end",
+      undefined,
+      "start",
+    ]),
+  );
+  const [narrow, wide, , long] = tabs();
+  // Beside the tab the picture stays right above the text; without room it moves over the tab.
+  const gapUnderPicture = (tab: HTMLElement) => {
+    const text = tab.closest("[data-user-message-bubble]")!;
+    const above = text.previousElementSibling!;
+    return text.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+  };
+  await vi.waitFor(() => expect(gapUnderPicture(long!)).toBeLessThan(8));
+  expect(gapUnderPicture(narrow!)).toBeGreaterThan(24);
+  expect(narrow!.parentElement!.matches("[data-user-message-bubble]")).toBe(true);
+  expect(wide!.parentElement!.querySelector("img")).not.toBeNull();
+});
+
 it("renders lone in-progress tools on settled failed turns in WorkGroupSection", async () => {
   setup();
   const threadId = ThreadId.make("failed-lone-running-thread");
@@ -2964,6 +3225,34 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
   });
+
+  const limitRunId = RunId.make("failed-limit-run");
+  await screen.rerender(
+    <MessagesTimeline
+      {...props}
+      routeThreadKey={`${props.routeThreadKey}-limit`}
+      timelineEntries={deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          makeItem(limitRunId, "limit", 0, {
+            type: "error",
+            status: "failed",
+            failure: {
+              class: "usage_limit",
+              message: "You've hit your limit.",
+              code: null,
+              retryable: true,
+              resetAt: "2099-12-27T15:26:00.000Z",
+            },
+          }),
+        ],
+        optimisticMessages: [],
+      })}
+      latestRun={null}
+      isWorking={false}
+    />,
+  );
+  await expect.element(screen.getByText("Usage limit reached")).toBeVisible();
+  await expect.element(screen.getByText(/^Resets .*\d/)).toBeVisible();
 });
 
 it("keeps the selected minimap turn on assistive activation without pointer coordinates", async () => {

@@ -52,6 +52,7 @@ export function composerCommandKeyHandler(input: {
   readonly isSoftwareKeyboardOpen: boolean;
   readonly hasSoftwareKeyboard: boolean;
   readonly isLiteralPendingAnswer: boolean;
+  readonly restoreAnnotations?: (annotations: ComposerPromptHistoryMentions["annotations"]) => void;
   readonly readPromptHistory: ChatComposerProps["readPromptHistory"];
   readonly canRecallPromptHistory: (targetKey: string, edge: "start" | "end") => boolean;
   readonly pendingPromptHistoryRef: RefObject<{ targetKey: string } | null>;
@@ -147,6 +148,7 @@ export function composerCommandKeyHandler(input: {
     mentions: ComposerPromptHistoryMentions,
   ) => {
     promptRef.current = nextPrompt;
+    input.restoreAnnotations?.(mentions.annotations);
     setComposerDraftPrompt(composerDraftTarget, nextPrompt);
     setComposerDraftThreadContexts(composerDraftTarget, mentions.threadContexts);
     setComposerDraftEnvironmentContexts(composerDraftTarget, mentions.environmentContexts);

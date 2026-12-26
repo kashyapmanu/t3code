@@ -3,11 +3,13 @@ import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { SideThreadOpenTarget } from "@t3tools/contracts/settings";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
+import type { AssistantCitationSourceAnchor } from "./assistantTextSelection";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import type { useNavigate } from "@tanstack/react-router";
 
@@ -32,6 +34,14 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
   readonly runShellCommand: (command: string) => void;
+  /**
+   * Cites a side chat selection in the host thread's composer, unsent, so it can be brought back
+   * into the main conversation. Returns false when that composer can't take it.
+   */
+  readonly citeInHost?: (
+    citation: AssistantCitation,
+    sourceAnchor: AssistantCitationSourceAnchor,
+  ) => boolean;
 }
 
 /**

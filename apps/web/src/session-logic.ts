@@ -367,7 +367,7 @@ function projectedWorkEntryTone(item: OrchestrationV2TurnItem): WorkLogEntry["to
   }
 }
 
-function projectedWorkEntry(
+export function projectedWorkEntry(
   row: OrchestrationV2ProjectedTurnItem,
   resolve: MessageResolver,
   locale?: string,
@@ -510,7 +510,7 @@ function projectedWorkEntry(
         ...common,
         label: current
           ? resolve(
-              msg`Tasks ${{ done }}/${{ total: item.steps.length }} · ${{ current: current.text }}`,
+              msg`Tasks ${{ done }}/${{ total: item.steps.length }}, ${{ current: current.text }}`,
             )
           : resolve(msg`Tasks ${{ done }}/${{ total: item.steps.length }}`),
       };

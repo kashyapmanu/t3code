@@ -135,7 +135,7 @@ export function MarkdownThreadLink(props: {
                       navigate,
                     }),
                   // Outside a thread there is no panel to read it in.
-                  { panel: panelRef !== null },
+                  { panel: panelRef !== null, reference: { ...writtenRef, title } },
                 )}
               />
             }
@@ -159,6 +159,7 @@ export function MarkdownThreadLink(props: {
   return (
     <ThreadContextChip
       record={{ ...ref, title }}
+      panelRef={panelRef}
       projectId={resolved?.metadata.projectId ?? null}
       copyMarkdown={formatHostedThreadLink(ref, title, configuredHostedAppUrl())}
     />

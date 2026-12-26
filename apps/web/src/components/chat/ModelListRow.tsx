@@ -10,7 +10,9 @@ import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { modelPickerModelKey } from "./modelPickerKeys";
+import { modelLimitColor } from "./modelPickerLimits";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import type { UsageTone } from "./ThreadDetailsUsage";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const ModelListRow = memo(function ModelListRow(props: {
@@ -30,12 +32,18 @@ export const ModelListRow = memo(function ModelListRow(props: {
   isSelected: boolean;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
+  /** "dot" where every row runs on the same account. */
+  instanceBadgeContent: "initials" | "dot";
   providerBadgeText?: string | undefined;
   showNewBadge?: boolean;
   unavailable?: boolean;
   notice?: string | undefined;
   jumpLabel?: string | null;
   disabledReason?: string | null;
+  /** The tightest usage limit of the account this row runs on. */
+  limitPercent?: number | null;
+  limitTone?: UsageTone;
+  limitShowsUsed?: boolean;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
   const gt = useGT();
@@ -66,10 +74,12 @@ export const ModelListRow = memo(function ModelListRow(props: {
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
         showBadge={props.showInstanceBadge}
+        badgeContent={props.instanceBadgeContent}
         badgeText={props.providerBadgeText}
         className="h-4"
         size="compact"
-        iconClassName="size-4"
+        // List rows mute their icons; these logos match the provider rail's.
+        iconClassName="size-4 text-foreground"
         indicatorBackground="var(--popover)"
       />
       <div className="min-w-0 flex-1 text-left">
@@ -117,6 +127,22 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {typeof props.limitPercent === "number" ? (
+          <span
+            className={cn(
+              "whitespace-nowrap text-muted-foreground text-xs tabular-nums",
+              modelLimitColor(props.limitTone ?? null),
+            )}
+          >
+            <span aria-hidden>{props.limitPercent}%</span>
+            <span className="sr-only">
+              ,{" "}
+              {props.limitShowsUsed
+                ? gt`${{ used: props.limitPercent }}% used`
+                : gt`${{ left: props.limitPercent }}% left`}
+            </span>
+          </span>
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

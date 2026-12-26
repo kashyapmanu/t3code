@@ -51,7 +51,6 @@ import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
-  THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
 } from "./chat/threadDetailsPanelStyles";
 
 export type { NewProjectScriptInput, ProjectScriptActionResult };
@@ -314,11 +313,7 @@ export default function ProjectScriptsControl({
               {primaryScriptLabel}
             </span>
           </SharedTooltipTrigger>
-          {isPanel ? (
-            <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-          ) : (
-            <GroupSeparator className="hidden @3xl/header-actions:block" />
-          )}
+          {isPanel ? null : <GroupSeparator className="hidden @3xl/header-actions:block" />}
           <Menu
             open={actionsMenuOpen.scripts}
             onOpenChange={(open) => openActionsMenu({ scripts: open, imports: false })}
@@ -377,7 +372,6 @@ export default function ProjectScriptsControl({
                 <T context="project actions menu">Actions</T>
               </span>
             </ThreadDetailsControl>
-            <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
             <Menu
               highlightItemOnHover={false}
               open={actionsMenuOpen.imports}
@@ -434,11 +428,11 @@ export default function ProjectScriptsControl({
           }
           label={isPanel ? gt`Add project script` : gt`Add action`}
         >
-          <PlusIcon className="size-3.5" />
+          <PlusIcon className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3.5"} />
           <span
             className={cn(
               "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
-              isPanel && cn("not-sr-only ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS),
+              isPanel && cn("not-sr-only ml-0", THREAD_DETAILS_PANEL_LABEL_CLASS),
             )}
           >
             {isPanel ? gt`Add project script` : gt`Add action`}

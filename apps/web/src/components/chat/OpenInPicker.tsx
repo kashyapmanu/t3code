@@ -33,7 +33,6 @@ import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
-  THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
 } from "./threadDetailsPanelStyles";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useComposerMenuState } from "./useComposerMenuState";
@@ -200,7 +199,7 @@ export const OpenInPicker = memo(function OpenInPicker({
       // Tooltip replaces the button data-slot, so toolbar theming needs a separate hook.
       data-toolbar-control=""
       size={isPanel ? "sm" : "xs"}
-      variant={isPanel ? "ghost" : "outline"}
+      variant={isPanel || compact ? "ghost" : "outline"}
       part="primary"
       panel={isPanel}
       disabled={
@@ -251,11 +250,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         : {})}
     >
       <SharedTooltipTrigger render={primaryControl} label={primaryControlLabel} />
-      {isPanel ? (
-        <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-      ) : (
-        <GroupSeparator {...(!compact ? { className: "hidden @3xl/header-actions:block" } : {})} />
-      )}
+      {isPanel || compact ? null : <GroupSeparator className="hidden @3xl/header-actions:block" />}
       <Menu open={menuOpen} onOpenChange={setMenuOpen}>
         <SharedTooltipTrigger
           render={
@@ -266,7 +261,7 @@ export const OpenInPicker = memo(function OpenInPicker({
                   aria-label={gt`Choose editor`}
                   data-toolbar-control=""
                   size={isPanel ? "sm" : "icon-xs"}
-                  variant={isPanel ? "ghost" : "outline"}
+                  variant={isPanel || compact ? "ghost" : "outline"}
                   part="secondary"
                   panel={isPanel}
                 />
@@ -281,7 +276,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         >
           <ChevronDownIcon
             aria-hidden="true"
-            className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
+            className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : compact ? "size-3" : "size-4"}
           />
         </SharedTooltipTrigger>
         <MenuPopup

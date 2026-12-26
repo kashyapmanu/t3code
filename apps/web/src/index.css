@@ -134,6 +134,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    */
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
+  /* From the sidebar's right edge to the middle of its header buttons: 1px border, inset, half a size-7. */
+  --sidebar-toggle-end: calc(1px + var(--sidebar-content-inset) + 0.875rem);
+  /* What the sidebar header leaves free on its right for that toggle, with a gap. */
+  --sidebar-toggle-clearance: calc(
+    var(--sidebar-toggle-end) + var(--workspace-titlebar-control-size) / 2 + 0.75rem
+  );
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
     in srgb,
@@ -208,10 +214,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
+  --font-system: system-ui, sans-serif;
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+    "Geist Mono Variable", "Geist Mono", -apple-system, BlinkMacSystemFont, "Inter Variable",
+    "Segoe UI", system-ui, sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas,
+    "Liberation Mono", monospace;
 }
 
 @theme inline {
@@ -2357,25 +2366,24 @@ code {
 
 /* File links and context chips own their color and focus ring. */
 .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
-  color: var(--info-foreground);
+  color: var(--context-chip-message, var(--context-chip-file, var(--info-foreground)));
 }
 
 .chat-markdown
   a:not(
     .chat-markdown-file-link,
     :has([data-slot="context-chip-label"]),
-    [data-markdown-image-link]
-  ):hover,
-.chat-markdown
-  a:not(
-    .chat-markdown-file-link,
-    :has([data-slot="context-chip-label"]),
-    [data-markdown-image-link]
-  ):focus-visible {
-  background-image: radial-gradient(circle, currentcolor 0.75px, transparent 1px);
-  background-position: left bottom;
-  background-repeat: repeat-x;
-  background-size: 4px 2px;
+    [data-markdown-image-link],
+    [data-footnote-ref],
+    [data-footnote-backref]
+  ) {
+  text-decoration: underline 1px transparent;
+  text-underline-offset: 0.2em;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration-color: currentcolor;
+  }
 }
 
 :is(.chat-markdown, .composer-tiptap) blockquote {
@@ -3006,4 +3014,170 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+/* Not sent or not read yet: the steer tab's darker fill, with the text muted to match. The
+   message text reads its own token, so that is muted too. A theme may paint user bubbles with
+   !important, so the pending fill states it as firmly. */
+.message-pending {
+  --contrast-message-foreground: var(--muted-foreground);
+  color: var(--muted-foreground);
+  /* Mixed from the text, not the bubble: a theme's bubble can sit right on the background, and a
+     fill fainter than that left the message with no card at all. */
+  background: color-mix(in srgb, var(--foreground) 3.5%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  &[data-user-message-bubble] {
+    background: color-mix(in srgb, var(--foreground) 3.5%, var(--background)) !important;
+    border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent) !important;
+  }
+}
+
+/* Like the composer's stash tab: straight into the card, a shade darker, with a line between. */
+.steer-tab {
+  position: absolute;
+  bottom: 100%;
+  inset-inline-end: 1.125rem;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.5625rem;
+  padding: 0 0.6875rem;
+  border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+  /* What the tab sits on draws the shared edge: two see-through lines would add up. */
+  border-bottom: 0;
+  border-radius: 0.75rem 0.75rem 0 0;
+  background: color-mix(in srgb, var(--message) 45%, var(--background));
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.steer-tab[data-tab-side="start"] {
+  inset-inline: 1.125rem auto;
+}
+[data-user-message-bubble] > .steer-tab {
+  bottom: calc(100% + 1px);
+}
+
+@keyframes trace-cell {
+  0%,
+  100% {
+    opacity: 0.18;
+  }
+  18% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 0.34;
+  }
+  76% {
+    opacity: 0.18;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .trace-cell {
+    animation: trace-cell 1.44s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+}
+
+.usage-cells {
+  position: absolute;
+  inset: 1px 0;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  /* Its own layer: Chromium leaves slivers of old cells when a bar sits between device pixels. */
+  will-change: transform;
+  mask-image: linear-gradient(to right, rgb(0 0 0 / 64%), #000 var(--usage-fill));
+}
+.usage-track {
+  height: 8px;
+  & .usage-pool-rest {
+    inset: 1px 0;
+    border-radius: 3px;
+    /* Too thin for the big bar's cells: finer ones, over the soft base that bar gets from its fill. */
+    background-color: color-mix(in srgb, currentColor 55%, transparent);
+    background-size: 2px 2px;
+    opacity: var(--usage-rest-opacity, 0.16);
+  }
+}
+/* Cuts a gap at the pace mark's two ends, so they need no painted notch over a hover tint. */
+.usage-notched {
+  position: absolute;
+  inset: 0;
+  mask-image:
+    linear-gradient(
+      to right,
+      #000 calc(var(--usage-tick) - 2px),
+      transparent 0 calc(var(--usage-tick) + 2px),
+      #000 0
+    ),
+    linear-gradient(#000, #000);
+  mask-size:
+    100% 100%,
+    100% 2px;
+  mask-position: center;
+  mask-repeat: no-repeat;
+}
+.usage-pool .usage-cells {
+  inset: 0;
+  height: 100%;
+  border-radius: 0;
+}
+/* What the level has not reached: one faint checker in the bar's color across the whole track. */
+.usage-pool-rest {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%);
+  background-size: 4px 4px;
+  opacity: var(--usage-rest-opacity, 0.1);
+}
+@media (forced-colors: active) {
+  .usage-cells {
+    color: Highlight;
+    outline: 1px solid;
+    mask-image: none;
+  }
+  .usage-pool-rest {
+    display: none;
+  }
+}
+
+/* One frame of the loading mosaic, for media that cannot be shown. Inlined, so it never fails too. */
+.media-still {
+  background:
+    radial-gradient(ellipse closest-side, var(--media-still-calm, #1b1b1b) 35%, transparent),
+    url("./assets/media-still.svg?inline") center,
+    #1b1b1b;
+}
+.media-still-icon {
+  display: none;
+}
+@container (width < 8rem) or (height < 4rem) {
+  .media-still-text {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .media-still-icon {
+    display: block;
+  }
+}
+
+.media-wait {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+}
+.media-wait > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
 }

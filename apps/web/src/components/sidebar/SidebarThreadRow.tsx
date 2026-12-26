@@ -1,3 +1,4 @@
+import { SubagentIcon } from "~/icons/lucideReplacement";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -25,13 +26,8 @@ import {
   resolveThreadActivityTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
-import {
-  formatWorkingDurationLabel,
-  resolveThreadProviderStack,
-  workingDurationShownMs,
-} from "@t3tools/client-runtime/state/models";
+import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -43,13 +39,13 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
-  BotIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  CloudUploadIcon,
   FolderGit2Icon,
   GitBranchIcon,
   PinIcon,
@@ -65,7 +61,6 @@ import {
   Fragment,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -117,7 +112,6 @@ import {
   type SidebarDropVerb,
   type SidebarSection,
   resolveThreadLastVisitedAt,
-  resolveWorkingStartedAt,
   useRetainedValue,
   withoutRemovedCheckout,
   useSidebarRowSubscriptionLease,
@@ -168,8 +162,6 @@ import {
 } from "./sidebarRowLayout";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
-import { useOwnerWindow } from "~/lib/ownerWindow";
-import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
@@ -190,14 +182,17 @@ export type SidebarProviderEntry = Pick<
 function PendingSyncLabel() {
   return (
     <SharedTooltipTrigger
-      render={<span />}
+      render={<span className="inline-flex items-center" />}
       label={
         <>
           <T>Waiting to sync with its environment</T>
         </>
       }
     >
-      <T>Pending</T>
+      <CloudUploadIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="sr-only">
+        <T>Pending</T>
+      </span>
     </SharedTooltipTrigger>
   );
 }
@@ -230,24 +225,6 @@ export function JumpHintBadge(props: { label: string }) {
 // does not shift under the pointer when the hint is narrower (⌘N on macOS).
 export const JUMP_HINT_SLOT_CLASS_NAME =
   "grid justify-items-end [&>*]:col-start-1 [&>*]:row-start-1 [&>:not([data-jump-hint])]:invisible";
-
-function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
-  const startedMs = props.startedAt !== null ? Date.parse(props.startedAt) : Number.NaN;
-  if (Number.isNaN(startedMs)) return null;
-  return <WorkingDurationLabel environmentId={props.environmentId} startedMs={startedMs} />;
-}
-
-// Self-ticking on the shared clock, keeping the snapshot stable until the displayed duration changes.
-function WorkingDurationLabel(props: { environmentId: EnvironmentId; startedMs: number }) {
-  const readShownMs = () =>
-    workingDurationShownMs(
-      toServerClock(props.environmentId, secondTick.getSnapshot()) - props.startedMs,
-    );
-  const clock = visibleClock(secondTick, useOwnerWindow());
-  const shownMs = useSyncExternalStore(clock.subscribe, readShownMs, readShownMs);
-  const messages = useMessages();
-  return <span className="tabular-nums">{formatWorkingDurationLabel(shownMs, messages)}</span>;
-}
 
 function terminalProcessLabel(count: number, resolve: MessageResolver): string {
   return resolve(
@@ -446,7 +423,7 @@ function SidebarThreadTooltip({
             />
             <div className="min-w-0 truncate text-foreground/75">
               {showInstanceBadge && providerEntry
-                ? `${modelLabel} · ${providerEntry.displayName}`
+                ? `${modelLabel}, ${providerEntry.displayName}`
                 : modelLabel}
             </div>
           </div>
@@ -718,6 +695,36 @@ const TOP_STATUS_ICONS = {
   woke: AlarmClockFilledIcon,
 } as const;
 
+/**
+ * The rail and branch joining a row to its group's heading. One opacity group: the rail and the
+ * branch share pixels where they meet, and two translucent lines add up there. It ends at the row
+ * surface.
+ */
+function GroupConnector(props: {
+  active: boolean | undefined;
+  last: boolean | undefined;
+  branchClassName: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute start-3 -top-px bottom-0 w-2",
+        "text-sidebar-foreground",
+        props.active ? "opacity-40" : "opacity-20",
+      )}
+    >
+      {props.last ? null : <span className="absolute inset-y-0 start-0 border-s border-current" />}
+      <span
+        className={cn(
+          "absolute start-0 top-0 w-full rounded-es border-s border-b border-current",
+          props.branchClassName,
+        )}
+      />
+    </span>
+  );
+}
+
 export function TopStatusIcon(props: {
   icon: keyof typeof TOP_STATUS_ICONS;
   className?: string | undefined;
@@ -847,30 +854,18 @@ export function resolveSidebarThreadStatus(
   return { status, topStatus, isWoke, isUnread };
 }
 
+/** A status is its icon alone; the name is for assistive technology and the hover card. */
 export function ThreadTopStatusLabel(props: {
   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
-  status: ThreadListStatus;
-  thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
 }) {
-  const { topStatus, status, thread } = props;
-  const durationStart =
-    status === "preparing" || status === "working"
-      ? resolveWorkingStartedAt(thread)
-      : status === "waiting"
-        ? (thread.latestRun?.completedAt ?? null)
-        : null;
+  const { topStatus } = props;
   return (
-    <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
+    <span className={cn("inline-flex items-center font-medium", topStatus.className)}>
       <TopStatusIcon icon={topStatus.icon} />
       {/* Not a live region: a collapsed sidebar is inert, so
           BackgroundThreadAnnouncer and the open thread's
           timeline speak status changes instead. */}
-      {topStatus.label}
-      {durationStart !== null ? (
-        <span aria-hidden>
-          <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
-        </span>
-      ) : null}
+      <span className="sr-only">{topStatus.label}</span>
     </span>
   );
 }
@@ -889,7 +884,12 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
-  /** Outline rows: the group's color, drawn behind the row. */
+  /**
+   * A card row under a thread group: it keeps the card's layout and draws the group's connector,
+   * like an outline row. `lastInGroup` and `activeGroup` style the connector.
+   */
+  inGroup?: boolean | undefined;
+  /** Outline and grouped card rows: the group's color, drawn behind the row. */
   groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
@@ -1127,13 +1127,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.wokeAt,
     gt,
   );
-  const shouldRecede = shouldRecedeThreadListRow({
+  // Running threads lead the list, so they stay as bright as the ones that want an answer.
+  const isWorking = status === "preparing" || status === "working";
+  const recedes = shouldRecedeThreadListRow({
     status,
     isUnread,
     isWoke,
     isActive: props.isActive,
     isSelected,
   });
+  const shouldRecede = recedes && !isWorking;
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1322,9 +1325,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           : shouldRecede
             ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
             : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
-    shouldRecede &&
-      (status === "preparing" || status === "working") &&
-      "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
     isFileDragOver && "ring-1 ring-inset ring-primary/70",
     isFileDragOver && !props.isActive && !isSelected && "bg-sidebar-row-hover",
     props.sortable?.isDragging &&
@@ -1641,7 +1641,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         side="top"
         label={subagentsLabel}
       >
-        <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+        <SubagentIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
@@ -1649,7 +1649,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    <ThreadTopStatusLabel topStatus={topStatus} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -1928,22 +1928,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         )}
       >
         {outline && props.dragInGroup !== false ? (
-          // One opacity group: the rail and the branch share pixels where they meet, and two
-          // translucent lines add up there. It ends at the row surface.
-          <span
-            aria-hidden
-            className={cn(
-              "pointer-events-none absolute start-3 -top-px bottom-0 w-2",
-              "text-sidebar-foreground",
-              props.activeGroup ? "opacity-40" : "opacity-20",
-            )}
-          >
-            {props.lastInGroup ? null : (
-              <span className="absolute inset-y-0 start-0 border-s border-current" />
-            )}
-            {/* Meets the middle of the title line at any interface font size. */}
-            <span className="absolute start-0 top-0 h-[calc(--spacing(4.5)+1px)] w-full rounded-es border-s border-b border-current" />
-          </span>
+          <GroupConnector
+            active={props.activeGroup}
+            last={props.lastInGroup}
+            // Meets the middle of the title line at any interface font size.
+            branchClassName="h-[calc(--spacing(4.5)+1px)]"
+          />
         ) : null}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
@@ -2058,17 +2048,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
                   ) : (inFolder || isWokeStatus) && topStatus ? (
-                    // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone.
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 text-xs font-medium",
-                        topStatus.className,
-                      )}
-                    >
-                      <TopStatusIcon icon={topStatus.icon} />
-                      {outline ? null : topStatus.label}
-                    </span>
+                    <ThreadTopStatusLabel topStatus={topStatus} />
                   ) : outline ? null : (
                     <span className="text-xs">
                       <RelativeTimeLabel
@@ -2180,12 +2160,36 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5 [content-visibility:auto]",
+        "list-none py-0.5",
+        // content-visibility clips a box's contents to that box, and the group connector crosses
+        // the 1px gap above the row. Groups are short, so their cards always paint.
+        !props.inGroup && "[content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
-        props.dragInGroup && "ps-5",
+        props.followsGroupDrag && "z-20 bg-sidebar",
+        // A dragged row sits at the depth the drop gives it.
+        (props.dragInGroup ?? props.inGroup) && "ps-5",
+        props.inGroup && "relative",
+        // Grouped cards carry the group's tint as outline rows do, so a group reads as one block.
+        props.inGroup &&
+          props.groupTint &&
+          props.dragInGroup == null &&
+          cn(
+            "isolate before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10",
+            props.lastInGroup && "before:rounded-b-md",
+            projectIconTintClassName(props.groupTint),
+          ),
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
+      {props.inGroup && props.dragInGroup !== false ? (
+        <GroupConnector
+          active={props.activeGroup}
+          last={props.lastInGroup}
+          // Meets the middle of the card's first line: the li's padding, the card's inset, and
+          // half the line.
+          branchClassName="h-[calc(--spacing(0.5)+var(--sidebar-content-inset)+--spacing(2.5)+1px)]"
+        />
+      ) : null}
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
@@ -2268,7 +2272,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 >
                   {statusInSlot && statusNode !== null ? (
                     statusNode
-                  ) : timeInStatusSlot ? (
+                  ) : timeInStatusSlot && !props.inGroup ? (
+                    // A grouped card leaves the corner to its status, as outline rows do.
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                   ) : null}
                 </span>
@@ -2329,7 +2334,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         }
                       >
                         <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
+                        {props.inGroup ? null : <T>Settle</T>}
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>

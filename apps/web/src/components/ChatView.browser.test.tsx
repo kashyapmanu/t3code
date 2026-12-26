@@ -596,6 +596,26 @@ it("a file picked after the phone composer collapses still attaches", async () =
   await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
 });
 
+it("an agent's link to a subagent opens beside the thread, not in its place", async () => {
+  const history = threadWithHistory("linking-parent", 1);
+  const child = { ...threadWithHistory("linked-child", 1), providerSubagentOf: history.id };
+  const parent = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: `[Review](${location.origin}/${ENVIRONMENT_ID}/${child.id})` }
+        : item,
+    ),
+  };
+  using _environment = installFakeEnvironment([parent, child]);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
+  await userEvent.click(page.getByRole("link", { name: `Thread, ${child.title}` }));
+  await expect
+    .element(page.getByTestId("side-thread-pane").getByText(`Answer 0 for ${child.id}.`))
+    .toBeVisible();
+  expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${parent.id}`);
+});
+
 it("a stashed prompt ending in a file chip restores with the chip", async () => {
   using _environment = installFakeEnvironment([]);
   const draftId = DraftId.make("draft-28338");
@@ -1768,7 +1788,7 @@ it("a tool call's start and finish reach the timeline without rendering the chat
     command(id, index + 3, "completed");
   }
   await vi.waitFor(() => expect(delivered()).toContainEqual(["second", "completed"]));
-  await expect.element(page.getByText("Ran ls")).toBeVisible();
+  await expect.element(page.getByText("Ran 3 commands")).toBeVisible();
   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
 });
 

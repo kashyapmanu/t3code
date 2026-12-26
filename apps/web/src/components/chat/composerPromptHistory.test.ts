@@ -1,4 +1,6 @@
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -117,4 +119,50 @@ describe("stepComposerPromptHistory", () => {
     expect(forward(position, "third edited")).toBeNull();
     expect(backward(position, "")?.position).toEqual({ entryId: "m3", recalled: "third" });
   });
+});
+
+it("recalls multiple region comments and pairs each with its own image, even without typed text", () => {
+  const records = ["a", "b"].map((id) => ({
+    version: 1 as const,
+    kind: "preview-annotation" as const,
+    contextId: ComposerContextId.make("preview-annotation_" + id),
+    label: id,
+    annotationId: id,
+    pageUrl: "/report.pdf",
+    pageTitle: "report.pdf",
+    comment: "Check " + id,
+    targetSummary: "Page 1",
+    regionCount: 1,
+    styleChanges: [],
+    screenshotContextId: ComposerContextId.make("image_" + id),
+  }));
+  const images = records.map((record) => ({
+    version: 1 as const,
+    kind: "image" as const,
+    contextId: record.screenshotContextId,
+    label: "crop",
+    attachmentId: "crop-" + record.annotationId,
+    name: "crop.png",
+    mimeType: "image/png",
+    sizeBytes: 12,
+  }));
+  const text = records.map(formatInlineContextReference).join(" ");
+  const history = buildComposerPromptHistoryEntries([
+    {
+      id: "m",
+      role: "user",
+      text,
+      context: { version: 1, records: [...images.toReversed(), ...records] },
+    },
+  ]);
+  expect(history[0]?.prompt.trim()).toBe(text);
+  expect(
+    history[0]?.mentions.annotations?.map(({ record, image }) => [
+      record.comment,
+      image?.attachmentId,
+    ]),
+  ).toEqual([
+    ["Check a", "crop-a"],
+    ["Check b", "crop-b"],
+  ]);
 });

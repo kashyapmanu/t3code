@@ -85,12 +85,12 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
   if (envLocked || (onEnvironmentChange === undefined && onAddToMachine === undefined)) {
     const lockedRow = (
       <span
-        className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 border border-transparent px-1.75 font-normal text-muted-foreground/70 text-sm sm:h-6 sm:text-xs"
+        className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 border border-transparent px-1.75 font-normal text-muted-foreground/70 text-sm sm:h-6"
         data-composer-context-control
       >
         <EnvironmentMachineIcon
           kind={activeEnvironment?.machine ?? "server"}
-          className="size-3 shrink-0"
+          className="size-3.5 shrink-0"
         />
         <ComposerContextLabel>
           <span dir={activeEnvironment ? textDirection(activeEnvironment.label) : undefined}>
@@ -135,16 +135,16 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
         label={
           <>
             {autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`}
-            {shortcutLabel ? ` · ${shortcutLabel}` : null}
+            {shortcutLabel ? `, ${shortcutLabel}` : null}
           </>
         }
       >
         {autoEnvironmentLabel ? (
-          <ScaleIcon className="size-3 shrink-0" aria-hidden="true" />
+          <ScaleIcon className="size-3.5 shrink-0" aria-hidden="true" />
         ) : (
           <EnvironmentMachineIcon
             kind={activeEnvironment?.machine ?? "server"}
-            className="size-3 shrink-0"
+            className="size-3.5 shrink-0"
           />
         )}
         <ComposerContextLabel>

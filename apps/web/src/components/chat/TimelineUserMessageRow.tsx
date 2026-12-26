@@ -1,3 +1,4 @@
+import { coverWhileLoading } from "./mediaWait";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -37,6 +38,7 @@ import {
 } from "../../session-logic";
 import {
   type ChatFileAttachment,
+  type ChatImageAttachment,
   isFileAttachment,
   isImageAttachment,
   isVideoAttachment,
@@ -50,16 +52,17 @@ import {
   EyeIcon,
   type LucideIcon,
   MessagesSquareIcon,
-  MonitorUpIcon,
   Redo2Icon,
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
+import { FreshSessionRow, ModelSwitchRow, useModelSwitchNote } from "./V2LifecycleRow";
+import { switchesModelOrAccount } from "./V2LifecycleRow.logic";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
+import { MediaUnavailable } from "../media/MediaUnavailable";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
   buildAttachmentVideoAsset,
@@ -91,6 +94,7 @@ import {
 } from "@t3tools/shared/composerContextClipboard";
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -132,14 +136,19 @@ function LoneMessageImage({
 }) {
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const measure = (image: HTMLImageElement | null) => {
-    if (natural !== null || !image?.complete) return;
-    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
-    setNatural({ width: image.naturalWidth, height: image.naturalHeight });
+    if (!image?.complete) return;
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (width <= 0 || height <= 0) return;
+    setNatural((current) => current ?? { width, height });
+  };
+  const trackLoad = (image: HTMLImageElement | null) => {
+    measure(image);
+    return coverWhileLoading(image);
   };
   const frame = natural ? loneImageFrameSize(natural) : null;
   return (
     <AttachmentImage
-      ref={measure}
+      ref={trackLoad}
       name={name}
       mimeType={mimeType}
       src={src}
@@ -151,6 +160,7 @@ function LoneMessageImage({
         "block max-w-full transform-gpu object-contain",
         frame ? "h-auto" : "h-48 w-auto min-w-24",
       )}
+      unavailableClassName="h-48 w-64 max-w-full"
       style={
         frame
           ? {
@@ -162,6 +172,30 @@ function LoneMessageImage({
           : undefined
       }
     />
+  );
+}
+
+/** An image still waiting for its URL, or one whose file the server no longer has. */
+function MessageImageWithoutUrl(props: {
+  readonly image: ChatImageAttachment;
+  readonly className: string;
+}) {
+  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const [resource] = selectMessageImageResources([props.image]);
+  const assetUrl = useAssetUrlState(activeThreadEnvironmentId, resource ?? null);
+  return assetUrl._tag === "Failure" ? (
+    <div className={cn("relative size-full", props.className)}>
+      <MediaUnavailable name={props.image.name} />
+    </div>
+  ) : (
+    <div
+      className={cn(
+        "flex items-center justify-center px-2 py-3 text-center text-2xs text-muted-foreground/70",
+        props.className,
+      )}
+    >
+      {props.image.name}
+    </div>
   );
 }
 
@@ -205,7 +239,7 @@ function UserFileCard({
             <T>Sending…</T>
           ) : (
             <>
-              {!pastedText && `${extension} · `}
+              {!pastedText && `${extension}, `}
               {formatBytes(file.sizeBytes)}
             </>
           )}
@@ -410,6 +444,11 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   return (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
+      {switchesModelOrAccount(modelSwitch) ? (
+        <div className="pb-9.5 pointer-coarse:pb-4">
+          <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
+        </div>
+      ) : null}
       {specialRow ? (
         <>
           {specialRow}
@@ -453,7 +492,7 @@ function ThreadMovedRow(props: {
     toLabel !== null && (fromLabel === null || props.toEnvironmentId !== fromEnvironmentId);
   return (
     <TimelineSystemDivider
-      icon={MonitorUpIcon}
+      pattern="move"
       // A read-only view has no environment of its own to name as the destination.
       label={fromLabel !== null && !showDestination ? gt`Thread moved from` : gt`Thread moved`}
       detail={
@@ -771,6 +810,31 @@ function UserTimelineRow({
     userMessage.attribution !== "guest" &&
     !mediaOnly &&
     regularImages.length + userVideos.length > 0;
+  const delivery = resolveUserMessageDelivery({
+    intent: row.message.inputIntent,
+    status: row.projectedItem?.item.status,
+    continuesSteer: row.continuesSteer === true,
+  });
+  // A steer's tab sits on the picture or file that opens the message when that is wide enough.
+  const [blockFitsTab, setBlockFitsTab] = useState(false);
+  // Else it sits on the text, and a narrow picture keeps its place when both fit side by side.
+  const [tabFitsBesideBlock, setTabFitsBesideBlock] = useState(false);
+  const isSteer = delivery?.isSteer === true;
+  const tabRem = delivery?.state === "delivered" ? 7 : 15.5;
+  const trackTabHost = (host: HTMLDivElement | null) => {
+    if (!host || !isSteer) return;
+    const bubble = host.parentElement?.querySelector<HTMLElement>("[data-user-message-bubble]");
+    const block = bubble?.previousElementSibling;
+    return observeResize(bubble && bubble !== host ? [host, bubble] : host, () => {
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setBlockFitsTab(host.offsetWidth >= tabRem * rem);
+      setTabFitsBesideBlock(
+        bubble != null &&
+          block instanceof HTMLElement &&
+          bubble.offsetWidth - block.offsetWidth >= tabRem * rem,
+      );
+    });
+  };
   const standaloneMedia = mediaOnly || mediaAboveText;
   // A lone image keeps its own shape; a 4:3 crop hides most of a wide screenshot.
   const loneImage = standaloneMedia && userVideos.length === 0 && regularImages.length === 1;
@@ -783,7 +847,8 @@ function UserTimelineRow({
   // Corners that touch the bubble or a neighbouring message tighten, like the bubble's.
   const mediaCornerClassName = cn(
     row.groupedWithPrevious && "rounded-tr-md",
-    (mediaAboveText || row.groupedWithNext) && "rounded-br-md",
+    ((mediaAboveText && (!isSteer || blockFitsTab || tabFitsBesideBlock)) || row.groupedWithNext) &&
+      "rounded-br-md",
   );
   // Files sent without words show as cards, not as a bubble around a name chip.
   const fileCardsOnly =
@@ -1034,6 +1099,7 @@ function UserTimelineRow({
                   />
                 ) : (
                   <AttachmentImage
+                    ref={coverWhileLoading}
                     name={image.name}
                     mimeType={image.mimeType}
                     src={image.previewUrl}
@@ -1050,15 +1116,14 @@ function UserTimelineRow({
                 )}
               </button>
             ) : (
-              <div
+              <MessageImageWithoutUrl
+                image={image}
                 className={cn(
-                  "flex min-h-[72px] items-center justify-center px-2 py-3 text-center text-2xs text-muted-foreground/70",
+                  "min-h-[72px]",
                   loneImage && "h-48 w-64 max-w-full",
                   collage && "h-full",
                 )}
-              >
-                {image.name}
-              </div>
+              />
             )}
             {image.previewUrl && image.source?.kind === "snap-shot" ? (
               <SnapShotAttachmentDetails
@@ -1084,6 +1149,11 @@ function UserTimelineRow({
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
   const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const blockAboveBubble = mediaAboveText || filesAboveText;
+  const withoutBubble = mediaOnly || fileCardsOnly || audioOnly;
+  const tabOnBlock = isSteer && blockAboveBubble && blockFitsTab;
+  const tabOnBubble = isSteer && !tabOnBlock && (!withoutBubble || blockFitsTab);
+  const blockTab = tabOnBlock ? <UserMessageDeliveryMarker row={row} tab="end" /> : null;
   const messageActions = (
     <div
       className={cn(
@@ -1146,7 +1216,10 @@ function UserTimelineRow({
     ) : null;
   return (
     <div
-      className="group @container flex flex-col items-end gap-1"
+      className={cn(
+        "group @container flex flex-col items-end gap-1",
+        (tabOnBlock || (tabOnBubble && !blockAboveBubble)) && "pt-7.5",
+      )}
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
@@ -1163,9 +1236,10 @@ function UserTimelineRow({
           <GuestMessageName name={userMessage.guestName} />
         </div>
       ) : null}
-      <UserMessageDeliveryMarker row={row} />
+      {tabOnBlock || tabOnBubble ? null : <UserMessageDeliveryMarker row={row} />}
       {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
+        <div ref={trackTabHost} className="relative flex max-w-[80%] justify-end">
+          {blockTab}
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>{author}</MessageAuthorHeading>
           {mediaBlock}
@@ -1173,9 +1247,11 @@ function UserTimelineRow({
       ) : null}
       {filesAboveText ? (
         <div
-          className="flex max-w-[80%] flex-col items-end gap-1"
+          ref={mediaAboveText ? undefined : trackTabHost}
+          className="relative flex max-w-[80%] flex-col items-end gap-1"
           onCopyCapture={onBodyCopyCapture}
         >
+          {mediaAboveText ? null : blockTab}
           {mediaAboveText ? null : <MessageAuthorHeading>{author}</MessageAuthorHeading>}
           <UserFileCards
             files={otherUserFiles}
@@ -1185,19 +1261,33 @@ function UserTimelineRow({
         </div>
       ) : null}
       <div
+        ref={withoutBubble ? trackTabHost : undefined}
         className={cn(
           "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
-          (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
+          (blockAboveBubble || row.groupedWithPrevious) &&
+            (!tabOnBubble || (blockAboveBubble && tabFitsBesideBlock)) &&
+            "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+            : !mediaOnly &&
+                !fileCardsOnly &&
+                !audioOnly &&
+                (delivery?.state === "unread" ? "message-pending" : "bg-message"),
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
+          tabOnBubble && blockAboveBubble && !tabFitsBesideBlock && "mt-7.5",
+          // Room for the tab on a one-word message.
+          tabOnBubble &&
+            !withoutBubble &&
+            (delivery?.state === "delivered" ? "min-w-28" : "min-w-62"),
           folded && expanded && "w-full",
         )}
         data-user-message-bubble=""
       >
+        {tabOnBubble ? (
+          <UserMessageDeliveryMarker row={row} tab={blockAboveBubble ? "start" : "end"} />
+        ) : null}
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
         {mediaAboveText || filesAboveText ? null : (
           <MessageAuthorHeading>
@@ -1398,7 +1488,14 @@ function UserTimelineRow({
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100 has-[[aria-describedby]]:opacity-100";
 
-function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
+function UserMessageDeliveryMarker({
+  row,
+  tab,
+}: {
+  row: Extract<TimelineRow, { kind: "message" }>;
+  /** Draws a steer as a tab near that end of the message's top edge. */
+  tab?: "start" | "end";
+}) {
   const gt = useGT();
   const intent = row.message.inputIntent;
   const delivery = resolveUserMessageDelivery({
@@ -1410,8 +1507,9 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
   const failed = delivery.state === "failed";
   const cancelled = delivery.state === "cancelled";
   const unread = delivery.state === "unread";
-  const className =
-    "me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground";
+  const className = tab
+    ? "steer-tab"
+    : "me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground";
   const problem = failed ? (
     <span className="text-destructive">{gt`Not sent`}</span>
   ) : cancelled ? (
@@ -1420,7 +1518,7 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
   if (!delivery.isSteer) return <div className={className}>{problem}</div>;
   return (
     <SharedTooltipTrigger
-      render={<div className={className} data-user-message-intent={intent} />}
+      render={<div className={className} data-tab-side={tab} data-user-message-intent={intent} />}
       label={
         unread
           ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
@@ -1435,9 +1533,8 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
     >
       <Redo2Icon aria-hidden="true" className="size-3" />
       {unread
-        ? gt`Steer · waiting to be read`
+        ? gt`Steer, waiting to be read`
         : gt({ context: "noun, a message that steers the running turn" })`Steer`}
-      {problem ? <span aria-hidden="true">·</span> : null}
       {problem}
     </SharedTooltipTrigger>
   );

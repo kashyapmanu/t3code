@@ -235,6 +235,8 @@ export interface ComposerPromptEditorProps {
   disabled: boolean;
   workspaceUnavailable?: boolean;
   placeholder: string;
+  /** Shows only the first sentence of the placeholder where all of it does not fit on one line. */
+  placeholderShortens?: boolean;
   /** Rendered after the placeholder text, such as a key hint. */
   placeholderSuffix?: ReactNode;
   ariaLabel?: string | undefined;
@@ -427,8 +429,11 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
   const gt = useGT();
   const actions = use(ComposerContextActionsContext);
   const path = (node.attrs.path as string) ?? "";
-  const nativeDrag = useNativeFileDrag(actions.environmentId, () =>
-    resolvePathLinkTarget(path, actions.cwd ?? ""),
+  const nativeDrag = useNativeFileDrag(
+    actions.environmentId,
+    () => resolvePathLinkTarget(path, actions.cwd ?? ""),
+    path,
+    false,
   );
   const chip = (
     <ContextChip
@@ -1383,6 +1388,7 @@ function ComposerPromptEditorTiptapInner(
     containerClassName,
     className,
     placeholderClassName,
+    placeholderShortens = false,
     placeholderSuffix,
     onChange,
     onVisibleSelectionChange,
@@ -1546,10 +1552,10 @@ function ComposerPromptEditorTiptapInner(
   };
 
   const editorAttributes = {
-    // Two relaxed lines are a fractional height; rounded up so the composer, and the banners
+    // One relaxed line is a fractional height; rounded up so the composer, and the banners
     // stacked above it, sit on whole pixels where icons and text render crisp and aligned.
     class: cn(
-      "composer-tiptap -m-1 block max-h-52 min-h-[round(up,calc(2lh+--spacing(2)),1px)] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none data-idle-caret:[caret-animation:manual]",
+      "composer-tiptap -m-1 block max-h-52 min-h-[round(up,calc(1lh+--spacing(2)),1px)] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none data-idle-caret:[caret-animation:manual]",
       className,
     ),
     "data-testid": "composer-editor",
@@ -2744,10 +2750,11 @@ function ComposerPromptEditorTiptapInner(
                 dir="auto"
                 className={cn(
                   "pointer-events-none relative col-start-1 row-start-1 select-none text-start leading-relaxed wrap-break-word text-placeholder",
+                  placeholderShortens && "h-[1lh] overflow-hidden",
                   placeholderClassName,
                 )}
               >
-                {placeholder}
+                {placeholderShortens ? <ShorteningPlaceholder text={placeholder} /> : placeholder}
                 {placeholderSuffix}
               </div>
             ) : null}
@@ -2755,6 +2762,18 @@ function ComposerPromptEditorTiptapInner(
         </ComposerCitationCommentContext>
       </ComposerContextRecordsContext>
     </RichComposerSkillsContext>
+  );
+}
+
+/** The hint after the first sentence is one unbreakable box: without room it wraps out of sight. */
+function ShorteningPlaceholder({ text }: { text: string }) {
+  const end = text.search(/[.。]/);
+  if (end < 0) return text;
+  return (
+    <>
+      {text.slice(0, end)}
+      <span className="inline-block whitespace-nowrap">{text.slice(end)}</span>
+    </>
   );
 }
 

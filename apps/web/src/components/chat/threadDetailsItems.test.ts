@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
   setThreadDetailsItem,
@@ -17,11 +16,12 @@ describe("thread details items", () => {
       context: true,
       repositories: true,
     },
+    { legacy: false, items: {}, usage: false, context: false, repositories: true },
     {
       legacy: false,
       items: { usage: true, retired: false, gitActions: false },
       usage: true,
-      context: false,
+      context: true,
       repositories: false,
     },
   ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
@@ -32,7 +32,7 @@ describe("thread details items", () => {
     expect(visibility.usage).toBe(row.usage);
     expect(visibility.context).toBe(row.context);
     expect(visibility.servers).toBe(true);
-    expect(visibility.gitActions).toBe(false);
+    expect(visibility.gitActions).toBe(row.repositories);
     expect(visibility.branch).toBe(true);
     expect(visibility.changes).toBe(true);
     expect(visibility.repositories).toBe(row.repositories);
@@ -73,23 +73,6 @@ describe("thread details items", () => {
       "repositories",
       "servers",
       "automations",
-    ]);
-  });
-
-  it("saves an order equal to the default as empty", () => {
-    const order = resolveThreadDetailsOrder({ threadDetailsOrder: [] });
-    const moved = moveThreadDetailsBlock(order, "usage", "environment");
-    expect(moved[0]).toBe("usage");
-    expect(
-      moveThreadDetailsBlock(
-        resolveThreadDetailsOrder({ threadDetailsOrder: moved }),
-        "usage",
-        "tasks",
-      ),
-    ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
-      "workspace",
-      "environment",
     ]);
   });
 });

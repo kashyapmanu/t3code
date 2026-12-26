@@ -31,7 +31,19 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
     item.marker === "settled-header");
 
 const endsSection = (item: SidebarListItem) =>
-  item.kind === "marker" && (item.marker === "pinned-divider" || isShelfHeader(item));
+  item.kind === "marker" &&
+  (item.marker === "pinned-divider" || item.marker === "idle-header" || isShelfHeader(item));
+
+const hasMarker = (items: readonly SidebarListItem[], marker: SidebarListMarker) =>
+  items.some((item) => item.kind === "marker" && item.marker === marker);
+
+/** The heading that ends Pinned and Active. Working does so only where no Idle list follows it. */
+function isEndShelf(items: readonly SidebarListItem[]) {
+  const workingInside = hasMarker(items, "idle-header");
+  return (item: SidebarListItem) =>
+    isShelfHeader(item) &&
+    !(workingInside && item.kind === "marker" && item.marker === "working-header");
+}
 
 /**
  * The row a dragged group is over. A heading and its member rows move as one block, which can be
@@ -113,7 +125,7 @@ export function createSidebarCollisionDetection(
   const { items, activationY } = options;
   const dividerId = sidebarMarkerId("pinned-divider");
   const divider = items?.findIndex((item) => sidebarListItemId(item) === dividerId) ?? -1;
-  const shelf = items?.findIndex(isShelfHeader) ?? -1;
+  const shelf = items?.findIndex(isEndShelf(items)) ?? -1;
   const shelfId = items && shelf >= 0 ? sidebarListItemId(items[shelf]!) : null;
   let previousY = activationY;
   let previousTop: number | undefined;
@@ -177,6 +189,9 @@ export function createSidebarCollisionDetection(
   };
 }
 
+/** A section header's height in px at the default font size. */
+export const SIDEBAR_SECTION_HEADER_HEIGHT = 40;
+
 export function createSidebarSortingStrategy(input: {
   items: readonly SidebarListItem[];
   enabled?: boolean;
@@ -190,6 +205,7 @@ export function createSidebarSortingStrategy(input: {
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
+  const endsList = isEndShelf(items);
   const indices = new Map(items.map((item, index) => [sidebarListItemId(item), index]));
   let previous: Pick<Layout, "rects" | "activeIndex" | "overIndex"> | undefined;
   let transforms: ReturnType<SortingStrategy>[] = [];
@@ -222,7 +238,7 @@ export function createSidebarSortingStrategy(input: {
       if (item.kind === "marker") {
         if (isShelfHeader(item)) {
           const height = rects[index]?.height;
-          if (height) headerScale ??= height / 32;
+          if (height) headerScale ??= height / SIDEBAR_SECTION_HEADER_HEIGHT;
         }
         continue;
       }
@@ -295,10 +311,19 @@ export function createSidebarSortingStrategy(input: {
     marker("pinned-header");
     projected.push(...groups.pinned);
     marker("pinned-divider");
-    section("active");
-    if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
+    const listsIdle = hasMarker(items, "idle-header");
+    if (listsIdle) {
+      if (hasMarker(items, "groups-header")) marker("groups-header");
+      projected.push(...groups.active.filter((item) => item.group !== undefined));
+      groups.active = groups.active.filter((item) => item.group === undefined);
+    } else section("active");
+    if (hasMarker(items, "working-header")) {
       marker("working-header");
       projected.push(...groups.working);
+    }
+    if (listsIdle) {
+      marker("idle-header");
+      section("active");
     }
     if (
       groups.snoozed.length > 0 ||
@@ -337,7 +362,7 @@ export function createSidebarSortingStrategy(input: {
           ? fallback
           : (rect?.height ?? fallback);
     });
-    const firstShelf = items.findIndex(isShelfHeader);
+    const firstShelf = items.findIndex(endsList);
     const shelfRect = rects[firstShelf];
     // Collapsed group members mount no row, so their rects are holes.
     const beforeShelf = rects.slice(0, firstShelf).findLast(Boolean);
@@ -352,7 +377,7 @@ export function createSidebarSortingStrategy(input: {
     const result = items.map(() => hidden);
     let top = rects[0].top;
     for (const [projectedIndex, item] of projected.entries()) {
-      if (isShelfHeader(item)) {
+      if (endsList(item)) {
         top += shelfSpace;
         shelfSpace = 0;
       }

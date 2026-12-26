@@ -12,7 +12,7 @@ import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
@@ -36,17 +36,18 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProject } from "../../state/entities";
+import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { cn } from "../../lib/utils";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
@@ -100,6 +101,8 @@ interface ThreadDetailsPanelProps extends Pick<
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
   taskList: TaskListPlan | null;
+  /** Absent while the thread cannot be compacted. */
+  onCompactContext?: (() => void) | undefined;
 }
 
 const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
@@ -111,7 +114,10 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
+  const hasOtherMachines = useEnvironments().environments.length > 1;
   const order = useClientSettings(resolveThreadDetailsOrder);
+  const gt = useGT();
+  const [gitActionsHost, setGitActionsHost] = useState<HTMLElement | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const t3File = useT3ProjectFileState(
     props.environmentId,
@@ -230,14 +236,51 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // Workspace modes follow the composer's rule, not this folder's own status.
           showGitControls: props.offersWorkspaceModes,
         } satisfies ComponentProps<typeof BranchToolbar>;
+        // The editor that opens the folder heads the card. With one machine, which one it is goes
+        // without saying; with more, the machine shows above it.
+        const headsWithMachine = hasOtherMachines || props.autoEnvironmentLabel !== undefined;
+        const header = show.openIn ? (
+          <div data-thread-details-unit>
+            <div data-thread-details-block>
+              <ThreadDetailsSection
+                headingId="thread-details-machine-heading"
+                title={gt`Workspace`}
+                showHeading={false}
+                separated={false}
+              >
+                <div className="flex flex-col">
+                  {headsWithMachine ? (
+                    <BranchToolbar
+                      {...runContextProps}
+                      panelSection="machine"
+                      badgeWorkspaceMode={!show.workspace}
+                    />
+                  ) : null}
+                  <OpenInPicker
+                    openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                      props.keybindings,
+                      "editor.openFavorite",
+                    )}
+                    environmentId={props.environmentId}
+                    availableEditors={props.availableEditors}
+                    openInCwd={props.gitCwd}
+                    enableShortcut={props.openInShortcutEnabled}
+                    displayMode="panel"
+                  />
+                </div>
+              </ThreadDetailsSection>
+            </div>
+          </div>
+        ) : null;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
-          environment: show.environment ? (
-            <BranchToolbar
-              {...runContextProps}
-              panelSection="machine"
-              badgeWorkspaceMode={!show.workspace}
-            />
-          ) : null,
+          environment:
+            show.environment && !show.openIn ? (
+              <BranchToolbar
+                {...runContextProps}
+                panelSection="machine"
+                badgeWorkspaceMode={!show.workspace}
+              />
+            ) : null,
           workspace: show.workspace ? (
             <BranchToolbar
               {...runContextProps}
@@ -245,19 +288,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               machineRowHidden={!show.environment}
             />
           ) : null,
-          openIn: show.openIn ? (
-            <OpenInPicker
-              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
-                props.keybindings,
-                "editor.openFavorite",
-              )}
-              environmentId={props.environmentId}
-              availableEditors={props.availableEditors}
-              openInCwd={props.gitCwd}
-              enableShortcut={props.openInShortcutEnabled}
-              displayMode="panel"
-            />
-          ) : null,
+          openIn: null,
           scripts:
             show.scripts && props.activeProjectScripts ? (
               <ProjectScriptsControl
@@ -277,7 +308,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             show.branch || show.pullRequests ? (
               <>
                 {show.branch ? (
-                  <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+                  // The Git buttons sit over the branch row's end; the pull requests and issues under
+                  // it keep the card's full width.
+                  <div className="relative has-[[data-git-actions]]:[&_[data-thread-details-branch]]:pe-16 has-[[data-git-actions]]:[&_[data-thread-details-chevron]]:hidden">
+                    <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+                    <div
+                      ref={setGitActionsHost}
+                      className="absolute end-0 top-0 flex h-7 items-center empty:hidden"
+                    />
+                  </div>
                 ) : null}
                 {show.pullRequests ? (
                   <>
@@ -300,6 +339,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
                 workspaceMutationId={props.workspaceMutationId}
+                inlineHost={show.branch ? gitActionsHost : null}
                 activeThreadRef={activeThreadRef}
                 {...(props.draftId ? { draftId: props.draftId } : {})}
                 {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
@@ -345,6 +385,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             ) : null,
           usage: visible.usage ? (
             <ThreadDetailsUsage
+              key={`${props.environmentId}:${props.threadId}`}
               {...props.usage}
               environmentId={props.environmentId}
               cwd={props.gitCwd}
@@ -352,7 +393,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           ) : null,
           context:
             visible.context && props.usage.contextWindow ? (
-              <ThreadDetailsContext usage={props.usage.contextWindow} />
+              <ThreadDetailsContext
+                usage={props.usage.contextWindow}
+                onCompact={props.onCompactContext}
+              />
             ) : null,
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
@@ -361,6 +405,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             <div className="group/details-items">
+              {header}
               <ThreadDetailsBlocks order={order} blocks={blocks} />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
@@ -377,7 +422,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   }}
                 >
                   <SlidersHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-                  <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                  <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
                     <T>Choose what to show</T>
                   </span>
                 </ThreadDetailsControl>

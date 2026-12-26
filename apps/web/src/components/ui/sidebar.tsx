@@ -3,7 +3,7 @@ import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { type M, T, useGT, useMessages } from "gt-react";
-import { PanelLeftCloseIcon, PanelLeftIcon } from "lucide-react";
+import { PanelLeftIcon } from "lucide-react";
 import * as React from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
@@ -471,7 +471,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       variant="ghost"
       {...props}
     >
-      {isOpen ? <PanelLeftCloseIcon className="size-4" /> : <PanelLeftIcon className="size-4" />}
+      <PanelLeftIcon className="size-4" />
       <span className="sr-only">
         <T>Toggle Sidebar</T>
       </span>
@@ -627,7 +627,11 @@ function SidebarRail({
       sidebarRoot.querySelector<HTMLElement>("[data-slot='sidebar-gap']"),
       sidebarContainer,
     ].filter((element): element is HTMLElement => element !== null);
+    // The app sidebar's toggle follows the edge; it reads only its own copy, so nothing else restyles.
+    const control = wrapper.querySelector<HTMLElement>("[data-sidebar-control]");
+    control?.style.setProperty("transition-duration", "0ms");
     const setTargetWidth = (value: number) => {
+      control?.style.setProperty("--sidebar-width", `${value}px`);
       widthTargets.forEach((element) => {
         element.style.setProperty(
           "width",
@@ -683,6 +687,8 @@ function SidebarRail({
           element.style.removeProperty("width");
           element.style.removeProperty("transition-duration");
         });
+        control?.style.removeProperty("--sidebar-width");
+        control?.style.removeProperty("transition-duration");
       },
     };
   });

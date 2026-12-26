@@ -130,7 +130,7 @@ const RepositorySection = memo(function RepositorySection(props: {
                   "aria-label": detail
                     ? gt`${{ label: props.name }}: ${{ value: detail }}`
                     : props.name,
-                  className: "cursor-default [&:active:not([aria-haspopup])]:scale-100",
+                  className: "cursor-default",
                   render: <div tabIndex={0} />,
                 })}
           />
@@ -163,7 +163,7 @@ const RepositorySection = memo(function RepositorySection(props: {
             {detail}
           </span>
           {summary?.isRepository ? (
-            <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums">
+            <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono text-xs tabular-nums">
               {summary.pullRequest ? (
                 <span className="font-sans font-normal text-muted-foreground">
                   #{summary.pullRequest.number}

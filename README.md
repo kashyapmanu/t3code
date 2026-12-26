@@ -1,123 +1,221 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
+  <img src="./.github/readme/better-t3/logo.svg" width="112" height="112" alt="" />
 </p>
 
-<h1 align="center">T3 Code</h1>
+<h1 align="center">Better T3</h1>
 
-<p align="center">The open-source control plane for coding agents.</p>
+<p align="center">A calmer interface for the T3 Code desktop app on the Mac.</p>
 
 <p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#whats-different">What's different</a> ·
+  <a href="#credits">Credits</a>
 </p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/hero-dark.webp" />
+  <img src="./.github/readme/better-t3/hero-light.webp" width="100%" alt="A finished chat in front of a dotted planet. The answer, with a poster of a full moon, is in the middle, chats are grouped by status on the left, and a card on the right shows the branch, changes and usage limits" />
+</picture>
 
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
+  <strong>Unofficial.</strong> A personal fork based on the
+  <a href="https://github.com/pingdotgg/t3code">T3 Code source code</a>.<br />
+  It is not made, supported, or endorsed by T3 Tools, Inc.
 </p>
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+Better T3 changes how the app looks and reads. The app itself, its server, your chats, and your agents stay exactly as they are, and **⇧⌘F** takes you back to the standard interface.
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+## What's different
 
-## What you get
+### A sidebar sorted by what matters
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+Chats that need you come first, then your groups, then the ones at work, then the idle ones. Each row leads with its title, and one small mark says how it is going.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/sidebar-dark.webp" />
+  <img src="./.github/readme/better-t3/sidebar-light.webp" width="100%" alt="The same chats in two sidebars. In standard T3 Code each row has the project first, then the title, then the computer. In Better T3 each row has the title first, and the rows are grouped under Needs you, Groups, Working and Idle" />
+</picture>
+
+### Point at what you mean
+
+Press **⌥⌘C**, draw a box on a picture, a PDF, or an HTML preview, and say what you want. It goes straight into your message.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/capture-dark.webp" />
+  <img src="./.github/readme/better-t3/capture-light.webp" width="100%" alt="A poster open beside a chat. A box is drawn around its small moon, with the comment: Make the moon much bigger" />
+</picture>
+
+### Drag anything into your message
+
+If you can see it, you can drag it: a file in an answer, a chat, a subagent, a pull request, or a link. It becomes a reference the agent can follow.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/drag-dark.webp" />
+  <img src="./.github/readme/better-t3/drag-light.webp" width="100%" alt="A subagent being dragged over the chat. A chip with its name is on its way, a label says Drop to add to your message, and the message already refers to a region of a picture, a file and a chat" />
+</picture>
+
+### Subagents and side chats open beside you
+
+Click one, and it opens next to the chat you are in. Files, pictures, and documents open there too, as tabs that all look alike.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/side-dark.webp" />
+  <img src="./.github/readme/better-t3/side-light.webp" width="100%" alt="A chat on the left and one of its subagents open in the side panel on the right" />
+</picture>
+
+### One answer at a time
+
+You read the answer. Everything the agent said and did on the way there is one line above it, a click away.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/updates-dark.webp" />
+  <img src="./.github/readme/better-t3/updates-light.webp" width="100%" alt="The line above an answer, opened: five short updates with their times and a command, and the final answer below" />
+</picture>
+
+### Horizon, a quiet look
+
+Horizon is the new default theme. It is black, white and gray, so the color that is left means something. Use it light or dark, plain or with a planet behind the chat. Text is set in Geist Mono. Every other theme and font is still there.
+
+<img src="./.github/readme/better-t3/horizon.webp" width="100%" alt="A new chat on the Planet version of Horizon, split down the middle: light on the left, dark on the right" />
+
+### Limits you can read at a glance
+
+Each bar shows what you have left and when it resets. The thin line shows where you would be at an even pace.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/usage-dark.webp" />
+  <img src="./.github/readme/better-t3/usage-light.webp" width="100%" alt="The usage page, with session and weekly limit bars made of small squares, for Claude and Codex" />
+</picture>
+
+### Quotes that stay out of the way
+
+Quote part of an answer, add a note, and send. The quote looks the same in the chat as it did while you typed it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/quotes-dark.webp" />
+  <img src="./.github/readme/better-t3/quotes-light.webp" width="100%" alt="A sent message with two quotes in purple, each followed by a short note" />
+</picture>
+
+### And the small things
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/marks-dark.webp" />
+        <img src="./.github/readme/better-t3/marks-light.webp" width="100%" alt="Ten small dot marks with their names. Thinking, searching, running a command, editing and waiting are moving. Done, failed, asking you, side chat and merged back are still" />
+      </picture>
+      <br /><strong>One set of dot marks</strong><br />
+      Each kind of work has its own mark, which moves while the agent works and settles when it is done.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/mosaic-dark.webp" />
+        <img src="./.github/readme/better-t3/mosaic-light.webp" width="100%" alt="A poster of a full moon over mountains, appearing out of small squares" />
+      </picture>
+      <br /><strong>Pictures arrive in squares</strong><br />
+      While an agent makes a picture, or one is slow to load, you see it come together.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/details-dark.webp" />
+        <img src="./.github/readme/better-t3/details-light.webp" width="100%" alt="Two details cards: one for a chat with two running subagents and a side chat, and a shorter one for a chat without any" />
+      </picture>
+      <br /><strong>A details card that says only what matters</strong><br />
+      It shows the branch, its changes and your limits, and adds one line for subagents and one for side chats when a chat has some.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/colors-dark.webp" />
+        <img src="./.github/readme/better-t3/colors-light.webp" width="100%" alt="Part of an answer with three file names in blue and two subagent names in purple" />
+      </picture>
+      <br /><strong>Three colors for references</strong><br />
+      Files are blue, conversations are purple, and tools are orange, so you can tell what a name is before you read it.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/notices-dark.webp" />
+        <img src="./.github/readme/better-t3/notices-light.webp" width="100%" alt="Three pills: waiting on 2 subagents, usage limit reached with the time it resets, and branch changed with a button to restore it" />
+      </picture>
+      <br /><strong>One pill for everything</strong><br />
+      What the agent does or waits for, a usage limit, and a changed branch take turns in the same pill, above the message box. What is behind it is one click away.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/github-dark.webp" />
+        <img src="./.github/readme/better-t3/github-light.webp" width="100%" alt="A contribution calendar with a total of 1,284, above the links for settings, pull requests and usage" />
+      </picture>
+      <br /><strong>Your GitHub year</strong><br />
+      Your contributions sit at the bottom of the sidebar with the total for the year, and you can turn them off.
+    </td>
+  </tr>
+</table>
+
+A few more:
+
+- Usage opens as a full page, and you can pick your own range of dates.
+- When the sidebar is closed, its button counts the chats that finished or need you.
+- With T3 Code's thread groups turned on, each group folds under its name in the sidebar.
+- Canceling a voice recording of 10 seconds or more asks you first.
+
+Everything else comes from T3 Code: Claude Code, Codex, and other agents in one place, on your own subscriptions, with Git built in. The [docs](./docs/README.md) cover it.
 
 ## Install
 
-### Desktop app
+You need a Mac with [T3 Code (Nightly)](https://t3.codes/download), updated to the latest version. A custom frontend runs with your desktop permissions, so install it only if you trust this code.
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+The easiest way is to ask an agent. Paste this into a chat:
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+```text
+Install Better T3 by following
+https://github.com/paolo-auletta/better-t3/blob/my-frontend/docs/custom-frontend/agent-install.md
+```
 
-If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
-
-### Command line
-
-This installs the `t3` command. Run `t3` to start the server and open the web app.
+To do it yourself:
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh
+mkdir -p ~/Developer
+git clone --branch my-frontend https://github.com/paolo-auletta/better-t3.git ~/Developer/better-t3
+~/Developer/better-t3/scripts/custom-frontend/setup.sh
 ```
 
-On Windows, in PowerShell:
+Keep the clone outside `~/Documents`, `~/Desktop` and `~/Downloads`, or macOS will ask you to let the background updater in.
 
-```powershell
-irm https://t3.codes/install.ps1 | iex
+Then choose **View → Use Custom Frontend…** in T3 Code, pick the folder the script prints, and choose **Trust and Use**. The [install guide](./docs/custom-frontend/agent-install.md) lists what the script needs and how to fix common problems.
+
+| To                           | Do this                                |
+| ---------------------------- | -------------------------------------- |
+| Switch between the two looks | Press **⇧⌘F**                          |
+| Go back to the standard one  | **View → Restore Bundled Frontend**    |
+| Remove Better T3             | `scripts/custom-frontend/uninstall.sh` |
+
+When T3 Code updates, Better T3 merges the new version and rebuilds itself. If that fails, the last working build stays in place.
+
+To get new features from this repo in between:
+
+```bash
+git -C ~/Developer/better-t3 pull --no-rebase origin my-frontend
+"$HOME/Library/Application Support/T3 Code Custom Frontend/update.sh" --force
 ```
-
-To try it once without an install, run `npx t3@latest`.
-
-### Phone
-
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
-
-### Sign in to an agent
-
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
-
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
-
-## "Wait, what are you selling me?"
-
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
-
-## Documentation
-
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
-
-[All docs](./docs/README.md) has the full list.
 
 ## Contributing
 
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
+If something looks wrong, press **⇧⌘F** first. If the standard interface has the same problem, read T3 Code's [CONTRIBUTING.md](./CONTRIBUTING.md) and report it [there](https://github.com/pingdotgg/t3code). If only this one has it, [open an issue here](https://github.com/paolo-auletta/better-t3/issues/new/choose), not there.
 
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+The [development runbook](./docs/operations/00_development.md#first-checkout) explains how to build from source.
 
-## License
+## Credits
 
-The source code in this repository is licensed under the [MIT License](./LICENSE).
+- [T3 Code](https://github.com/pingdotgg/t3code), the app this is a fork of.
+- [refurnish](https://github.com/maria-rcks/refurnish) by Maria, where the status pill and most of the line icons come from (MIT).
+- [Pierre's icons](https://github.com/pierrecomputer/icons), the solid ones (Apache 2.0).
 
-## Trademarks and forks
+## License and trademarks
 
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
+The source code is licensed under the [MIT License](./LICENSE).
 
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+T3 Code, T3 Connect, T3 Tools, and their logos belong to T3 Tools, Inc. The screenshots show them only because this interface runs inside the T3 Code app, and the projects and chats in them are made up. The license covers the code, not those names and logos. See [TRADEMARK.md](./TRADEMARK.md) before you publish a fork of your own.

@@ -69,6 +69,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import {
+  SidebarAttentionBadge,
+  useSidebarAttention,
+  useSidebarAttentionSummary,
+} from "./sidebar/SidebarAttentionBadge";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -332,6 +337,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
+  const attention = useSidebarAttention();
+  const attentionSummary = useSidebarAttentionSummary(attention);
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
@@ -398,29 +405,47 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       ref={appShellCommandsRef}
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
+        // Open, it sits at the sidebar's right edge over the new-thread button; closed, it
+        // slides back beside the window controls. A resize drag sets --sidebar-width here live.
+        "md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "md:[[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "[[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
         (mobileSidebarSheetMounted || wrappedOpen) && "hidden",
       )}
       data-sidebar-control=""
     >
       {showSidebar ? (
-        <SharedTooltipTrigger
-          render={
-            <SidebarTrigger
-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
-              className={cn(
-                "pointer-events-auto",
-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
-              )}
-              aria-label={gt`Toggle main sidebar`}
-            />
-          }
-          label={
-            shortcutLabel
-              ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
-              : gt`Toggle main sidebar`
-          }
-          side="bottom"
-        />
+        <span className="relative inline-flex">
+          <SharedTooltipTrigger
+            render={
+              <SidebarTrigger
+                variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+                className={cn(
+                  "pointer-events-auto",
+                  isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+                )}
+                aria-label={
+                  attentionSummary
+                    ? gt`Toggle main sidebar. ${{ summary: attentionSummary }}`
+                    : gt`Toggle main sidebar`
+                }
+              />
+            }
+            label={
+              <>
+                {shortcutLabel
+                  ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
+                  : gt`Toggle main sidebar`}
+                {attentionSummary ? (
+                  <span className="block text-muted-foreground">{attentionSummary}</span>
+                ) : null}
+              </>
+            }
+            side="bottom"
+          />
+          {/* A collapsed sidebar hides its status column, so the toggle carries the count. */}
+          {isSidebarVisible ? null : <SidebarAttentionBadge attention={attention} />}
+        </span>
       ) : null}
     </div>
   );
@@ -491,7 +516,7 @@ export function AppSidebarLayout({
       >
         {showSidebar ? (
           <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+            <SidebarBrandWidthProbe onWidthChange={setBrandWidth} />
             <Sidebar
               side="left"
               collapsible="offcanvas"

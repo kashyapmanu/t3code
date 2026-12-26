@@ -1,3 +1,4 @@
+import { TraceSignal } from "./TraceSignal";
 import * as Function from "effect/Function";
 import {
   secretRequestAnswerInput,
@@ -27,16 +28,7 @@ import type { ServerSettings } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages } from "gt-react";
-import {
-  ArrowUpRightIcon,
-  CheckIcon,
-  EyeIcon,
-  EyeOffIcon,
-  KeyRoundIcon,
-  LockIcon,
-  MinusIcon,
-  ShieldCheckIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, EyeIcon, EyeOffIcon, KeyRoundIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { textDirection } from "~/textDirection";
@@ -60,20 +52,16 @@ export function SecretRequestCard(props: {
   const messages = useMessages();
   const display = secretRequestDisplay(item, props.visibility, messages);
   if (display.kind === "answered" || display.kind === "pending-elsewhere") {
-    const Icon =
-      display.kind === "pending-elsewhere"
-        ? LockIcon
-        : display.outcome === "saved"
-          ? CheckIcon
-          : MinusIcon;
+    const pattern =
+      display.kind === "pending-elsewhere" ? "wait" : display.outcome === "saved" ? "done" : "stop";
     return (
       <WorkLogRow
         data-v2-item-type={item.type}
-        icon={<Icon className="size-3.5 text-icon-muted" aria-hidden />}
+        icon={<TraceSignal pattern={pattern} />}
         wrapLabel
         label={
           <>
-            <bdi dir={textDirection(item.label)}>{item.label}</bdi> · {display.label}
+            <bdi dir={textDirection(item.label)}>{item.label}</bdi>, {display.label}
           </>
         }
       />

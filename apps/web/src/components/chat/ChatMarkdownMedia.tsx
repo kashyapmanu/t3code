@@ -1,3 +1,4 @@
+import { coverWhileWaiting, generatedImageWaitKey, takeMediaCover } from "./mediaWait";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type {
@@ -13,11 +14,11 @@ import {
   resolveWorkspaceFilePath,
 } from "@t3tools/shared/path";
 import { msg, useGT, useMessages } from "gt-react";
-import { TriangleAlertIcon } from "lucide-react";
 import {
   createContext,
   memo,
   use,
+  useId,
   useState,
   type ComponentProps,
   type CSSProperties,
@@ -37,6 +38,7 @@ import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
 import { readProject, readThreadShell } from "../../state/entities";
 import { cancelDetachedImage } from "../media/cancelDetachedImage";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
+import { MediaUnavailable } from "../media/MediaUnavailable";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { markdownImageGallery, markdownImageItems } from "./markdownImageGallery";
@@ -179,9 +181,13 @@ function expandableMarkdownImageProps(
   };
 }
 
-function ChatMarkdownMediaUnavailableLabel(props: {
+export function ChatMarkdownImageFallback(props: {
   readonly alt: string;
-  readonly kind?: "image" | "video" | "audio" | undefined;
+  readonly copyMarkdown?: string | undefined;
+  readonly kind?: "image" | "video" | "audio";
+  readonly standalone?: boolean | undefined;
+  readonly style?: CSSProperties | undefined;
+  readonly actionsSource?: MediaActionSource | undefined;
   readonly detail?: string | undefined;
 }) {
   const gt = useGT();
@@ -191,32 +197,29 @@ function ChatMarkdownMediaUnavailableLabel(props: {
       : props.kind === "video"
         ? gt`Video unavailable`
         : gt`Image unavailable`;
-  return (
-    <span data-thread-find-ignore className="inline-flex items-center gap-1.5">
-      <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-      {[label, props.alt, props.detail].filter(Boolean).join(" · ")}
-    </span>
-  );
-}
-
-export function ChatMarkdownImageFallback(props: {
-  readonly alt: string;
-  readonly copyMarkdown?: string | undefined;
-  readonly kind?: "image" | "video" | "audio";
-  readonly actionsSource?: MediaActionSource | undefined;
-  readonly detail?: string | undefined;
-}) {
-  const content = (
-    <span
-      data-markdown-copy={props.copyMarkdown}
-      className={cn(
-        CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
-        "rounded-md border border-border/40 bg-muted/40 px-2 py-1 text-xs text-muted-foreground",
-      )}
-    >
-      <ChatMarkdownMediaUnavailableLabel alt={props.alt} kind={props.kind} detail={props.detail} />
-    </span>
-  );
+  const content =
+    props.standalone && props.kind !== "audio" ? (
+      <span
+        role="alert"
+        data-markdown-copy={props.copyMarkdown}
+        className={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME)}
+        style={props.style}
+      >
+        <MediaUnavailable kind={props.kind} name={props.alt} detail={props.detail} />
+      </span>
+    ) : (
+      <span
+        data-markdown-copy={props.copyMarkdown}
+        className={cn(
+          CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
+          "media-still rounded-md border border-border/40 px-2 py-1 text-xs text-white/65 [--media-still-calm:transparent]",
+        )}
+      >
+        <span data-thread-find-ignore>
+          {[label, props.alt, props.detail].filter(Boolean).join(", ")}
+        </span>
+      </span>
+    );
   return props.actionsSource ? (
     <MediaActions source={props.actionsSource}>{content}</MediaActions>
   ) : (
@@ -225,7 +228,7 @@ export function ChatMarkdownImageFallback(props: {
 }
 
 const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = cn(
-  "aspect-video w-full overflow-hidden bg-muted/60",
+  "relative aspect-video w-full overflow-hidden bg-muted/25",
   CHAT_MARKDOWN_MEDIA_MAX_WIDTH_CLASS_NAME,
   CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
 );
@@ -251,10 +254,14 @@ export function ChatMarkdownImage(props: {
     | undefined;
   readonly actionsSource: MediaActionSource;
   readonly originalUrl?: string | undefined;
+  /** The wait this image ends, when it began before this image was in the chat. */
+  readonly waitKey?: string | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const ownWaitKey = useId();
+  const waitKey = props.waitKey ?? ownWaitKey;
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = props.src ?? loadedSrc;
@@ -270,6 +277,7 @@ export function ChatMarkdownImage(props: {
       actionsSource: props.actionsSource,
       ...(props.originalUrl ? { originalUrl: props.originalUrl } : {}),
     });
+    if (settled) takeMediaCover(image, waitKey);
     return cancelDetachedImage(image);
   };
   const imageEvents = (loadingSrc: string) => ({
@@ -327,22 +335,18 @@ export function ChatMarkdownImage(props: {
   return (
     <MediaActions source={props.actionsSource}>
       <span
+        ref={failed ? undefined : coverWhileWaiting}
         id={props.imageProps?.id}
+        data-media-wait={waitKey}
         data-markdown-copy={props.copyMarkdown}
-        className={cn(
-          CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
-          CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME,
-          "relative",
-        )}
+        className={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME)}
         style={props.frameStyle ?? props.style}
         {...(failed
           ? { role: "alert" as const }
           : { role: "status" as const, "aria-label": gt`Loading image` })}
       >
         {failed ? (
-          <span className="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">
-            <ChatMarkdownMediaUnavailableLabel alt={props.alt} detail={props.unavailableDetail} />
-          </span>
+          <MediaUnavailable name={props.alt} detail={props.unavailableDetail} />
         ) : src !== null ? (
           <img
             ref={markLoadedIfComplete}
@@ -607,6 +611,11 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       imageProps={props.imageProps}
       actionsSource={actionsSource}
       originalUrl={props.originalUrl}
+      waitKey={
+        resource._tag === "media-file" && /[\\/]generated_images[\\/]/.test(resource.path)
+          ? generatedImageWaitKey(resource.threadId)
+          : undefined
+      }
       onImageExpand={props.onImageExpand}
     />
   );

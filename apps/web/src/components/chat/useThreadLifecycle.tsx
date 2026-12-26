@@ -1,3 +1,4 @@
+import type { ThreadBackgroundWork } from "./ThreadDockBackground";
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import {
@@ -53,7 +54,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useUiStateStore } from "../../uiStateStore";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { AlarmClockIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
 import { newMessageId } from "~/lib/utils";
@@ -84,12 +84,7 @@ import {
   threadTriagePermitted,
   useOrchestrationCommand,
 } from "../../state/use-orchestration-command";
-import {
-  backgroundWorkNowItems,
-  childInputNowItem,
-  goalNowItem,
-  runStopNowItem,
-} from "./ThreadActivityBanners";
+import { childInputNowItem, goalNowItem, runStopNowItem } from "./ThreadActivityBanners";
 import { useForceStopThread } from "./useForceStopThread";
 import { useAtomValue } from "@effect/atom-react";
 import type { RunStopPresentation } from "@t3tools/client-runtime/state/thread-execution";
@@ -138,8 +133,8 @@ interface ThreadLifecycleInput {
   readonly isWorking: boolean;
   /** Also true while the server prepares, starts, or queues a run this client did not send. */
   readonly runIsLive: boolean;
-  readonly pendingBackgroundTasks: Parameters<typeof backgroundWorkNowItems>[0]["tasks"];
-  readonly turnItems: Parameters<typeof backgroundWorkNowItems>[0]["turnItems"];
+  readonly pendingBackgroundTasks: ThreadBackgroundWork["tasks"];
+  readonly turnItems: ThreadBackgroundWork["turnItems"];
   readonly activePendingApproval: PendingThreadRequests["activePendingApproval"];
   readonly activePendingUserInput: PendingThreadRequests["activePendingUserInput"];
   readonly localCheckoutBranchMismatch: {
@@ -701,23 +696,23 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           onForceStop: () => void forceStop.forceStopThread(activeThread.id, runStop.runId),
         })
       : null;
-  const backgroundWorkNow = activeThread
-    ? backgroundWorkNowItems(
-        {
+  const stoppingBackgroundWork =
+    isStoppingBackgroundWork || (runStop?.background === true && runStop.state === "stopping");
+  const backgroundWork: ThreadBackgroundWork | null =
+    activeThread && (activeBackgroundTasks.length > 0 || (runIsLive && turnItems.length > 0))
+      ? {
           environmentId,
           threadId: activeThread.id,
           tasks: activeBackgroundTasks,
           turnItems,
-          locale,
+          runIsLive,
           // Interrupt stops the active run first, not this work; the composer owns that Stop.
-          stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
-          stopping: isStoppingBackgroundWork,
+          stopDisabled: runIsLive || !canOperateThread || stoppingBackgroundWork,
+          stopping: stoppingBackgroundWork,
           onStop: handleStopBackgroundWorkStable,
           onOpenThread: onOpenRelatedThreadStable,
-        },
-        messages,
-      )
-    : null;
+        }
+      : null;
   const snoozedUntil = activeThreadShell?.snoozedUntil ?? null;
   const settledAt = activeThreadShell?.settledAt ?? null;
   const threadStatusLine = activeThreadSnoozed ? (
@@ -738,7 +733,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     />
   ) : activeThreadWokeVisible ? (
     <ThreadStatusLine
-      icon={<AlarmClockIcon />}
+      pattern="wait"
       label={gt`Woke from snooze`}
       actionLabel={gt`Dismiss`}
       onAction={acknowledgeActiveThreadWokeStable}
@@ -858,11 +853,10 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     acknowledgeActiveThreadWoke,
     activeBranchMismatchKey,
     // A Stop that went unanswered needs the user; one in progress is the thread's work.
-    attentionNow:
-      runStop?.state === "unresponsive"
-        ? runStopNow
-        : (backgroundWorkNow?.userAction ?? childInputNow),
-    workNow: runStop?.state === "stopping" ? runStopNow : (backgroundWorkNow?.background ?? null),
+    attentionNow: runStop?.state === "unresponsive" ? runStopNow : childInputNow,
+    // The pill says it for background work.
+    workNow: runStop?.state === "stopping" && !runStop.background ? runStopNow : null,
+    backgroundWork,
     childInputNow,
     goalNow,
     handleSwitchCheckoutToThread,

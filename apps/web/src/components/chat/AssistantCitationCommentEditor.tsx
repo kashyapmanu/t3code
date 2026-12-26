@@ -2,6 +2,7 @@ import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   type AssistantCitation,
 } from "@t3tools/contracts/assistantCitations";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, Var } from "gt-react";
 import {
   use,
@@ -22,10 +23,12 @@ import {
   TextFieldSpeechControls,
   useTextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
+import { voiceCancelNeedsConfirmation } from "~/speech/voiceCancelConfirmation";
 import { textDirection } from "~/textDirection";
 
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { Button } from "../ui/button";
+import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { assistantCitationCommentChanged } from "./assistantCitationCommentDismissal";
 import { ComposerDictationLevel } from "./ComposerSpeechButton";
@@ -57,7 +60,14 @@ export function AssistantCitationCommentEditor({
   onVoiceSetupOpenChange,
   editorRef,
 }: {
-  citation: AssistantCitation;
+  citation:
+    | AssistantCitation
+    | {
+        regionId: string;
+        environmentId: EnvironmentId;
+        projectId?: ProjectId | undefined;
+        comment: string;
+      };
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   speechTarget?: AssistantCitationSpeechTarget | undefined;
   onSubmit: (comment: string) => boolean;
@@ -89,17 +99,21 @@ export function AssistantCitationCommentEditor({
   };
   const speech = useTextFieldSpeech({
     environmentId: environmentId ?? citation.environmentId,
-    projectId,
+    projectId: "regionId" in citation ? (citation.projectId ?? projectId) : projectId,
     ownerKey:
       speechTarget?.ownerKey ??
-      JSON.stringify([
-        "citation",
-        environmentId,
-        citation.threadId,
-        citation.messageId,
-        citation.start,
-        citation.end,
-      ]),
+      JSON.stringify(
+        "regionId" in citation
+          ? ["region", citation.environmentId, citation.regionId]
+          : [
+              "citation",
+              environmentId,
+              citation.threadId,
+              citation.messageId,
+              citation.start,
+              citation.end,
+            ],
+      ),
     label: speechTarget?.label,
     persistentDraft: speechTarget?.persistentDraft,
     text: comment,
@@ -123,6 +137,13 @@ export function AssistantCitationCommentEditor({
     onCancel();
   };
   const cancel = () => {
+    // A long recording asks first; discarding it then cancels the comment as usual.
+    if (voiceCancelNeedsConfirmation(speech)) {
+      speech.requestCancel(() => {
+        if (!confirmDiscard()) onCancel();
+      });
+      return;
+    }
     if (!confirmDiscard()) discard();
   };
   // The textarea keeps its caret and selection while blurred, so focusing it resumes exactly there.
@@ -170,7 +191,7 @@ export function AssistantCitationCommentEditor({
         if (event.key === "Escape") {
           event.preventDefault();
           if (confirmingDiscard) keepEditing();
-          else if (speech.state.phase !== "idle") speech.cancel();
+          else if (speech.state.phase !== "idle") speech.requestCancel();
           else cancel();
         }
       }}
@@ -179,8 +200,12 @@ export function AssistantCitationCommentEditor({
         <textarea
           ref={textareaRef}
           readOnly={speech.freezesEditor}
-          aria-label={gt`Comment on selected text`}
-          aria-description={gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`}
+          aria-label={"regionId" in citation ? gt`Region comment` : gt`Comment on selected text`}
+          aria-description={
+            "regionId" in citation
+              ? undefined
+              : gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`
+          }
           aria-invalid={commentTooLong || undefined}
           placeholder={gt`Add an optional comment...`}
           rows={2}
@@ -228,7 +253,19 @@ export function AssistantCitationCommentEditor({
           <p role="status" className="me-auto text-xs text-muted-foreground">
             <T>Discard your comment?</T>
           </p>
-        ) : null}
+        ) : (
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            className="me-auto"
+            // Escape cancels; keep Tab from the comment on Save so Enter cannot discard a new citation.
+            tabIndex={-1}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={cancel}
+          >
+            <T>Cancel</T>
+          </Button>
+        )}
         {speech.draftHadText &&
         (speech.state.phase === "recording" || speech.state.phase === "transcribing") ? (
           <ComposerDictationLevel
@@ -249,22 +286,13 @@ export function AssistantCitationCommentEditor({
             </Button>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              // Escape cancels; keep Tab from the comment on Save so Enter cannot discard a new citation.
-              tabIndex={-1}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={cancel}
-            >
-              <T>Cancel</T>
-            </Button>
+          <div className="flex items-center gap-1">
             <SharedTooltipTrigger
               disabled={commentTooLong}
               label={gt`Save to composer (${{ shortcut: saveShortcut }})`}
               render={
                 <Button
+                  variant={canSend ? "ghost" : "default"}
                   size="xs"
                   disabled={submitDisabled}
                   onPointerDown={(event) => event.preventDefault()}
@@ -279,11 +307,8 @@ export function AssistantCitationCommentEditor({
                 <>
                   {gt({ context: "verb, saves the comment" })`Save`}
                   {canSend ? (
-                    <span
-                      aria-hidden="true"
-                      className="hidden text-primary-foreground/70 sm:inline"
-                    >
-                      {saveShortcut}
+                    <span aria-hidden="true" className="hidden sm:inline-flex">
+                      <Kbd variant="inline">{saveShortcut}</Kbd>
                     </span>
                   ) : null}
                 </>
@@ -294,7 +319,6 @@ export function AssistantCitationCommentEditor({
                 label={gt`Save and send (${{ shortcut: sendShortcut }})`}
                 render={
                   <Button
-                    variant="outline"
                     size="xs"
                     disabled={submitDisabled}
                     onPointerDown={(event) => event.preventDefault()}
@@ -303,8 +327,8 @@ export function AssistantCitationCommentEditor({
                 }
               >
                 {gt({ context: "verb, saves the citation comment and sends the message" })`Send`}
-                <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">
-                  {sendShortcut}
+                <span aria-hidden="true" className="hidden sm:inline-flex">
+                  <Kbd variant="inline">{sendShortcut}</Kbd>
                 </span>
               </SharedTooltipTrigger>
             ) : null}

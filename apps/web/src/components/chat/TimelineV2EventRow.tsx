@@ -1,6 +1,8 @@
-import { useGT } from "gt-react";
+import { TraceSignal } from "./TraceSignal";
+import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import { WorkLogBlock } from "./WorkLog";
+import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+import { isPendingRequestItem } from "./pendingRequestItems";
 import { use } from "react";
 import { V2LifecycleRow } from "./V2LifecycleRow";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
@@ -40,13 +42,21 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
             aria-expanded={disclosure.expanded}
             data-scroll-anchor-ignore
             onClick={() => ctx.onToggleWorkGroup(disclosure.groupId, row.id)}
-            className="ms-7 flex min-h-6 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            className="ms-5.5 flex min-h-6 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
           >
             {disclosure.expanded ? gt`Show less` : gt`Show ${{ count: disclosure.count }} more`}
             <Chevron aria-hidden className="size-3.5 shrink-0" />
           </button>
         ) : null}
       </WorkLogBlock>
+    );
+  }
+  if (ctx.requestsDocked && visibility === "local" && isPendingRequestItem(item)) {
+    return (
+      <WorkLogRow
+        icon={<TraceSignal pattern="ask" className="text-warning" />}
+        label={<T>Waiting for your answer</T>}
+      />
     );
   }
   if (item.type === "secret_request") {
@@ -91,6 +101,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       item={item}
       resourceSummary={row.resourceSummary}
       stoppedBy={row.stoppedBy}
+      showDivider={row.showDivider === true}
       runs={ctx.runs}
       onOpenThread={ctx.onOpenThread}
       onRetryWorkspacePreparation={

@@ -110,35 +110,59 @@ export function SidebarDragBoundary(props: {
   );
 }
 
+/**
+ * Most of the space goes above the title, so it reads as part of the threads under it. Padding, not
+ * a margin: a drag sums row heights and ignores margins. Matches SIDEBAR_SECTION_HEADER_HEIGHT.
+ */
+const SECTION_HEADER_CLASS_NAME = "mx-0.5 h-10 pt-4";
+
+function SectionCount(props: { count: number }) {
+  return <span className="font-normal tabular-nums opacity-70">{props.count}</span>;
+}
+
+/** Heads the threads of a section above the ones rows can be dropped in. */
+export function SidebarSectionLabel(props: { name: string; label: string; count: number }) {
+  return (
+    <li
+      data-thread-selection-safe
+      data-testid={`sidebar-${props.name}-label`}
+      className={cn("list-none", SECTION_HEADER_CLASS_NAME)}
+    >
+      <CollapsibleSectionHeader variant="plain" accessory={<SectionCount count={props.count} />}>
+        {props.label}
+      </CollapsibleSectionHeader>
+    </li>
+  );
+}
+
 export function SidebarSectionHeader(props: {
-  marker: "working-header" | "snoozed-header" | "settled-header";
+  marker: "groups-header" | "idle-header" | "working-header" | "snoozed-header" | "settled-header";
   label: string;
   /** A muted trailing count. */
   count: number;
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
-  toggle: { expanded: boolean; onToggle: () => void };
+  /** Left out for a section that always shows its threads. */
+  toggle?: { expanded: boolean; onToggle: () => void };
 }) {
-  const shelf =
-    props.marker === "working-header"
-      ? "working"
-      : props.marker === "snoozed-header"
-        ? "snoozed"
-        : "settled";
+  const shelf = props.marker.slice(0, -"-header".length);
+  const toggle = props.count > 0 ? props.toggle : undefined;
   return (
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className={cn("relative mx-0.5 h-8", props.className)}
+      className={cn("relative", SECTION_HEADER_CLASS_NAME, props.className)}
     >
       <CollapsibleSectionHeader
-        data-sidebar-row={props.count > 0 ? `shelf:${shelf}` : undefined}
-        onClick={props.count > 0 ? props.toggle.onToggle : undefined}
-        expanded={props.count > 0 ? props.toggle.expanded : undefined}
+        data-sidebar-row={toggle ? `shelf:${shelf}` : undefined}
+        onClick={toggle?.onToggle}
+        expanded={toggle?.expanded}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
-        data-testid={props.count > 0 ? `sidebar-${shelf}-shelf-toggle` : undefined}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        data-testid={toggle ? `sidebar-${shelf}-shelf-toggle` : undefined}
+        aria-label={toggle ? `${props.label} ${props.count}` : undefined}
+        variant="plain"
+        accessory={<SectionCount count={props.count} />}
       >
         {props.label}
       </CollapsibleSectionHeader>

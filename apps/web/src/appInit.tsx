@@ -11,7 +11,11 @@ import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratc
 import { getMessages, msg, onLocaleChange } from "gt-react";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
-import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
+import {
+  applyAppearanceFontVariables,
+  BUNDLED_FONT_FAMILY,
+  TYPOGRAPHY_ADVANCED_STORAGE_KEY,
+} from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
@@ -71,6 +75,7 @@ import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
+import { startReferenceDrag } from "./components/chat/referenceDrag";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import {
   environmentThreadShells,
@@ -140,6 +145,14 @@ function startClientAppearance(): void {
     }
   };
   subscribeClientSettings(apply);
+  // List markers are measured in the interface font, so measure again once the bundled one is in.
+  void document.fonts.load(`1em "${BUNDLED_FONT_FAMILY}"`).then(
+    () => {
+      applied = null;
+      apply();
+    },
+    () => {},
+  );
   subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
   apply();
 }
@@ -354,6 +367,7 @@ export function startAppServices(): AppRouter {
   installIdleThreadPages();
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
+  startReferenceDrag(document);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();
 

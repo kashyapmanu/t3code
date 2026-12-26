@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import { MessageSquareShareIcon, MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { use, type ComponentPropsWithRef, type MouseEventHandler, type Ref } from "react";
 import { HiddenThreadContext } from "./backgroundThread";
@@ -13,6 +13,7 @@ export function AssistantSelectionMenu({
   tooLong,
   onCite,
   onAskInSideChat,
+  onAskInMainThread,
   onRead,
   dismiss,
 }: Pick<ComponentPropsWithRef<"div">, "ref" | "className" | "onBlur" | "onKeyUp"> & {
@@ -20,6 +21,7 @@ export function AssistantSelectionMenu({
   tooLong: boolean;
   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
   onAskInSideChat: (() => void) | undefined;
+  onAskInMainThread?: (() => void) | undefined;
   onRead?: (() => void) | undefined;
   dismiss: () => void;
 }) {
@@ -70,6 +72,18 @@ export function AssistantSelectionMenu({
         >
           <MessagesSquareIcon aria-hidden="true" />
           {gt`Ask in side chat`}
+        </Button>
+      ) : null}
+      {onAskInMainThread ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={tooLong}
+          onClick={onAskInMainThread}
+        >
+          <MessageSquareShareIcon aria-hidden="true" />
+          {gt`Ask in main thread`}
         </Button>
       ) : null}
       {onRead ? (

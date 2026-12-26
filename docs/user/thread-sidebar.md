@@ -132,7 +132,8 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 
 - Hold `Cmd`/`Ctrl` while clicking (or middle-click) to open in the main view instead.
 - Change the default in **Settings → Chat → Open subagents and side chats in**.
-- From a right-panel tab, choose **Open in main view** to promote it.
+- Links to subagents and side chats in an agent's answer open here too.
+- Right-click a right-panel tab and choose **Open in main view** to promote it. A subagent's tab also has **Show all subagents** and, while it runs, **Stop subagent**.
 - On mobile, they open in the inspector where available, or full screen otherwise.
 
 ## Pop a thread out into its own window (beta)
@@ -154,5 +155,5 @@ Ask a quick side question about a thread without polluting its history. A side c
 - **Ask about a passage** (web/desktop): Select text in an assistant message or an HTML preview in the chat and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
 - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
 - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
-- **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
+- **Bring results back**: Right-click the side chat's tab and choose **Add to chat**, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
 - **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.

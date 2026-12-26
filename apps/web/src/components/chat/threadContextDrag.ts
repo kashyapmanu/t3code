@@ -33,14 +33,30 @@ export function useThreadContextDrop(
 }
 
 const DROP_TARGET_ATTRIBUTE = "data-thread-context-drop";
+/** A larger area, such as a whole chat, that hands drops anywhere inside it to its drop target. */
+const DROP_ZONE_ATTRIBUTE = "data-thread-context-zone";
 const DROP_OVER_ATTRIBUTE = "data-thread-context-over";
+
+/** What a drag carries, which picks the icon beside its title. */
+export type DragKind = "thread" | "pull-request" | "issue" | "file";
 
 export interface ThreadContextDragGhost {
   readonly x: number;
   readonly y: number;
   readonly title: string;
   readonly count: number;
+  /** Any reference, not a chat from the sidebar. */
+  readonly reference?: boolean;
+  /** A chat unless set. */
+  readonly kind?: DragKind;
+  /** The window the pointer is in, when it is a pop-out. */
+  readonly view?: Document;
 }
+
+export type ThreadContextDragLabel = Omit<ThreadContextDragGhost, "x" | "y">;
+
+/** A drag whose title is not known, such as one from another window of the app. */
+const NATIVE_DRAG: ThreadContextDragGhost = { x: 0, y: 0, title: "", count: 1, reference: true };
 
 let ghost: ThreadContextDragGhost | null = null;
 const listeners = new Set<() => void>();
@@ -51,51 +67,145 @@ function setGhost(next: ThreadContextDragGhost | null) {
   for (const listener of listeners) listener();
 }
 
+/** How many threads are being dragged, or 0. Changes only when a drag starts or ends. */
+export function useThreadContextDragCount(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => ghost?.count ?? 0,
+    () => 0,
+  );
+}
+
+/** Whether what is dragged is any reference, rather than chats from the sidebar. */
+export function useIsReferenceDrag(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => ghost?.reference === true,
+    () => false,
+  );
+}
+
 export function useThreadContextDragGhost(): ThreadContextDragGhost | null {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => ghost,
+    () => (ghost === NATIVE_DRAG ? null : ghost),
     () => null,
   );
 }
 
 let overTarget: HTMLElement | null = null;
+let overZone: HTMLElement | null = null;
 
-function findDropTarget(point: { x: number; y: number }): HTMLElement | null {
-  return (
-    document
-      .elementFromPoint(point.x, point.y)
-      ?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) ?? null
-  );
+interface ThreadContextDropPlace {
+  readonly target: HTMLElement | null;
+  readonly zone: HTMLElement | null;
+}
+
+/** The composer a drop on `element` goes to, and the chat around it that shows the overlay. */
+export function findThreadContextDropTarget(element: Element | null): ThreadContextDropPlace {
+  const zone = element?.closest<HTMLElement>(`[${DROP_ZONE_ATTRIBUTE}]`) ?? null;
+  const target =
+    element?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) ??
+    zone?.querySelector<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) ??
+    null;
+  // A zone only counts while it holds a target, so an overlay never promises a drop that does nothing.
+  return { target, zone: target && zone?.contains(target) ? zone : null };
+}
+
+const findDropTarget = (point: { x: number; y: number }, view: Document = document) =>
+  findThreadContextDropTarget(view.elementFromPoint(point.x, point.y));
+
+function markOver(current: HTMLElement | null, next: HTMLElement | null): HTMLElement | null {
+  if (next !== current) {
+    current?.removeAttribute(DROP_OVER_ATTRIBUTE);
+    next?.setAttribute(DROP_OVER_ATTRIBUTE, "true");
+  }
+  return next;
 }
 
 export function moveThreadContextDrag(
   point: { x: number; y: number },
-  label: { title: string; count: number },
+  label: ThreadContextDragLabel,
 ) {
-  const target = findDropTarget(point);
-  if (target !== overTarget) {
-    overTarget?.removeAttribute(DROP_OVER_ATTRIBUTE);
-    target?.setAttribute(DROP_OVER_ATTRIBUTE, "true");
-    overTarget = target;
-  }
+  const { target, zone } = findDropTarget(point, label.view);
+  overTarget = markOver(overTarget, target);
+  overZone = markOver(overZone, zone);
   setGhost({ x: point.x, y: point.y, ...label });
 }
 
+/** Shows what is dragged where a drop would not add it to a chat. */
+export function showThreadContextDragGhost(
+  point: { x: number; y: number },
+  label: ThreadContextDragLabel,
+) {
+  overTarget = markOver(overTarget, null);
+  overZone = markOver(overZone, null);
+  setGhost({ x: point.x, y: point.y, ...label });
+}
+
+/** Marks where a drag the browser runs would drop. */
+export function overThreadContextTarget(
+  place: ThreadContextDropPlace,
+  shown: ThreadContextDragGhost | null,
+) {
+  overTarget = markOver(overTarget, place.target);
+  overZone = markOver(overZone, place.zone);
+  setGhost(shown ?? NATIVE_DRAG);
+}
+
 export function endThreadContextDrag() {
-  overTarget?.removeAttribute(DROP_OVER_ATTRIBUTE);
-  overTarget = null;
+  overTarget = markOver(overTarget, null);
+  overZone = markOver(overZone, null);
   setGhost(null);
 }
+
+/**
+ * Inside a list the lifted row follows the pointer itself, except where it cannot go. This stands
+ * in for it there. The row moves a moment after the pointer, so the ghost waits before it appears.
+ */
+export const listDragGhost = (() => {
+  type Point = { x: number; y: number };
+  let latest: (() => void) | null = null;
+  let timer: number | undefined;
+  let shown = false;
+  const stop = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    latest = null;
+    shown = false;
+  };
+  return {
+    stop,
+    move(point: Point, rowIsUnder: (point: Point) => boolean, label: () => ThreadContextDragLabel) {
+      latest = () => {
+        shown = !rowIsUnder(point);
+        if (shown) showThreadContextDragGhost(point, label());
+        else endThreadContextDrag();
+      };
+      if (shown) return latest();
+      endThreadContextDrag();
+      timer ??= window.setTimeout(() => {
+        timer = undefined;
+        latest?.();
+      }, 60);
+    },
+  };
+})();
 
 export function dropThreadContext(
   point: { x: number; y: number },
   threads: ReadonlyArray<ThreadContextDropRef>,
 ): boolean {
-  const target = findDropTarget(point);
+  const { target } = findDropTarget(point);
   if (!target || threads.length === 0) return false;
   target.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: threads }));
   return true;
@@ -103,4 +213,9 @@ export function dropThreadContext(
 
 export function threadContextDropTargetProps() {
   return { [DROP_TARGET_ATTRIBUTE]: "true" } as const;
+}
+
+/** Spread on an area, such as a whole chat, whose drops go to the drop target inside it. */
+export function threadContextDropZoneProps() {
+  return { [DROP_ZONE_ATTRIBUTE]: "true" } as const;
 }

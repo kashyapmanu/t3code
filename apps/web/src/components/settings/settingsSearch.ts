@@ -432,6 +432,20 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "github-activity",
+    title: msg("GitHub activity"),
+    to: "/settings/appearance",
+    desktopOnly: true,
+    searchTerms: [msg("github contributions graph heatmap sidebar commits activity")],
+  },
+  {
+    id: "github-activity-colors",
+    title: msg("GitHub activity colors"),
+    to: "/settings/appearance",
+    desktopOnly: true,
+    searchTerms: [msg("github contributions graph green monochrome theme palette")],
+  },
+  {
     id: "effort-display",
     title: msg("Effort display"),
     to: "/settings/appearance",
@@ -500,11 +514,6 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Word wrap"),
     to: "/settings/appearance",
     searchTerms: [msg("long lines code blocks diffs file previews")],
-  },
-  {
-    id: "composer-context",
-    title: msg("Composer context"),
-    to: "/settings/appearance",
   },
   {
     id: "shared-panel-width",

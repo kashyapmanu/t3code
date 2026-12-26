@@ -361,7 +361,7 @@ export function ProviderInstanceDetail({
             <span>{progress ?? summary.headline}</span>
             {!accountRows && email && enabled && provider?.auth.status === "authenticated" ? (
               <>
-                <span aria-hidden> · </span>
+                <span aria-hidden>, </span>
                 <RedactedSensitiveText
                   value={email}
                   ariaLabel={gt`Toggle account email visibility`}
@@ -373,7 +373,7 @@ export function ProviderInstanceDetail({
             ) : null}
             {versionLabel ? (
               <>
-                <span aria-hidden> · </span>
+                <span aria-hidden>, </span>
                 <span className="tabular-nums">{versionLabel}</span>
               </>
             ) : null}
@@ -448,7 +448,7 @@ export function ProviderInstanceDetail({
         ) : null}
 
         {projectOverride && accountRows && !resolveProviderInstanceEnabled(instance) ? (
-          <Alert variant="info" role="note">
+          <Alert role="note">
             <InfoIcon />
             <AlertDescription>
               {gt`${{ provider: name }} is off for this environment. Turn it on there to install it or sign in.`}
@@ -535,7 +535,7 @@ export function ProviderInstanceDetail({
         ) : null}
 
         {advisory ? (
-          <Alert variant={strongAdvisory ? "warning" : "info"} role="status">
+          <Alert variant={strongAdvisory ? "warning" : "default"} role="status">
             {strongAdvisory ? <AlertTriangleIcon /> : <ArrowUpCircleIcon />}
             <AlertTitle>{advisory.title}</AlertTitle>
             <AlertDescription>
@@ -572,7 +572,7 @@ export function ProviderInstanceDetail({
         ) : null}
 
         {restartNotice ? (
-          <Alert variant="info" role="status">
+          <Alert role="status">
             <InfoIcon />
             <AlertDescription>
               <p className="[overflow-wrap:anywhere]">

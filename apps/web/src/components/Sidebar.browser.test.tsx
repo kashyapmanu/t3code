@@ -1325,7 +1325,9 @@ describe("sidebar thread card layout", () => {
       environments: 2,
     },
   ])("$name: every card fits the height it reserves", async (row) => {
-    const { layout, heights } = row;
+    const { heights } = row;
+    // Marked as arranged here, so each case keeps the lines it names.
+    const layout = { ...row.layout, arranged: [] };
     const environments = "environments" in row ? row.environments : 1;
     const scale = ("fontSize" in row ? row.fontSize : 16) / 16;
     await using _viewport = await useDesktopViewport();
@@ -1725,11 +1727,47 @@ describe("sidebar thread group rows", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
+    // Grouped threads in card shelves keep the card layout.
     const groupedRow = () =>
-      screen.container.querySelector<HTMLElement>('[data-testid="sidebar-row-outline"]');
+      screen.container.querySelector<HTMLElement>('[data-testid="sidebar-row-card"]');
     await expect.poll(groupedRow).not.toBeNull();
 
     expect(groupedRow()!.querySelector('[data-slot="project-monogram"]')).toBeNull();
+  });
+
+  it("puts a grouped card's title in its project name's place", async () => {
+    const previousSettings = getClientSettings();
+    // The three-line arrangement other frontends start with.
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: { arranged: [] } });
+    await using _restore = {
+      [Symbol.asyncDispose]: async () => __setClientSettingsForTests(previousSettings),
+    };
+    const groupedProject = project("whole");
+    vi.mocked(useProjects).mockReturnValue([groupedProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: groupedProject.environmentId,
+        projectId: groupedProject.id,
+        id: ThreadId.make("compact-grouped-thread"),
+        title: "Grouped thread",
+        group: { id: "compact-group", name: "Compact group" },
+      }),
+    ]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
+      new Set([groupedProject.environmentId]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const card = () =>
+      screen.container.querySelector<HTMLElement>('[data-testid="sidebar-row-card"]');
+    await expect.poll(card).not.toBeNull();
+
+    const firstLine = card()!.firstElementChild!.firstElementChild!;
+    expect(firstLine.textContent).toContain("Grouped thread");
+    expect(card()!.textContent).not.toContain("whole");
   });
 });
 
@@ -1759,6 +1797,68 @@ describe("sidebar thread hover card", () => {
         (element) => element.textContent === machineName,
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
+  });
+});
+
+describe("sidebar thread group toggle", () => {
+  it("opens and closes a group instantly without animating the list", async () => {
+    await using _viewport = await useDesktopViewport();
+    const proj = project("Project One");
+    const members = ["First grouped thread", "Second grouped thread"].map((title, index) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make(`group-instant-${index}`),
+        projectId: proj.id,
+        title,
+        group: { id: "instant-group", name: "Instant Group" },
+        createdAt: `2026-01-01T00:0${index}:00.000Z`,
+      }),
+    );
+    const following = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("group-instant-after"),
+      projectId: proj.id,
+      title: "Following thread",
+      createdAt: "2025-01-01T00:00:00.000Z",
+    });
+
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([...members, following]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-80 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    const heading = screen.getByRole("button", { name: /^Instant Group\s*2$/ });
+    await expect.element(heading).toBeVisible();
+    const list = heading.element().closest("ul")!;
+    for (const animation of list.getAnimations({ subtree: true })) animation.finish();
+
+    using animateSpy = vi.spyOn(Element.prototype, "animate");
+
+    await userEvent.click(heading);
+    expect(heading.element().getAttribute("aria-expanded")).toBe("false");
+    expect(animateSpy).not.toHaveBeenCalled();
+    expect(list.querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(0);
+
+    await userEvent.click(heading);
+    expect(heading.element().getAttribute("aria-expanded")).toBe("true");
+    expect(animateSpy).not.toHaveBeenCalled();
+    expect(list.querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(0);
   });
 });
 

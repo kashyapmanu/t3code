@@ -1,5 +1,8 @@
+import { coverWhileLoading, coverWhileWaiting, generatedImageWaitKey } from "./mediaWait";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
+import { failedToolIconClassName, TraceSignal } from "./TraceSignal";
+import { tracePattern } from "./TraceSignal.logic";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerHistory,
@@ -45,16 +48,9 @@ import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { findRevealRef } from "./markdownFindContext";
 import { workGroupImageGallery } from "./markdownImageGallery";
 import { McpSignInAction } from "./McpSignInAction";
-import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
 import * as DateTime from "effect/DateTime";
-import {
-  ChevronRightIcon,
-  CircleAlertIcon,
-  ExternalLinkIcon,
-  XIcon,
-  RotateCcwIcon,
-} from "lucide-react";
+import { ChevronRightIcon, ExternalLinkIcon, RotateCcwIcon } from "lucide-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { Button, InlineButton } from "../ui/button";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -70,9 +66,9 @@ import { workEntryDisplayLabel, workEntryReadOutput } from "./MessagesTimeline.l
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import type { MessageResolver } from "~/i18n/messages";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { FetchedToolOutput, TurnItemDetailStatus, V2ItemInspector } from "./V2ItemInspector";
 import { ThreadNameLink } from "./ThreadNameLink";
+import { UsageLimitNotice } from "./UsageLimitNotice";
 import { SubagentNotificationLink } from "./V2LifecycleRow";
 import {
   TimelineRowCtx,
@@ -83,12 +79,6 @@ import {
 } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, TimelineRowTimestamp } from "./TimelineRowParts";
 import {
-  failedToolIconClassName,
-  toolIconAcceptsTint,
-  ToolActivityIconView,
-} from "./TimelineToolActivityIcon";
-import {
-  workToneIconClassName,
   workEntryRawCommand,
   buildToolCallExpandedBody,
   sliceThoughtPreviewSource,
@@ -379,6 +369,7 @@ export function ViewedImagesTimelineRow({
   row: Extract<TimelineRow, { kind: "viewed-images" }>;
 }) {
   const { threadRef, workspaceRoot, onImageExpand } = use(TimelineRowCtx);
+  const gt = useGT();
   if (!threadRef) return null;
   return (
     <div className="flex flex-wrap items-start gap-2 px-0.5" data-image-gallery>
@@ -402,6 +393,16 @@ export function ViewedImagesTimelineRow({
           />
         ) : null;
       })}
+      {row.generating.map((entryId) => (
+        <span
+          key={entryId}
+          ref={coverWhileWaiting}
+          data-media-wait={generatedImageWaitKey(threadRef.threadId)}
+          role="status"
+          aria-label={gt`Loading image`}
+          className="relative block aspect-square w-64 max-w-full overflow-hidden rounded-lg bg-muted/60"
+        />
+      ))}
     </div>
   );
 }
@@ -409,7 +410,6 @@ export function ViewedImagesTimelineRow({
 function WorkEntryLogRow(props: WorkEntryRowProps) {
   const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
   const ctx = use(TimelineRowCtx);
-  const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
   const { threadRef, onImageExpand, timestampFormat } = ctx;
@@ -507,20 +507,16 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     );
   }
   if (item?.type === "error" && item.status === "failed") {
-    const warning = item.failure.class === "usage_limit";
-    const resetAt = item.failure.resetAt;
     const verificationUrl = item.failure.verificationUrl;
-    // The reset time is the viewer's local time; naming the zone keeps it
-    // unambiguous. Both read the zone now, since the device's can change.
-    const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const resetTime = resetAt
-      ? `${formatUpcomingTimestamp(resetAt, timestampFormat, undefined, timeZone, m)} (${timeZone})`
-      : null;
-    const label = warning
-      ? resetTime
-        ? gt`Usage limit reached. Retry after ${{ resetTime }}.`
-        : gt`Usage limit reached.`
-      : workEntry.label;
+    if (item.failure.class === "usage_limit" && verificationUrl === undefined) {
+      return (
+        <UsageLimitNotice
+          resetAt={item.failure.resetAt ?? null}
+          timestampFormat={timestampFormat}
+          visibility={workEntry.projectedItem?.visibility}
+        />
+      );
+    }
     const retryRunId =
       item.runId !== null &&
       retryableWorkspacePreparationRunIds.has(item.runId) &&
@@ -532,21 +528,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         data-v2-item-type="error"
         data-v2-item-visibility={workEntry.projectedItem?.visibility}
         wrapLabel
-        icon={
-          <CircleAlertIcon
-            className={cn("size-4", warning ? "text-warning" : "text-destructive")}
-          />
-        }
-        label={
-          <span
-            className={cn(
-              "text-sm font-medium",
-              warning ? "text-warning-foreground" : "text-destructive-foreground",
-            )}
-          >
-            {label}
-          </span>
-        }
+        icon={<TraceSignal pattern="fail" className="text-destructive" />}
+        label={<span className="text-foreground/85">{workEntry.label}</span>}
         trailing={
           <TimelineRowTimestamp
             createdAt={workEntry.createdAt}
@@ -555,13 +538,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           />
         }
       >
-        {!warning ? (
-          <p className="ms-7.5 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
-            {item.failure.message}
-          </p>
-        ) : null}
+        <p className="ms-6 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
+          {item.failure.message}
+        </p>
         {verificationUrl !== undefined ? (
-          <div className="ms-7.5 pb-1">
+          <div className="ms-6 pb-1">
             <Button
               size="xs"
               variant="outline"
@@ -573,7 +554,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           </div>
         ) : null}
         {retryRunId !== null && onRetryWorkspacePreparation ? (
-          <div className="ms-7.5 pb-1">
+          <div className="ms-6 pb-1">
             <Button
               type="button"
               size="xs"
@@ -588,7 +569,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       </WorkLogRow>
     );
   }
-  const toneIconClassName = workToneIconClassName(workEntry.tone);
   const showWarningIndicator = workEntry.sourceActivityKind === "runtime.warning";
   const showFailedIndicator =
     !showWarningIndicator && workEntryDisplayIndicatesToolFailure(workEntry);
@@ -597,11 +577,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     showFailedIndicator &&
     (workEntrySignalsSevereFailure(workEntry) || !workLogEntryIsToolLike(workEntry));
   const entryIconName =
-    showWarningIndicator || showDestructiveRowStyle ? "circle-alert" : workEntryIconName(workEntry);
-  const entryToolIcon =
-    showWarningIndicator || showDestructiveRowStyle
-      ? undefined
-      : (workEntry.toolIcon ?? workEntry.toolSource?.icon ?? serverIcon);
+    showWarningIndicator || (showDestructiveRowStyle && !workLogEntryIsToolLike(workEntry))
+      ? "circle-alert"
+      : workEntryIconName(workEntry);
   const answerPreview = workEntry.questionAnswer
     ? getQuestionAnswerHistory(
         workEntry.questionAnswer,
@@ -688,25 +666,18 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               workEntry.detail?.trim() || (item.type === "reasoning" && item.textOmitted === true),
             )
           : Boolean(viewedImage || workEntry.questionAnswer || inspectorHasDetail(item));
-  const iconWrapperClass = cn(
-    "flex size-4 items-center justify-center",
-    showWarningIndicator
-      ? "text-warning"
-      : showDestructiveRowStyle
-        ? "text-destructive"
-        : showFailedIndicator
-          ? failedToolIconClassName
-          : workEntry.tone === "tool"
-            ? "text-icon-muted"
-            : toneIconClassName,
-  );
-  const headingClass = showWarningIndicator
-    ? "font-medium text-warning-foreground"
+  // Only the icon carries a state's color; the text keeps the tone of any other row.
+  const iconClassName = showWarningIndicator
+    ? "text-warning"
     : showDestructiveRowStyle
-      ? "font-medium text-destructive-foreground"
-      : workLogEntryIsToolLike(workEntry)
-        ? "text-secondary-label"
-        : "text-foreground/80";
+      ? "text-destructive"
+      : showFailedIndicator
+        ? failedToolIconClassName
+        : undefined;
+  const headingClass =
+    showWarningIndicator || showDestructiveRowStyle || workLogEntryIsToolLike(workEntry)
+      ? "text-secondary-label"
+      : "text-foreground/80";
   const threadLabel = isReasoning ? null : threadReadLabel(previewText, workEntry, threadTarget, m);
   const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
     .filter(Boolean)
@@ -764,18 +735,23 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       toggle={rowToggleProps}
       wrapLabel={wrapLabel}
       icon={
-        <span
-          className={iconWrapperClass}
-          role={showFailedIndicator ? "img" : undefined}
-          aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
-        >
-          <ToolActivityIconView
-            icon={entryToolIcon}
-            fallbackName={entryIconName}
-            className="block size-4 shrink-0 stroke-2"
-            muted
-          />
-        </span>
+        // Thought text stays unmarked and flush with the reply, so it reserves no icon slot.
+        isReasoning && entryIconName !== "circle-alert" ? undefined : (
+          <span
+            className="flex size-4 items-center justify-center"
+            role={showFailedIndicator ? "img" : undefined}
+            aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
+          >
+            <TraceSignal
+              pattern={
+                showDestructiveRowStyle && entryIconName === "circle-alert"
+                  ? "fail"
+                  : tracePattern(entryIconName)
+              }
+              className={iconClassName}
+            />
+          </span>
+        )
       }
       label={
         <div className="min-w-0 flex-1 overflow-hidden">
@@ -892,11 +868,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onKeyDown={stopRowToggle}
             />
           ) : null}
-          {showFailedIndicator &&
-          !showDestructiveRowStyle &&
-          !toolIconAcceptsTint(entryToolIcon) ? (
-            <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
-          ) : null}
           {canExpandProjectedItem ? (
             <span
               className={cn(
@@ -1008,7 +979,7 @@ function QuestionAnswerHistory({
     <div
       ref={revealRef}
       hidden={hidden}
-      className="ms-7.5 mt-2 space-y-2"
+      className="ms-6 mt-2 space-y-2"
       onClick={stopRowToggle}
       data-thread-find-text="true"
     >
@@ -1036,6 +1007,7 @@ function QuestionAnswerHistory({
                   >
                     {attachment.type === "image" && url ? (
                       <img
+                        ref={coverWhileLoading}
                         src={url}
                         alt={attachment.name}
                         className="h-20 max-w-32 rounded object-contain"

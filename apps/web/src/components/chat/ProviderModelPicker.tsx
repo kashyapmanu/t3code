@@ -1,3 +1,4 @@
+import { ModelPickerLimitFooter } from "./modelPickerLimits";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
@@ -301,7 +302,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     shortcutLabel,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 
   const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
   const triggerTextProps = {
@@ -454,10 +455,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
                 showBadge={showInstanceBadge}
                 badgeText={instanceBadgeText}
-                className="h-4"
+                // The account dot hangs over the logo's edge, so the name keeps its distance from it.
+                className={cn(size === "xs" ? "h-3.5" : "h-4", showInstanceBadge && "me-1")}
                 size="compact"
                 // The control's -mx-0.5 on SVGs would let the tab cover more of the logo.
-                iconClassName={cn("size-4 mx-0!", props.activeProviderIconClassName)}
+                iconClassName={cn(
+                  size === "xs" ? "size-3.5" : "size-4",
+                  "mx-0!",
+                  props.activeProviderIconClassName,
+                )}
                 indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
               />
             </span>
@@ -527,7 +533,16 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </div>
           </DockedPickerContext>
         ) : (
-          picker
+          <div className="flex min-w-0 flex-col">
+            {picker}
+            {props.selectedModels === undefined ? (
+              <ModelPickerLimitFooter
+                environmentId={props.environmentId}
+                instanceId={activeInstanceId}
+                model={props.model}
+              />
+            ) : null}
+          </div>
         )}
         {props.selectedModels === undefined && !docked ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />

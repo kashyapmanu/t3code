@@ -308,10 +308,12 @@ function FileDocument(props: {
   const onFrameMessage = useEffectEvent((event: MessageEvent) => {
     const position = readFilePreviewScroll(event.data);
     if (position !== undefined) {
-      if (event.source === shownFrame.current?.contentWindow) {
+      if (shownFrame.current && event.source === shownFrame.current.contentWindow) {
         scroll.current = position;
         restoreOnLoad.current = null;
         savedScrolls.set(positionKey, position);
+        shownFrame.current.dataset.scrollX = String(position.x);
+        shownFrame.current.dataset.scrollY = String(position.y);
       }
     } else if (
       next !== null &&
@@ -385,6 +387,8 @@ export function HtmlRenderDocument(props: {
   readonly awaitingHeight?: boolean;
   /** The page has reported in and finished loading, so it is not an error or cut page. */
   readonly onComplete?: () => void;
+  /** The frame fired its load event, whether or not the page reports in. */
+  readonly onLoad?: () => void;
   readonly onUnhandledEscape?: () => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
@@ -595,6 +599,7 @@ export function HtmlRenderDocument(props: {
         loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
         onLoad={(event) => {
           setLoaded(true);
+          props.onLoad?.();
           setSelection(null);
           report("hasLoaded");
           const frame = event.currentTarget;

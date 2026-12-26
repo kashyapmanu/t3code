@@ -10,7 +10,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, ChevronUpIcon, GaugeIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -25,13 +25,19 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Switch } from "../ui/switch";
-import type { ComposerControlSize } from "./ComposerControl";
+import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
-import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
+import {
+  composerFloatingLayerProps,
+  focusCheckedPermission,
+  takeOpenTarget,
+} from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
 import { DockedPickerContext } from "./ProviderModelPicker";
+import { useComposerMenuState } from "./useComposerMenuState";
 import {
   getTraitsSectionVisibility,
+  TraitsMenuContent,
   type TraitsSelectionInput,
   ULTRATHINK_IN_BODY_NOTE,
   useTraitsSelection,
@@ -153,37 +159,96 @@ export function describeComposerEffort(
   return {
     detail: display.label,
     suffix: (
-      <span
-        className={cn(
-          "flex shrink-0 items-center gap-1.5 text-muted-foreground group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
-          // A word space after the model name: the regular trigger's gap is wider than one.
-          size === "sm" && "-ms-0.5",
-        )}
-      >
+      <>
         {word ? (
-          <span data-composer-control-label className="max-w-24 truncate">
-            {word}
-          </span>
+          <>
+            <ComposerControlIcon icon={GaugeIcon} size={size} />
+            <span data-composer-control-label className="max-w-24 truncate">
+              {word}
+            </span>
+          </>
         ) : glyph ? (
           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
-        ) : null}
+        ) : (
+          <ComposerControlIcon icon={GaugeIcon} size={size} />
+        )}
         {display.speedIcon ? <FastBolt ultra={display.speedIcon === "ultrafast"} /> : null}
         {display.ultracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
         {contextWindow ? (
-          <span
-            // A label, so icon-only footers drop it; compacted rows drop it before the model.
-            data-composer-control-label
-            data-composer-secondary-trait
-            className="max-w-24 truncate text-xs"
-          >
+          <span data-composer-control-label className="max-w-24 truncate">
             {contextWindow}
           </span>
         ) : null}
-      </span>
+      </>
     ),
   };
+}
+
+/** The effort trigger beside the model picker: the level it shows opens the model's levels. */
+export function ComposerEffortPicker(props: {
+  traits: TraitsSelectionInput | null;
+  effortDisplay: EffortDisplay;
+  size: ComposerControlSize;
+  disabled: boolean;
+  hidden: boolean;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useComposerMenuState(props.hidden || props.disabled);
+  const { suffix, detail } = describeComposerEffort(
+    props.traits,
+    props.effortDisplay,
+    props.size,
+    messages,
+  );
+  if (!props.traits || (!suffix && !detail)) return null;
+  const label = detail ? gt`Effort: ${{ effort: detail }}` : gt`Effort`;
+  return (
+    <Menu
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(isOpen) => {
+        // The shortcut lands on the current level; a click leaves the menu unfocused.
+        if (takeOpenTarget(triggerRef.current) !== "effort" || !isOpen) return;
+        popupRef.current
+          ?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]')
+          ?.focus({ preventScroll: true });
+      }}
+    >
+      <SharedTooltipTrigger
+        render={
+          <MenuTrigger
+            render={
+              <ComposerControl
+                ref={triggerRef}
+                size={props.size}
+                disabled={props.disabled}
+                aria-label={label}
+                data-composer-shortcut="composer.effort"
+                className="gap-1.5 data-popup-open:bg-accent data-popup-open:text-foreground"
+              />
+            }
+          />
+        }
+        label={label}
+      >
+        {suffix ?? <ComposerControlIcon icon={GaugeIcon} size={props.size} />}
+      </SharedTooltipTrigger>
+      <MenuPopup
+        ref={popupRef}
+        side="top"
+        align="end"
+        className="w-60"
+        {...composerFloatingLayerProps}
+      >
+        <TraitsMenuContent {...props.traits} />
+      </MenuPopup>
+    </Menu>
+  );
 }
 
 const COLUMN_ROW =

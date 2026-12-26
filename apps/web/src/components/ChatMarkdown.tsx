@@ -1661,9 +1661,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       before !== undefined && CITATION_LEADS_BLOCK.test(text.slice(0, before));
     const endsBlock = () => after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
-      return (
-        <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
-      );
+      return <AssistantCitationEmbed citation={citation} leading={leadsBlock()} />;
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
     if (threadLink) {
@@ -2082,6 +2080,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
           alt={altText}
           copyMarkdown={copyMarkdown}
           kind={mediaKind ?? "image"}
+          standalone={standalone}
+          style={authoredSizeStyle}
         />
       );
     }
@@ -2242,13 +2242,22 @@ const CHAT_MARKDOWN_COMPONENTS = {
           standalone={standalone}
           style={authoredSizeStyle}
           knownSize={mediaSizes?.[markdownImageSizeKey(classifiedSrc)]}
+          maxHeightRem={16}
           workspaceRoot={cwd}
           workspaceMutationId={workspaceMutationId}
           onImageExpand={imageExpand}
         />
       );
     }
-    return <ChatMarkdownImageFallback alt={altText} copyMarkdown={copyMarkdown} kind={kind} />;
+    return (
+      <ChatMarkdownImageFallback
+        alt={altText}
+        copyMarkdown={copyMarkdown}
+        kind={kind}
+        standalone={standalone}
+        style={authoredSizeStyle}
+      />
+    );
   },
   table: function MarkdownTableRenderer({ node: _node, ...props }) {
     return <MarkdownTable {...props} />;

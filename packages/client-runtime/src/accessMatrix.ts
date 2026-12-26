@@ -296,7 +296,7 @@ export function accessPlaceDetails(
     place.sessions.length > 1 ? sessionCount(place.sessions.length, resolve) : null,
   ]
     .filter((part) => typeof part === "string")
-    .join(" · ");
+    .join(", ");
 }
 
 /** `accessPlaceDetails` cut to what fits one line on a phone. */
@@ -484,7 +484,7 @@ export function buildAccessClientRows(
         kind: "link",
         name: link.label ?? resolve(msg("Pairing link")),
         detail: open,
-        note: { tone: "muted", text: single ? open : `${open} · ${resolve(left)}` },
+        note: { tone: "muted", text: single ? open : `${open}, ${resolve(left)}` },
         count: single ? left : environment.label,
         link,
         deviceType: "unknown",
@@ -522,7 +522,7 @@ export function buildAccessClientRows(
       ...(kind === "self"
         ? { detail: thisDevice }
         : marks.length > 0
-          ? { detail: marks.join(" · ") }
+          ? { detail: marks.join(", ") }
           : {}),
       note:
         kind === "self"
@@ -530,14 +530,14 @@ export function buildAccessClientRows(
           : single
             ? marks.length === 0
               ? null
-              : { tone: "muted", text: marks.join(" · ") }
+              : { tone: "muted", text: marks.join(", ") }
             : {
                 tone: "muted",
                 text: [
                   ...(linked === null ? [] : [marks[0]!]),
                   activityLabel(best, nowMs, resolve),
                   ...(limited ? [marks.at(-1)!] : []),
-                ].join(" · "),
+                ].join(", "),
               },
       link: null,
       count: single
