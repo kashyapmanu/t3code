@@ -1,3 +1,4 @@
+import { useComposerHandleContext } from "~/composerHandleContext";
 import { READ_ALOUD_SPEEDS } from "@t3tools/contracts/readAloud";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
@@ -39,6 +40,7 @@ export function useReadAloudShown(): boolean {
 
 /** The status pill while a reply is read: what it is doing, how loud, how fast. */
 function ReadAloudBar() {
+  const composer = useComposerHandleContext();
   const gt = useGT();
   const speedFormat = new Intl.NumberFormat(useFormattingLocale());
   const state = useSyncExternalStore(
@@ -76,7 +78,15 @@ function ReadAloudBar() {
         <Badge
           variant="info"
           size="control"
-          render={<button type="button" onClick={returnToReadAloud} />}
+          render={
+            <button
+              type="button"
+              onClick={() => {
+                returnToReadAloud();
+                composer?.current?.focus();
+              }}
+            />
+          }
         >
           {away === "above" ? <ArrowUpIcon /> : <ArrowDownIcon />}
           {gt`Jump to current`}
@@ -98,7 +108,12 @@ function ReadAloudBar() {
           <SelectTrigger size="compact" variant="ghost" aria-label={gt`Read-aloud speed`}>
             <SelectValue>{speedFormat.format(settings.speed)}×</SelectValue>
           </SelectTrigger>
-          <SelectPopup>
+          <SelectPopup
+            finalFocus={() => {
+              composer?.current?.focus();
+              return false;
+            }}
+          >
             {READ_ALOUD_SPEEDS.map((speed) => (
               <SelectItem key={speed} value={String(speed)}>
                 {speedFormat.format(speed)}×
@@ -119,6 +134,7 @@ function BarButton(props: {
   readonly onClick: () => void;
   readonly children: React.ReactNode;
 }) {
+  const composer = useComposerHandleContext();
   return (
     <Tooltip>
       <TooltipTrigger
@@ -128,7 +144,10 @@ function BarButton(props: {
             size="icon-xs"
             variant="ghost"
             aria-label={props.label}
-            onClick={props.onClick}
+            onClick={() => {
+              props.onClick();
+              composer?.current?.focus();
+            }}
           >
             {props.children}
           </Button>

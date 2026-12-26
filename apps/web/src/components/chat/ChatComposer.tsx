@@ -428,6 +428,7 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
 }
 
 export interface ChatComposerHandle {
+  focus: () => void;
   focusAtEnd: () => void;
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
@@ -4654,6 +4655,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useImperativeHandle(
     composerRef,
     () => ({
+      focus: () => composerEditorRef.current?.focus(),
       focusAtEnd: () => {
         composerEditorRef.current?.focusAtEnd();
       },

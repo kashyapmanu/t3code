@@ -381,6 +381,7 @@ import {
   type ComposerPromptHistory,
 } from "./chat/composerPromptHistory";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { ImageComparisonProvider } from "./chat/ImageComparisonContext";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import { pendingDraftWork } from "./chat/pendingDraftWork";
 import {
@@ -465,7 +466,7 @@ import {
   hasCompactableConversation,
 } from "./ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useComposerHandleContext } from "../composerHandleContext";
+import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import {
@@ -4845,7 +4846,6 @@ export default function ChatView(props: ChatViewProps) {
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
 
-                <ReadAloudShortcut />
                 <ThreadDetailsPanelHost
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
@@ -5074,6 +5074,11 @@ export default function ChatView(props: ChatViewProps) {
       {embedded || backgroundThread || poppedOut ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
+      {(!backgroundThread || (embedded && workspaceLayoutElement)) && (
+        <ReadAloudShortcut
+          pane={embedded ? workspaceLayoutElement?.closest("[data-side-chat-pane]") : null}
+        />
+      )}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
@@ -5088,7 +5093,23 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <ComposerHandleContext value={composerRef}>
+        <ImageComparisonProvider
+          threadKey={routeThreadKey}
+          comment={
+            canAttachPreviewFile
+              ? {
+                  environmentId,
+                  projectId: activeProject?.id,
+                  target: composerDraftTarget,
+                  onSend: sendPreviewAnnotationStable,
+                }
+              : undefined
+          }
+        >
+          {content}
+        </ImageComparisonProvider>
+      </ComposerHandleContext>
     </FileMetadataThreadProvider>
   );
 }
