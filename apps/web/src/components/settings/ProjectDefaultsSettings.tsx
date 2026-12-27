@@ -164,7 +164,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         automaticModel &&
         !mixedModel &&
         selection
-          ? gt`New threads use the current thread’s model or your last pick, then the model shown here. Projects can override this.`
+          ? gt`Your current or last-picked model comes first.`
           : undefined
       }
       status={
