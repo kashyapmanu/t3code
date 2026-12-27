@@ -40,7 +40,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { TraitsPicker } from "./TraitsPicker";
 
-/** The checkout this frontend was built from; scripts/custom-frontend/build.sh sets it. */
+/** The checkout this frontend was built from; vite.config.ts sets it. */
 const FORK_PATH = import.meta.env.VITE_CUSTOM_FRONTEND_REPO?.trim() ?? "";
 
 const findForkProject = (

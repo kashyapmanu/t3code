@@ -190,9 +190,7 @@ for file in "$repo"/.env "$repo"/.env.local "$repo"/apps/web/.env*; do
     die "remove VITE_HTTP_URL and VITE_WS_URL from $file"
 done
 unset VITE_HTTP_URL VITE_WS_URL NODE_ENV T3CODE_BUILT_DEV T3CODE_SINGLE_ORIGIN_DEV
-# The app's Rebuild button starts its agent in the main checkout, also when a worktree built this.
-main_checkout=$(git -C "$repo" worktree list --porcelain | sed -n '1s/^worktree //p')
-export VITE_CUSTOM_FRONTEND_REPO="$main_checkout" VITE_CUSTOM_FRONTEND_UI_CHANGES="$ui_changes"
+export VITE_CUSTOM_FRONTEND_UI_CHANGES="$ui_changes"
 export APP_VERSION="$version" VITE_RELEASE_CHANNEL=nightly T3CODE_WEB_SOURCEMAP=0
 
 cd "$repo"
