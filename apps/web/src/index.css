@@ -577,6 +577,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+[data-timeline-root]::selection,
+[data-timeline-root] ::selection {
+  background-color: color-mix(in srgb, var(--app-theme-accent, var(--primary)) 24%, transparent);
+}
+
 /* Read aloud keeps the text's own colour, so it stays legible under find matches on either theme.
    The tokens carry the theme because a highlight selector cannot take the dark variant. */
 :root[data-read-aloud-highlights] ::highlight(t3-read-aloud-block) {
