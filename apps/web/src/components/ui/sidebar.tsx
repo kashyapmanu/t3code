@@ -290,7 +290,7 @@ function SidebarProvider({
               "--sidebar-width": SIDEBAR_WIDTH,
               "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
               "--workspace-titlebar-content-left":
-                "max(var(--workspace-gutter-start), calc(var(--workspace-toggle-left, var(--workspace-controls-left)) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap) - var(--navigation-rail-offset)))",
+                "var(--workspace-titlebar-content-start, max(var(--workspace-gutter-start), calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap) - var(--navigation-rail-width))))",
               ...style,
             } as React.CSSProperties
           }
@@ -450,7 +450,7 @@ function Sidebar({
             "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
             "[[data-panel-animations=true]_&]:transition-[left,right,width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
             side === "left"
-              ? "left-(--navigation-rail-offset) group-data-[collapsible=offcanvas]:left-[calc(var(--navigation-rail-offset)-var(--sidebar-width))]"
+              ? "left-(--navigation-rail-width) group-data-[collapsible=offcanvas]:left-[calc(var(--navigation-rail-width)-var(--sidebar-width))]"
               : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -527,7 +527,7 @@ function commitSidebarWidth(
 
 /** Matches the container's own left classes, so a released drag never restarts the slide. */
 function offcanvasLeft(hiddenWidth: number) {
-  return `calc(var(--navigation-rail-offset) - ${hiddenWidth}px)`;
+  return `calc(var(--navigation-rail-width) - ${hiddenWidth}px)`;
 }
 
 function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOptions }) {
@@ -583,7 +583,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
   const { ref: handleRef, ...drag } = resize;
   return (
     <div
-      className="fixed top-1/2 left-[calc(var(--navigation-rail-offset)+2px)] z-41 h-16 w-[16px] -translate-y-1/2 [-webkit-app-region:no-drag]"
+      className="fixed top-1/2 left-[calc(var(--navigation-rail-width)+2px)] z-41 h-16 w-[16px] -translate-y-1/2 [-webkit-app-region:no-drag]"
       data-slot="sidebar-restore-edge"
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") setNear(true);
@@ -831,7 +831,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
     <main
       className={cn(
         // Pages ask for the window's height; inside the frame they get the card's.
-        "relative flex max-h-[calc(100dvh-2*var(--workspace-inset))] min-w-0 w-full flex-1 flex-col bg-background surface-grain",
+        "relative flex max-h-[calc(100dvh-var(--workspace-card-top)-var(--workspace-inset))] min-w-0 w-full flex-1 flex-col bg-background surface-grain",
         "md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2 md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm/5",
         className,
       )}
@@ -918,15 +918,19 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
 function SidebarMenu({
   className,
   fadeItems = false,
+  roomy = false,
   ...props
 }: React.ComponentProps<"ul"> & {
   /** For items that come and go: they fade in, and fade out once `inert`. */
   fadeItems?: boolean;
+  /** For icon tiles on the navigation rail. */
+  roomy?: boolean;
 }) {
   return (
     <ul
       className={cn(
-        "flex w-full min-w-0 flex-col gap-1",
+        "flex w-full min-w-0 flex-col",
+        roomy ? "gap-1.5" : "gap-1",
         fadeItems &&
           "*:transition-[opacity,scale] *:duration-180 *:ease-drawer *:inert:opacity-0 *:starting:scale-90 *:starting:opacity-0 motion-reduce:*:transition-opacity",
         className,
@@ -961,6 +965,7 @@ const sidebarMenuButtonVariants = cva(
         default:
           "h-8 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-1.5 text-sm",
         icon: "size-8 justify-center rounded-[var(--control-radius)] p-0",
+        "icon-pill": "size-8 justify-center rounded-full p-0",
         lg: "h-12 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-sm group-data-[collapsible=icon]:p-0!",
         sm: "h-7 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-xs",
       },

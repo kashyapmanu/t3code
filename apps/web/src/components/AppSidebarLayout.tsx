@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -47,6 +48,7 @@ import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { NavigationRail } from "./sidebar/NavigationRail";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { navigateHistory, useCanNavigateHistory } from "../navigationHistory";
 import { isSettingsPage } from "./sidebar/mainAppLocation";
 import { SettingsSidebarTakeover } from "./settings/SettingsSidebarNav";
 import {
@@ -76,6 +78,7 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import {
   SidebarAttentionBadge,
@@ -356,7 +359,13 @@ function ToggleAttention({ id }: { readonly id: string }) {
   );
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  hasWindowButtons,
+}: {
+  readonly showSidebar: boolean;
+  readonly hasWindowButtons: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -432,12 +441,13 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     <div
       ref={appShellCommandsRef}
       className={cn(
-        "pointer-events-none fixed left-[var(--workspace-toggle-left,var(--workspace-controls-left))] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
-        // Open, it sits at the sidebar's right edge over the new-thread button; closed, it
-        // slides back beside the window controls. A resize drag sets --sidebar-width here live.
-        "md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--navigation-rail-offset)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
-        "md:[[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--navigation-rail-offset)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "pointer-events-none fixed top-[calc(env(titlebar-area-y,0px)+var(--workspace-inset))] z-50 flex h-(--workspace-topbar-height) items-center left-(--workspace-controls-left) gap-0.5",
         "[[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+        // Open, it sits at the sidebar's right edge over the new-thread button; closed, it
+        // slides back over the rail. A resize drag sets --sidebar-width here live. Beside the
+        // macOS buttons it never moves.
+        "md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed],[data-window-buttons])_&]:left-[calc(var(--navigation-rail-width)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "md:[[data-sidebar-drag-state=expanded]:not([data-window-buttons])_&]:left-[calc(var(--navigation-rail-width)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
         (mobileSidebarSheetMounted || wrappedOpen) && "hidden",
       )}
       data-sidebar-control=""
@@ -467,6 +477,47 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
           {isMobile && !isSidebarVisible ? <ToggleAttention id={attentionId} /> : null}
         </span>
       ) : null}
+      {showSidebar && hasWindowButtons ? (
+        <HistoryControls
+          variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost-muted"}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Back and Forward beside the macOS buttons, where they stay whether the sidebar is open or not. */
+function HistoryControls({ variant }: { readonly variant: "media-navigation" | "ghost-muted" }) {
+  const gt = useGT();
+  const canNavigate = {
+    back: useCanNavigateHistory("back"),
+    forward: useCanNavigateHistory("forward"),
+  };
+  const directions = [
+    ["back", gt({ context: "browser navigation" })`Back`, ChevronLeftIcon],
+    ["forward", gt({ context: "browser navigation" })`Forward`, ChevronRightIcon],
+  ] as const;
+  return (
+    <div className="flex max-md:hidden" data-history-controls="">
+      {directions.map(([direction, label, Icon]) => (
+        <SharedTooltipTrigger
+          key={direction}
+          render={
+            <Button
+              aria-label={label}
+              className="pointer-events-auto relative top-auto translate-y-0 [-webkit-app-region:no-drag]"
+              disabled={!canNavigate[direction]}
+              onClick={() => navigateHistory(direction)}
+              size="icon-sm"
+              variant={variant}
+            >
+              <Icon className="size-4" />
+            </Button>
+          }
+          label={label}
+          side="bottom"
+        />
+      ))}
     </div>
   );
 }
@@ -484,14 +535,15 @@ function WorkspaceCard({
       {framed && isElectron ? (
         <div
           aria-hidden
-          className="drag-region fixed inset-x-0 top-0 hidden h-(--workspace-inset) md:block"
+          className="drag-region fixed inset-x-0 top-0 hidden h-(--workspace-card-top) md:block"
         />
       ) : null}
       <div
         className={cn(
           "flex min-w-0 flex-1",
           framed && [
-            "md:my-(--workspace-inset) md:me-(--workspace-inset) md:overflow-clip md:rounded-xl md:bg-background md:shadow-sm/5 md:ring-1 md:ring-border/60",
+            "md:mt-(--workspace-card-top) md:mb-(--workspace-inset) md:me-(--workspace-inset) md:overflow-clip md:rounded-xl md:bg-background md:shadow-sm/5 md:ring-1 md:ring-border/60",
+            "[[data-panel-animations=true]_&]:transition-[margin-top] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
           ],
         )}
         data-workspace-card={framed ? "" : undefined}
@@ -550,10 +602,9 @@ export function AppSidebarLayout({
     subscribeToWindowFullscreen,
     readWindowFullscreen,
   );
+  const hasWindowButtons = isMacosDesktop && !isWindowFullscreen;
   const windowControlsInsetStyle = (
-    isMacosDesktop && !isWindowFullscreen
-      ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
-      : {}
+    hasWindowButtons ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET } : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
@@ -570,7 +621,7 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         framed={showSidebar}
-        data-window-buttons={isMacosDesktop && !isWindowFullscreen ? "" : undefined}
+        data-window-buttons={hasWindowButtons ? "" : undefined}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
@@ -611,7 +662,7 @@ export function AppSidebarLayout({
         <WorkspaceCard framed={showSidebar}>{children}</WorkspaceCard>
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar} hasWindowButtons={hasWindowButtons} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

@@ -134,8 +134,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    */
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
-  /* From the sidebar's right edge to the middle of its header buttons: 1px border, inset, half a size-7. */
-  --sidebar-toggle-end: calc(1px + var(--sidebar-content-inset) + 0.875rem);
+  /* From the sidebar's right edge to the middle of its header button: 1px border, inset, half a size-8. */
+  --sidebar-toggle-end: calc(1px + var(--sidebar-content-inset) + 1rem);
   /* What the sidebar header leaves free on its right for that toggle, with a gap. */
   --sidebar-toggle-clearance: calc(
     var(--sidebar-toggle-end) + var(--workspace-titlebar-control-size) / 2 + 0.75rem
@@ -162,10 +162,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --window-titlebar-height: 52px;
   /* Gap around the page card. Only the app frame has one, see [data-workspace-frame]. */
   --workspace-inset: 0px;
-  /* The navigation rail beside the sidebar. The offset is its width right now, see
-     [data-workspace-frame]; the other is its width while the sidebar is open. */
+  /* From the window's top edge to the card. */
+  --workspace-card-top: var(--workspace-inset);
   --navigation-rail-width: 0px;
-  --navigation-rail-offset: 0px;
   --workspace-topbar-height: var(--window-titlebar-height);
   --workspace-controls-top: 0px;
   --workspace-titlebar-control-size: 2rem;
@@ -228,28 +227,28 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       40px,
       calc(var(--window-titlebar-height) - 2 * var(--workspace-inset))
     );
-    --workspace-controls-top: calc(env(titlebar-area-y, 0px) + var(--workspace-inset));
+    --workspace-card-top: var(--workspace-inset);
+    --workspace-controls-top: calc(env(titlebar-area-y, 0px) + var(--workspace-card-top));
     --workspace-controls-right: calc(var(--window-controls-right) + var(--workspace-inset));
     --navigation-rail-width: 3rem;
-    --navigation-rail-offset: var(--navigation-rail-width);
-    --navigation-rail-inset: 0.5rem;
-    /* Less the 1px that shows the card's outline. */
-    --navigation-rail-inset-end: calc(var(--navigation-rail-inset) - 1px);
   }
 }
 
-/* Without the sidebar the page card would cut through the macOS buttons, so the rail widens to
-   center them: 54px of buttons with 16px on either side. Its own buttons take the same 54px, so
-   both share their edges. The native buttons ignore zoom, as their 90px inset does. */
+/* Without the sidebar the page card would cut through the macOS buttons. They keep their row to
+   themselves, and the whole card, header included, starts below it. */
 [data-workspace-frame][data-window-buttons]:is(
     [data-sidebar-state="collapsed"]:not([data-sidebar-drag-state="expanded"]),
     [data-sidebar-drag-state="collapsed"]
   ) {
   @variant md {
-    --navigation-rail-offset: calc(var(--desktop-window-controls-inset, 90px) * 86 / 90);
-    --navigation-rail-inset: calc(var(--desktop-window-controls-inset, 90px) * 16 / 90);
-    --workspace-toggle-left: calc(var(--navigation-rail-offset) + 0.625rem);
+    --workspace-card-top: var(--window-titlebar-height);
+    --workspace-titlebar-content-start: var(--workspace-gutter-start);
   }
+}
+
+/* The page's buttons are fixed to the window, so they follow the card on their own. */
+[data-workspace-frame][data-panel-animations="true"] [data-workspace-titlebar-controls] {
+  transition: top var(--panel-animation-duration) var(--ease-out);
 }
 
 /* The font tokens are declared outside the inline theme so utilities reference

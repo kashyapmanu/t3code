@@ -34,9 +34,9 @@ import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useNavigationDestinations } from "./useNavigationDestinations";
 
-// Beside the native window buttons, else over the text column below. The sidebar starts after the rail.
+// After the buttons beside the macOS ones, else over the text column below. The sidebar starts after the rail.
 const BRAND_INSET_CLASS =
-  "ml-[max(calc(var(--sidebar-content-inset)+var(--sidebar-row-content-inset)),calc(var(--workspace-controls-left)-var(--navigation-rail-width)))]";
+  "ml-[calc(var(--sidebar-content-inset)+var(--sidebar-row-content-inset))] [[data-window-buttons]_&]:ml-[calc(var(--workspace-controls-left)+3*var(--workspace-titlebar-control-size)+0.75rem-var(--navigation-rail-width))]";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -58,8 +58,10 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   return (
     <div
       className={cn(
-        // The right padding keeps a badge clear of the sidebar toggle, which floats over this row.
-        "relative flex h-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset))] shrink-0 flex-row items-center gap-2 pr-3 md:pr-(--sidebar-toggle-clearance)",
+        // The right padding keeps a badge clear of the buttons that float over this row.
+        "relative flex h-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset))] shrink-0 flex-row items-center gap-2 pr-3 md:pr-(--sidebar-toggle-clearance) md:[[data-window-buttons]_&]:pr-3",
+        // Levels the search row with the header of a page card that starts below the macOS buttons.
+        "md:[[data-window-buttons]_&]:-mb-1",
         isElectron && "drag-region",
       )}
     >
@@ -109,10 +111,10 @@ export function SidebarBrandWidthProbe({
       className="pointer-events-none invisible fixed top-0 left-0 flex w-max"
       ref={observeWidth}
     >
-      {/* The brand, then room for the toggle at the sidebar's right edge. */}
+      {/* The brand, then room for a toggle at the sidebar's right edge. */}
       <div className={cn("flex gap-3", BRAND_INSET_CLASS)}>
         <SidebarBrandMark onBackdrop={false} />
-        <div className="w-[calc(var(--sidebar-toggle-end)+var(--workspace-titlebar-control-size)/2)]" />
+        <div className="w-[calc(var(--sidebar-toggle-end)+var(--workspace-titlebar-control-size)/2)] [[data-window-buttons]_&]:w-0" />
       </div>
     </div>
   );
@@ -128,6 +130,8 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
         BRAND_INSET_CLASS,
         "relative z-10 hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
+        // It would slide away under those buttons, so it fades on the way.
+        "[[data-window-buttons][data-sidebar-state=collapsed]_&]:opacity-0 [[data-panel-animations=true]_&]:transition-opacity [[data-panel-animations=true]_&]:duration-(--panel-animation-duration)",
       )}
       onClick={(event) => {
         // Modified clicks open another tab or window.

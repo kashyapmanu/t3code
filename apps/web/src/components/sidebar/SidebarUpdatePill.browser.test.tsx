@@ -241,8 +241,7 @@ describe("NavigationRail in a short window", () => {
     expect(buttons).toHaveLength(count);
     for (const [index, button] of buttons.entries()) {
       expect(button.top).toBeGreaterThanOrEqual(buttons[index - 1]?.bottom ?? 0);
-      // Centered under the macOS buttons, which span 16px to 70px.
-      expect(button.left + button.width / 2).toBeCloseTo(43, 0);
+      expect(button.left + button.width / 2).toBeCloseTo(24, 0);
     }
     expect(buttons.at(-1)!.bottom).toBeLessThanOrEqual(window.innerHeight);
   });
