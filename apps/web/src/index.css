@@ -1376,8 +1376,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --info: var(--color-blue-500);
   --info-foreground: var(--color-blue-700);
   /* Read aloud: a soft wash on the block being read and a strong one on the spoken word. */
-  --read-aloud-block: color-mix(in srgb, var(--info) 9%, transparent);
-  --read-aloud-word: color-mix(in srgb, var(--info) 32%, transparent);
+  --read-aloud-block: color-mix(in srgb, var(--app-theme-accent, var(--info)) 6%, transparent);
+  --read-aloud-word: color-mix(in srgb, var(--app-theme-accent, var(--info)) 21%, transparent);
   --assistant-citation-highlight-color: var(--primary);
   --assistant-citation-highlight-peak: 45%;
   /* Messages from a guest link, and the sidebar Request status. */
@@ -1437,8 +1437,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --border: --alpha(var(--color-white) / 8%);
     --input: --alpha(var(--color-white) / 11%);
     --info-foreground: var(--color-blue-400);
-    --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
-    --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
+    --read-aloud-block: color-mix(in srgb, var(--app-theme-accent, var(--info)) 11%, transparent);
+    --read-aloud-word: color-mix(in srgb, var(--app-theme-accent, var(--info)) 30%, transparent);
     @supports (color: oklch(from white min(l, 0.62) c h)) {
       --assistant-citation-highlight-color: oklch(from var(--primary) min(l, 0.62) c h);
       --assistant-citation-highlight-peak: 80%;
