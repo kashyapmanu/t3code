@@ -61,10 +61,11 @@ when the installed release isn't merged yet, but does not skip the typecheck. `-
 
 ## Rebuilding from the app's notice
 
-When the installed app is newer than the build, the pill above the composer offers **Rebuild**. It
-starts an agent in this checkout with the model picked there. For that agent:
+When the installed app is newer than the build, a hammer button appears above Settings, and its
+popup offers **Rebuild**. It starts an agent in this checkout with the model picked there. For that
+agent:
 
-1. Keep a task list with these four steps, since the pill shows it: merge the nightly, resolve
+1. Keep a task list with these four steps, since the popup shows it: merge the nightly, resolve
    conflicts, run checks, build and install.
 2. Check that the checkout is clean and on the fork's branch. If it holds unfinished work, stop and ask.
 3. Fetch the release tag from `upstream` and merge it in a sibling worktree, following "Merge" and

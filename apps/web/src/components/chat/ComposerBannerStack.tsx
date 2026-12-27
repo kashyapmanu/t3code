@@ -31,8 +31,6 @@ export interface ComposerBannerStackItem {
   readonly face?: ReactNode;
   /** A standing fact, which never takes the pill from what the thread is doing. */
   readonly passive?: boolean;
-  /** Keeps `children` behind the details arrow until someone opens it. */
-  readonly startsClosed?: boolean;
 }
 
 const GROUPS = ["environment", "attention"] as const;
@@ -234,31 +232,8 @@ function NoticeActions({ item }: { readonly item: ComposerBannerStackItem }) {
 const isAlert = (item: ComposerBannerStackItem) =>
   item.variant === "error" || item.variant === "warning";
 
-/** Opens what a notice lists, or what waits behind it. */
-function DetailsToggle(props: {
-  readonly open: boolean;
-  readonly hasDetails: boolean;
-  readonly onToggle: () => void;
-}) {
-  const gt = useGT();
-  return (
-    <button
-      type="button"
-      data-activity="toggle"
-      data-more={props.hasDetails ? "" : undefined}
-      aria-expanded={props.open}
-      aria-label={props.open ? gt`Hide details` : gt`Show details`}
-      onPointerDown={(event) => event.preventDefault()}
-      onClick={props.onToggle}
-    >
-      <ChevronDownIcon aria-hidden className={props.open ? undefined : "rotate-180"} />
-    </button>
-  );
-}
-
 /** A notice with everything it offers, on one line and over whatever it lists. */
 function NoticeRow({ item }: { readonly item: ComposerBannerStackItem }) {
-  const [opened, setOpened] = useState(false);
   if (item.face) return <div className="flex h-8 items-center justify-center">{item.face}</div>;
   return (
     <div role={isAlert(item) ? "alert" : undefined}>
@@ -267,13 +242,8 @@ function NoticeRow({ item }: { readonly item: ComposerBannerStackItem }) {
           <NoticeLabel item={item} />
         </span>
         <NoticeActions item={item} />
-        {item.startsClosed && item.children ? (
-          <DetailsToggle open={opened} hasDetails onToggle={() => setOpened(!opened)} />
-        ) : null}
       </div>
-      {item.children && (opened || !item.startsClosed) ? (
-        <NoticeBody>{item.children}</NoticeBody>
-      ) : null}
+      {item.children ? <NoticeBody>{item.children}</NoticeBody> : null}
     </div>
   );
 }
@@ -317,12 +287,13 @@ function noticeRank(item: ComposerBannerStackItem): number {
  * dock's styles place it around what else the pill holds.
  */
 export function DockNotices({ items }: { readonly items: ReadonlyArray<ComposerBannerStackItem> }) {
+  const gt = useGT();
   const ref = useRef<HTMLDivElement>(null);
   const [toggled, setToggled] = useState<{ id: string; open: boolean } | null>(null);
   const [face, ...others] = inGroupOrder(items).toSorted((a, b) => noticeRank(a) - noticeRank(b));
   const id = face?.id ?? "";
   // One that lists something was asked for, such as the usage limits, so it starts open.
-  const open = toggled?.id === id ? toggled.open : Boolean(face?.children) && !face?.startsClosed;
+  const open = toggled?.id === id ? toggled.open : Boolean(face?.children);
   useCloseOnOutsidePress(ref, open, () => setToggled({ id, open: false }));
   useCloseOnEscape(ref, open && face !== undefined);
   if (!face) return null;
@@ -358,11 +329,17 @@ export function DockNotices({ items }: { readonly items: ReadonlyArray<ComposerB
             <NoticeActions item={face} />
           </>
         )}
-        <DetailsToggle
-          open={open}
-          hasDetails={others.length > 0 || Boolean(face.children)}
-          onToggle={() => setToggled({ id, open: !open })}
-        />
+        <button
+          type="button"
+          data-activity="toggle"
+          data-more={others.length > 0 || face.children ? "" : undefined}
+          aria-expanded={open}
+          aria-label={open ? gt`Hide details` : gt`Show details`}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setToggled({ id, open: !open })}
+        >
+          <ChevronDownIcon aria-hidden className={open ? undefined : "rotate-180"} />
+        </button>
       </div>
     </div>
   );
