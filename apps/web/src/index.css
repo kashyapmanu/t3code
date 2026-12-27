@@ -162,8 +162,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --window-titlebar-height: 52px;
   /* Gap around the page card. Only the app frame has one, see [data-workspace-frame]. */
   --workspace-inset: 0px;
-  --workspace-card-top: 0px;
+  /* The navigation rail beside the sidebar. The offset is its width right now, see
+     [data-workspace-frame]; the other is its width while the sidebar is open. */
   --navigation-rail-width: 0px;
+  --navigation-rail-offset: 0px;
   --workspace-topbar-height: var(--window-titlebar-height);
   --workspace-controls-top: 0px;
   --workspace-titlebar-control-size: 2rem;
@@ -229,35 +231,24 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --workspace-controls-top: calc(env(titlebar-area-y, 0px) + var(--workspace-inset));
     --workspace-controls-right: calc(var(--window-controls-right) + var(--workspace-inset));
     --navigation-rail-width: 3rem;
+    --navigation-rail-offset: var(--navigation-rail-width);
+    --navigation-rail-inset: 0.5rem;
+    /* Less the 1px that shows the card's outline. */
+    --navigation-rail-inset-end: calc(var(--navigation-rail-inset) - 1px);
   }
 }
 
-/* Without the sidebar the card would cut through the macOS buttons. The page's header becomes part
-   of the window's surface instead, one strip with the buttons, and the card's edge starts under it. */
+/* Without the sidebar the page card would cut through the macOS buttons, so the rail widens to
+   center them: 54px of buttons with 16px on either side. Its own buttons take the same 54px, so
+   both share their edges. The native buttons ignore zoom, as their 90px inset does. */
 [data-workspace-frame][data-window-buttons]:is(
     [data-sidebar-state="collapsed"]:not([data-sidebar-drag-state="expanded"]),
     [data-sidebar-drag-state="collapsed"]
   ) {
   @variant md {
-    --workspace-card-top: var(--workspace-topbar-height);
-
-    & :is([data-chat-header], [data-workspace-page-header], [data-right-panel-tabbar]) {
-      border-color: transparent;
-      background: var(--sidebar) var(--surface-grain) 0 0 / var(--surface-grain-size);
-    }
-
-    /* The right panel's divider belongs to the card, so it starts at the card's edge too. */
-    & [data-preview-panel-mode="inline"] {
-      border-image: linear-gradient(transparent var(--workspace-card-top), var(--color-border) 0) 1;
-    }
-  }
-}
-
-[data-workspace-frame][data-window-buttons][data-panel-animations="true"]
-  :is([data-chat-header], [data-workspace-page-header], [data-right-panel-tabbar]) {
-  @media (prefers-reduced-motion: no-preference) {
-    transition: var(--panel-animation-duration) ease-out;
-    transition-property: padding-left, padding-right, background-color, border-color;
+    --navigation-rail-offset: calc(var(--desktop-window-controls-inset, 90px) * 86 / 90);
+    --navigation-rail-inset: calc(var(--desktop-window-controls-inset, 90px) * 16 / 90);
+    --workspace-toggle-left: calc(var(--navigation-rail-offset) + 0.625rem);
   }
 }
 

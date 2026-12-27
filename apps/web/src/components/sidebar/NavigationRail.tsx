@@ -38,6 +38,7 @@ function RailDestination({ destination }: { readonly destination: NavigationDest
             aria-label={destination.label}
             isActive={destination.isActive}
             onClick={destination.open}
+            className="w-full"
             size="icon"
           >
             {destination.icon}
@@ -74,6 +75,7 @@ function RailThreads({ threadsHidden }: { readonly threadsHidden: boolean }) {
             aria-label={showsAttention && summary ? `${label}. ${summary}` : label}
             isActive={isActive}
             onClick={handleClick}
+            className="w-full"
             size="icon"
           >
             <MessagesSquareIcon />
@@ -113,8 +115,10 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
       {...workspaceAreaProps("navigation", 0, gt`Navigation`)}
       role="navigation"
       className={cn(
-        // Above the sidebar, which slides out from under it.
-        "relative z-20 hidden w-(--navigation-rail-width) shrink-0 flex-col items-center gap-4 bg-sidebar pb-(--sidebar-content-inset) text-sidebar-foreground surface-grain md:flex",
+        // Above the sidebar, which slides out from under it. The clear border lets the page card's
+        // outline show, and the padding keeps the icons centered.
+        "relative z-20 hidden w-(--navigation-rail-offset) shrink-0 flex-col gap-4 border-r border-transparent bg-sidebar bg-clip-padding ps-(--navigation-rail-inset) pe-(--navigation-rail-inset-end) pb-(--sidebar-content-inset) text-sidebar-foreground surface-grain md:flex",
+        "[[data-panel-animations=true]_&]:transition-[width,padding] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
         isElectron && "drag-region",
       )}
       data-navigation-rail=""
@@ -130,15 +134,15 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
         </div>
       ) : null}
       {/* Starts level with the search row beside it. */}
-      <SidebarMenu className="relative mt-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset)+var(--sidebar-content-inset))] w-8">
+      <SidebarMenu className="relative mt-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset)+var(--sidebar-content-inset))]">
         <RailThreads threadsHidden={threadsHidden} />
         {pages.map((page) => (
           <RailDestination key={page.path} destination={page} />
         ))}
       </SidebarMenu>
       {/* Whatever comes and goes stacks above Settings, so Settings never moves. */}
-      <div className="relative mt-auto flex w-8 flex-col gap-1">
-        <SidebarMenu fadeItems>
+      <div className="relative mt-auto flex flex-col gap-1">
+        <SidebarMenu fadeItems className="*:mx-auto!">
           <SidebarThreadUndoNotice />
           <SidebarProviderUpdatePill />
           <SidebarUpdateArchitectureWarning />

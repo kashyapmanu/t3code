@@ -223,7 +223,12 @@ describe("NavigationRail in a short window", () => {
     await page.viewport(1280, 420);
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
     await using screen = await render(
-      <SidebarProvider framed className="h-dvh! min-h-0!">
+      <SidebarProvider
+        framed
+        defaultOpen={false}
+        data-window-buttons=""
+        className="h-dvh! min-h-0!"
+      >
         <NavigationRail threadsHidden={false} />
       </SidebarProvider>,
     );
@@ -236,6 +241,8 @@ describe("NavigationRail in a short window", () => {
     expect(buttons).toHaveLength(count);
     for (const [index, button] of buttons.entries()) {
       expect(button.top).toBeGreaterThanOrEqual(buttons[index - 1]?.bottom ?? 0);
+      // Centered under the macOS buttons, which span 16px to 70px.
+      expect(button.left + button.width / 2).toBeCloseTo(43, 0);
     }
     expect(buttons.at(-1)!.bottom).toBeLessThanOrEqual(window.innerHeight);
   });

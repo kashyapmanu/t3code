@@ -154,8 +154,9 @@ export function SidebarAttentionBadge({
       aria-hidden="true"
       data-sidebar-attention={attention.kind}
       className={cn(
-        "pointer-events-none absolute flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 font-semibold text-3xs tabular-nums leading-none ring-2",
-        surface === "sidebar" ? "-top-1 -right-1 ring-sidebar" : "top-0 right-0 ring-background",
+        "pointer-events-none absolute top-0 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 font-semibold text-3xs tabular-nums leading-none ring-2",
+        // On the rail it stays with the icon, whatever the width of the button around it.
+        surface === "sidebar" ? "left-1/2 ml-0.5 ring-sidebar" : "right-0 ring-background",
         // Grows out of the icon's corner; reduced motion keeps only the fade.
         seen.arrivals > 0 &&
           "origin-bottom-left transition-[opacity,scale] duration-180 ease-drawer starting:opacity-0 starting:scale-75 motion-reduce:transition-opacity",
