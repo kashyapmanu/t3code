@@ -7,7 +7,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -22,7 +22,12 @@ import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn, newMessageId, newThreadId } from "~/lib/utils";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "~/modelSelection";
 import { providerInstanceEntriesFor } from "~/providerInstances";
-import { useProjects, useQuietThreadVisibleTurnItems, waitForThreadShell } from "~/state/entities";
+import {
+  useAllEnvironmentShellsBootstrapped,
+  useProjects,
+  useQuietThreadVisibleTurnItems,
+  waitForThreadShell,
+} from "~/state/entities";
 import {
   useEnvironment,
   useEnvironmentProvidersIgnoringCheckedAt,
@@ -80,17 +85,22 @@ function useRebuildModel() {
   return { project, settings, providers, entries, entry, selection, setSelection };
 }
 
-export function RebuildModelName() {
+/** Says why there is no Rebuild button. Silent while projects load, since the fork may be there. */
+export function RebuildMissingProject() {
+  const environmentId = usePrimaryEnvironmentId();
+  const project = findForkProject(useProjects(), environmentId);
+  const loaded = useAllEnvironmentShellsBootstrapped();
+  return project || !loaded ? null : <T>Add your fork as a project to rebuild it from here</T>;
+}
+
+/** The model and its reasoning level on the notice's own line, where that has room for them. */
+export function RebuildInlinePickers() {
   const model = useRebuildModel();
-  if (!model) return <T>Add your fork as a project to rebuild it from here</T>;
-  const { entry, selection } = model;
-  if (!selection) return <T>Choose a model to rebuild with</T>;
-  const name =
-    entry?.models.find((candidate) => candidate.slug === selection.model)?.name ?? selection.model;
+  if (!model) return null;
   return (
-    <T>
-      Rebuilds with <Var>{name}</Var>
-    </T>
+    <span className="flex items-center @max-xl:hidden">
+      <RebuildModelPicker model={model} inline />
+    </span>
   );
 }
 
@@ -196,20 +206,29 @@ export function RebuildDetails(props: {
           the result.
         </T>
       </p>
-      {model ? <RebuildModelPicker model={model} /> : null}
+      {model ? (
+        <div className="flex flex-wrap items-center gap-1.5 @xl:hidden">
+          <RebuildModelPicker model={model} />
+        </div>
+      ) : null}
     </div>
   );
 }
 
 function RebuildModelPicker({
   model: { project, settings, providers, entries, entry, selection, setSelection },
+  inline = false,
 }: {
   readonly model: NonNullable<ReturnType<typeof useRebuildModel>>;
+  readonly inline?: boolean;
 }) {
   const instanceId = selection?.instanceId ?? entries[0]?.instanceId ?? ("" as ProviderInstanceId);
   const model = selection?.model ?? "";
+  const triggerClassName = inline
+    ? "max-w-36 text-xs sm:text-xs"
+    : SETTINGS_PICKER_TRIGGER_CLASSNAME;
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <>
       <ProviderModelPicker
         environmentId={project.environmentId}
         activeInstanceId={instanceId}
@@ -224,7 +243,8 @@ function RebuildModelPicker({
           { keepHiddenSelection: true },
         )}
         isComposerOwned={false}
-        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+        size={inline ? "xs" : "sm"}
+        triggerClassName={triggerClassName}
         onInstanceModelChange={(nextInstanceId, nextModel) =>
           setSelection(
             selection
@@ -241,13 +261,14 @@ function RebuildModelPicker({
           modelOptions={selection.options ?? []}
           allowPromptInjectedEffort={false}
           includePlanAgent={selectsPlanAgent(selection.options)}
-          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+          size={inline ? "xs" : "sm"}
+          triggerClassName={triggerClassName}
           onModelOptionsChange={(options) =>
             setSelection(createModelSelection(instanceId, model, options))
           }
         />
       ) : null}
-    </div>
+    </>
   );
 }
 

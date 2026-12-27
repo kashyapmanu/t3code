@@ -4168,8 +4168,6 @@
   "6df4c22a9ae17336": "Manage usage",
   "1c0a2ea9cb576081": "Could not start the rebuild",
   "e10984267430c3e0": "Add your fork as a project to rebuild it from here",
-  "5d25474eafa5bcf6": "Choose a model to rebuild with",
-  "00d9910c0432be8b": ["Rebuilds with ", { "i": 1, "v": "v" }],
   "76028718fe4a7645": "Rebuild",
   "dce9a5486e536bcd": "App",
   "6254a7b4fbc00e97": "Your frontend",

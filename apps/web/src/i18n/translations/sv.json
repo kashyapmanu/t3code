@@ -4420,8 +4420,6 @@
   "6df4c22a9ae17336": "Hantera användning",
   "1c0a2ea9cb576081": "Det gick inte att starta ombygget",
   "e10984267430c3e0": "Lägg till din fork som projekt för att bygga om den härifrån",
-  "5d25474eafa5bcf6": "Välj en modell att bygga om med",
-  "00d9910c0432be8b": ["Bygger om med ", { "i": 1, "v": "v" }],
   "76028718fe4a7645": "Bygg om",
   "dce9a5486e536bcd": "App",
   "6254a7b4fbc00e97": "Din frontend",

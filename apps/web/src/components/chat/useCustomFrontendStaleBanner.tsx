@@ -21,7 +21,8 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import {
   RebuildButton,
   RebuildDetails,
-  RebuildModelName,
+  RebuildInlinePickers,
+  RebuildMissingProject,
   RebuildSteps,
 } from "./CustomFrontendRebuild";
 
@@ -126,9 +127,14 @@ export function useCustomFrontendStaleBanner(): ComposerBannerStackItem | null {
     ...item,
     icon: <RefreshCwIcon />,
     title: gt`Your frontend is behind the app`,
-    description: <RebuildModelName />,
+    description: <RebuildMissingProject />,
     children: <RebuildDetails {...stale} />,
-    actions: <RebuildButton {...stale} onStarted={setRebuild} />,
+    actions: (
+      <>
+        <RebuildInlinePickers />
+        <RebuildButton {...stale} onStarted={setRebuild} />
+      </>
+    ),
     dismissLabel: gt`Dismiss update notice`,
     onDismiss: () => {
       dismissVersionMismatch(dismissalKey);

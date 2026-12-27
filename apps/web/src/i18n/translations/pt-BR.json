@@ -4626,8 +4626,6 @@
   "6df4c22a9ae17336": "Gerenciar uso",
   "1c0a2ea9cb576081": "Não foi possível iniciar a recompilação",
   "e10984267430c3e0": "Adicione seu fork como projeto para recompilá-lo daqui",
-  "5d25474eafa5bcf6": "Escolha um modelo para recompilar",
-  "00d9910c0432be8b": ["Recompila com ", { "i": 1, "v": "v" }],
   "76028718fe4a7645": "Recompilar",
   "dce9a5486e536bcd": "App",
   "6254a7b4fbc00e97": "Seu frontend",
