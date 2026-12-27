@@ -27,8 +27,7 @@ personal version merges the result by itself afterwards.
    Leave the worktree clean.
 5. Fetch `release` again. If it moved, merge it and repeat the checks. Then push `HEAD` to `release`,
    without force. No pull request, and nothing to `upstream`.
-6. Wait for `better-t3.yml` to publish: it looks every 20 minutes and GitHub can be late. Don't start it
-   by hand, that only rehearses. If it fails, read the run, fix the cause and push again.
+6. Wait for `better-t3.yml` to publish: the updater starts it within 10 minutes. If it fails, read the run, fix the cause and push again.
 7. Remove the worktree and write the report from step 5, with the published version. Say whether the
    personal version has picked it up (`~/Library/Logs/t3code-custom-frontend.log`).
 
@@ -78,11 +77,13 @@ commit that was pushed, and anything you could not verify.
 
 ## Publishing builds
 
-`.github/workflows/better-t3.yml` publishes from GitHub, so a Mac that is off holds nobody back. It
-looks for a new Nightly every 20 minutes, merges it into `release`, checks, signs and publishes.
+`.github/workflows/better-t3.yml` publishes from GitHub, which merges a new Nightly into
+`release`, checks, signs and publishes. The updater on a Mac with `T3CODE_CONFLICT_PUSH=fork` starts it
+within 10 minutes of a Nightly. Its own schedule is only a backup for when that Mac is off: GitHub runs
+it hours late, or not at all.
 
-- The repository variable `BETTER_T3_CI=enabled` turns it on. A run started by hand is always a
-  rehearsal: it builds, signs and tests the push, and publishes nothing.
+- The repository variable `BETTER_T3_CI=enabled` turns it on. A run started by hand is a
+  rehearsal unless `publish` is ticked: it builds, signs and tests the push, and publishes nothing.
 - The workflow runs from `my-frontend`, the default branch, but builds only `release`. The build job
   sees no secrets. The publish job runs code from `release` only, and recomputes the merge itself.
 - The `better-t3-production` environment holds the signing key and a deploy key. The deploy key is

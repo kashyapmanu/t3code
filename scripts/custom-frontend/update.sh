@@ -5,8 +5,8 @@
 # Info.plist changes, at login and every 10 minutes. It is cheap when nothing changed.
 # Only an installed version change or --force starts a build. A dirty checkout defers it.
 # Preflight merges without touching the checkout. Preserve custom history and the last build.
-# With CONFLICT_PUSH set, --publish also watches for Nightlies that GitHub can't merge into the public
-# release, and starts a chat that does.
+# With CONFLICT_PUSH set, --publish has GitHub publish each new Nightly, and starts a chat for one that
+# GitHub can't merge into the public release.
 # On any failure the previous build stays in place and a notification says what to do.
 #
 #   update.sh           update if needed
@@ -204,10 +204,10 @@ release_chat_active() { # release commit
     [ -n "$(find "$STATE/release-thread" -mmin -360)" ]
 }
 
-# GitHub publishes Nightlies that merge cleanly. A chat here fixes `release` for the others, and
-# GitHub then publishes that. People run the newest Nightly, so this doesn't wait for the installed app.
+# GitHub publishes Nightlies that merge cleanly. This starts it, because GitHub's own schedule runs
+# hours late. A chat here fixes `release` for the others, and GitHub then publishes that. People run the newest Nightly, so this doesn't wait for the installed app.
 review_release() {
-  local newest public slug failures reason also=
+  local newest public slug latest failures reason also=
   cd "$REPO" && fetch_release || return 0
   public=$(git rev-parse refs/better-t3/public)
   newest=$(gh api 'repos/pingdotgg/t3code/releases?per_page=50' --jq '[.[] | select(.draft == false and (.tag_name | test("^v[0-9.]+-nightly[.][0-9]+[.][0-9]+$")) and any(.assets[]; .name | startswith("T3-Code-") and endswith("-arm64.zip")))][0].tag_name')
@@ -221,7 +221,19 @@ review_release() {
   else
     slug=$(git remote get-url "$CONFLICT_PUSH" | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')
     failures=$(gh api "repos/$slug/commits/$public/statuses?per_page=100" --jq "[.[] | select(.context == \"better-t3/${newest#v}\")] | length")
-    [[ "$failures" =~ ^[0-9]+$ ]] && [ "$failures" -ge 3 ] || return 0
+    [[ "$failures" =~ ^[0-9]+$ ]] || return 0
+    if [ "$failures" -lt 3 ]; then
+      latest=$(gh api "repos/$slug/releases/latest" --jq .tag_name) || return 0
+      [ "$latest" != "better-t3-${newest#v}" ] || return 0
+      # A run takes about 5 minutes. Without a result by then, start another.
+      if [ "$(cat "$STATE/release-started" 2>/dev/null)" != "$newest $public $failures" ] ||
+        [ -z "$(find "$STATE/release-started" -mmin -30)" ]; then
+        gh workflow run better-t3.yml -R "$slug" --ref my-frontend -f publish=true || return 0
+        echo "$newest $public $failures" >"$STATE/release-started"
+        log "Asked GitHub to publish $newest"
+      fi
+      return 0
+    fi
     reason="It merges cleanly, but GitHub failed to build or publish it three times (see the runs of better-t3.yml)"
   fi
   # The personal build reuses the fix for the version this Mac runs.
