@@ -26,7 +26,12 @@ import {
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarMenuButton, SidebarMenuItem, useSidebarStatusPopupPlacement } from "../ui/sidebar";
+import {
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebarMobile,
+  useSidebarStatusPopupPlacement,
+} from "../ui/sidebar";
 
 /** Changes someone can see in this build, as its agent counted them; build.sh sets it. */
 const UI_CHANGES = Number(import.meta.env.VITE_CUSTOM_FRONTEND_UI_CHANGES) || 0;
@@ -42,6 +47,7 @@ function RebuildOffer() {
   const gt = useGT();
   const navigate = useNavigate();
   const placement = useSidebarStatusPopupPlacement();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const installedVersion = useRunningAppVersion();
   const [open, setOpen] = useState(false);
   const [, setDismissedKey] = useState<string | null>(null);
@@ -66,8 +72,14 @@ function RebuildOffer() {
 
   const openThread = () => {
     setOpen(false);
+    if (isMobile) setOpenMobile(false);
     if (threadRef)
       void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
+  };
+
+  const forget = () => {
+    setOpen(false);
+    setRebuild(null);
   };
 
   let title: string;
@@ -89,7 +101,7 @@ function RebuildOffer() {
     ) : null;
     actions = (
       <>
-        <Button size="xs" variant="ghost" onClick={() => setRebuild(null)}>
+        <Button size="xs" variant="ghost" onClick={forget}>
           <T>Dismiss</T>
         </Button>
         {explore ? (
@@ -150,6 +162,7 @@ function RebuildOffer() {
           size="xs"
           variant="ghost"
           onClick={() => {
+            setOpen(false);
             dismissVersionMismatch(dismissalKey);
             setDismissedKey(dismissalKey);
           }}

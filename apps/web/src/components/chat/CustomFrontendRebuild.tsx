@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useAtom } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -7,9 +8,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { useState } from "react";
 
 import {
   type CustomFrontendRebuild,
@@ -93,6 +94,9 @@ export function RebuildMissingProject() {
   return project || !loaded ? null : <T>Add your fork as a project to rebuild it from here</T>;
 }
 
+/** Outlives the popup, so that reopening it cannot start a second rebuild in the same checkout. */
+const rebuildStartingAtom = Atom.make(false).pipe(Atom.keepAlive);
+
 export function RebuildButton(props: {
   readonly installedVersion: string;
   readonly buildVersion: string;
@@ -101,7 +105,7 @@ export function RebuildButton(props: {
   const gt = useGT();
   const m = useMessages();
   const model = useRebuildModel();
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useAtom(rebuildStartingAtom);
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
