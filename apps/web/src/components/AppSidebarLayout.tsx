@@ -435,8 +435,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
         // Open, it sits at the sidebar's right edge over the new-thread button; closed, it
         // slides back beside the window controls. A resize drag sets --sidebar-width here live.
-        "md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--navigation-rail-offset)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
-        "md:[[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--navigation-rail-offset)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--navigation-rail-width)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "md:[[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--navigation-rail-width)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
         "[[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
         (mobileSidebarSheetMounted || wrappedOpen) && "hidden",
       )}
@@ -491,7 +491,11 @@ function WorkspaceCard({
         className={cn(
           "flex min-w-0 flex-1",
           framed && [
-            "md:my-(--workspace-inset) md:me-(--workspace-inset) md:overflow-clip md:rounded-xl md:bg-background md:shadow-sm/5 md:ring-1 md:ring-border/60",
+            "md:relative md:my-(--workspace-inset) md:me-(--workspace-inset) md:overflow-clip md:rounded-xl md:bg-background",
+            // The card's edge, apart from its box so it can start under the page's header. The clipped
+            // outer ring paints the surface into the corners it rounds off.
+            "md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-(--workspace-card-top) md:after:bottom-0 md:after:z-46 md:after:rounded-xl md:after:inset-ring-1 md:after:inset-ring-border/60 md:after:ring-16 md:after:ring-sidebar md:after:[clip-path:inset(0)]",
+            "[[data-panel-animations=true]_&]:after:transition-[top] [[data-panel-animations=true]_&]:after:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:after:ease-out",
           ],
         )}
         data-workspace-card={framed ? "" : undefined}

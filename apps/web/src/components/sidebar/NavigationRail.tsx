@@ -113,10 +113,8 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
       {...workspaceAreaProps("navigation", 0, gt`Navigation`)}
       role="navigation"
       className={cn(
-        // Above the sidebar, which slides out from under it. The clear border lets the page card's
-        // outline show, and the padding keeps the icons centered.
-        "relative z-20 hidden border-r border-transparent bg-clip-padding pl-px w-(--navigation-rail-offset) shrink-0 flex-col items-center gap-4 bg-sidebar pb-(--sidebar-content-inset) text-sidebar-foreground surface-grain md:flex",
-        "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+        // Above the sidebar, which slides out from under it.
+        "relative z-20 hidden w-(--navigation-rail-width) shrink-0 flex-col items-center gap-4 bg-sidebar pb-(--sidebar-content-inset) text-sidebar-foreground surface-grain md:flex",
         isElectron && "drag-region",
       )}
       data-navigation-rail=""
