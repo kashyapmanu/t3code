@@ -1066,6 +1066,8 @@ interface EditableFileSurfaceProps {
   resolvedTheme: "light" | "dark";
   revealRequestId: number;
   wordWrap: boolean;
+  /** Added to the editor's own styles. */
+  extraCSS?: string | undefined;
   onPostRender: FilePostRender;
   onPendingChange: (relativePath: string, pending: boolean) => void;
   onEditorChange: (editor: FileEditor | null) => void;
@@ -1086,6 +1088,7 @@ export function EditableFileSurface({
   resolvedTheme,
   revealRequestId,
   wordWrap,
+  extraCSS = "",
   onPostRender,
   onPendingChange,
   onEditorChange,
@@ -1450,7 +1453,7 @@ export function EditableFileSurface({
               theme: diffThemeName,
               preferredHighlighter: PREFERRED_HIGHLIGHTER,
               themeType: resolvedTheme,
-              unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS,
+              unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS + extraCSS,
               onPostRender: handlePostRender,
             }}
             selectedLines={selectedRange}

@@ -13,7 +13,7 @@ export interface PlacedNote {
 
 function CodeLines({ sign, code }: { readonly sign: "-" | "+"; readonly code: string }) {
   return (
-    <div className={sign === "-" ? "text-destructive" : "text-success"}>
+    <div className={sign === "-" ? "text-destructive-foreground" : "text-success-foreground"}>
       {code
         .replace(/\n$/, "")
         .split("\n")

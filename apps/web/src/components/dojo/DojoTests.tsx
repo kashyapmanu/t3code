@@ -22,7 +22,24 @@ import {
   type DojoResult,
   type DojoResultTest,
   type DojoTest,
+  type NewDojoTest,
 } from "./dojoFiles";
+
+/** Where something went wrong in the code, and the way there. */
+function LineButton({
+  line,
+  onShowLine,
+}: {
+  readonly line: number;
+  readonly onShowLine: (line: number) => void;
+}) {
+  const gt = useGT();
+  return (
+    <Button type="button" size="xs" variant="ghost-muted" onClick={() => onShowLine(line)}>
+      {gt`Line ${{ line }}`}
+    </Button>
+  );
+}
 
 function StatusIcon({ status }: { readonly status: DojoResultTest["status"] | null }) {
   const gt = useGT();
@@ -54,11 +71,13 @@ function TestRow({
   test,
   result,
   params,
+  onShowLine,
   onRemove,
 }: {
   readonly test: DojoTest;
   readonly result: DojoResultTest | null;
   readonly params: ReadonlyArray<string>;
+  readonly onShowLine: (line: number) => void;
   readonly onRemove: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -90,9 +109,18 @@ function TestRow({
               {input}
             </span>
           ) : null}
+          {result?.ms === undefined ? null : (
+            <span className="ms-auto shrink-0 text-muted-foreground tabular-nums">
+              {result.ms < 1 ? gt`<1ms` : gt`${{ ms: result.ms }}ms`}
+            </span>
+          )}
           <ChevronRightIcon
             aria-hidden="true"
-            className={cn("ms-auto size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")}
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground",
+              result?.ms === undefined && "ms-auto",
+              open && "rotate-90",
+            )}
           />
         </button>
         {onRemove ? (
@@ -128,7 +156,10 @@ function TestRow({
           ) : null}
           {result?.message !== undefined ? (
             <Detail label={gt`Error`}>
-              <span className="text-destructive">{result.message}</span>
+              <span className="text-destructive">{result.message}</span>{" "}
+              {result.line === undefined ? null : (
+                <LineButton line={result.line} onShowLine={onShowLine} />
+              )}
             </Detail>
           ) : null}
           {result?.output !== undefined ? (
@@ -146,7 +177,7 @@ function AddTest({
   onClose,
 }: {
   readonly params: ReadonlyArray<string>;
-  readonly onAdd: (test: Pick<DojoTest, "args" | "expected">) => Promise<boolean>;
+  readonly onAdd: (test: NewDojoTest) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -161,8 +192,13 @@ function AddTest({
     setInvalid(new Set(values.flatMap((value, index) => (value === null ? [index] : []))));
     const parsed = values.flatMap((value) => (value === null ? [] : [value.value]));
     if (parsed.length !== fields.length) return;
+    const name = String(form.get("name") ?? "").trim();
     setSaving(true);
-    const added = await onAdd({ args: parsed.slice(0, -1), expected: parsed.at(-1) });
+    const added = await onAdd({
+      ...(name === "" ? {} : { name }),
+      args: parsed.slice(0, -1),
+      expected: parsed.at(-1),
+    });
     setSaving(false);
     if (added) onClose();
   };
@@ -194,6 +230,10 @@ function AddTest({
           />
         </div>
       ))}
+      <label htmlFor={`${id}-name`} className="text-muted-foreground">
+        {gt({ context: "label of a field that may stay empty, names a test" })`Name (optional)`}
+      </label>
+      <Input id={`${id}-name`} name="name" size="sm" autoComplete="off" />
       <div className="col-start-2 flex flex-wrap items-center gap-2">
         <Button type="submit" size="xs" variant="outline" disabled={saving}>
           <T context="button, saves a new test">Add</T>
@@ -220,6 +260,7 @@ export function DojoTests({
   stale,
   canEdit,
   onAdd,
+  onShowLine,
   onRemove,
 }: {
   readonly problem: DojoProblem;
@@ -228,14 +269,15 @@ export function DojoTests({
   /** The code changed since the result. */
   readonly stale: boolean;
   readonly canEdit: boolean;
-  readonly onAdd: (test: Pick<DojoTest, "args" | "expected">) => Promise<boolean>;
+  readonly onAdd: (test: NewDojoTest) => Promise<boolean>;
+  readonly onShowLine: (line: number) => void;
   readonly onRemove: (index: number) => void;
 }) {
   const gt = useGT();
   const [adding, setAdding] = useState(false);
   const params = dojoParams(problem, tests);
   const results = resultsByTest(tests, result);
-  const ran = result?.status === "done";
+  const ran = result?.status === "done" && results.some((test) => test !== null);
   const passed = results.filter((test) => test?.status === "pass").length;
   const total = tests.length;
   return (
@@ -245,7 +287,7 @@ export function DojoTests({
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-border/60 py-1 ps-3 pe-1.5">
         <span role="status" className="min-w-0 truncate font-medium">
-          {ran ? gt`${{ passed }} of ${{ total }} passed` : gt`Tests`}
+          {total === 0 ? gt`No tests` : ran ? gt`${{ passed }} of ${{ total }} passed` : gt`Tests`}
         </span>
         {stale && result !== null ? (
           <span className="min-w-0 truncate text-muted-foreground">
@@ -270,8 +312,9 @@ export function DojoTests({
         {result?.status === "compile" ? (
           <ul role="alert" className="space-y-1 border-b border-border/60 px-3 py-2">
             {result.errors?.map(({ line, message }) => (
-              <li key={`${line}:${message}`} className="text-destructive">
-                {gt`Line ${{ line }}: ${{ message }}`}
+              <li key={`${line}:${message}`} className="flex items-start gap-1">
+                <LineButton line={line} onShowLine={onShowLine} />
+                <span className="min-w-0 flex-1 py-1 break-words text-destructive">{message}</span>
               </li>
             ))}
           </ul>
@@ -293,6 +336,7 @@ export function DojoTests({
               test={test}
               result={results[index] ?? null}
               params={params}
+              onShowLine={onShowLine}
               onRemove={canEdit && test.by === "me" ? () => onRemove(index) : undefined}
             />
           ))}

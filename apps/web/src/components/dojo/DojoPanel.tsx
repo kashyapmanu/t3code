@@ -58,8 +58,9 @@ import {
   titleFromSlug,
   type DojoAnswer,
   type DojoNote,
-  type DojoTest,
+  type NewDojoTest,
 } from "./dojoFiles";
+import dojoEditorCss from "./dojoEditor.css?inline";
 import { DojoNotes, type PlacedNote } from "./DojoNotes";
 import { DojoTests } from "./DojoTests";
 import { dojoFileAtom, useDojoFile, useDojoPicks } from "./dojoState";
@@ -267,8 +268,7 @@ function DojoProblemView({
     refreshTests();
     return saved;
   };
-  const addTest = (test: Pick<DojoTest, "args" | "expected">) =>
-    changeTests((all) => [...all, { by: "me", ...test }]);
+  const addTest = (test: NewDojoTest) => changeTests((all) => [...all, { by: "me", ...test }]);
   const removeTest = (index: number) =>
     void changeTests((all) => all.filter((_, place) => place !== index));
 
@@ -283,6 +283,16 @@ function DojoProblemView({
     if (!editor || !range) return;
     editor.setSelections([{ ...range, direction: "forward" }]);
     editor.focus({ lineNumber: range.start.line + 1 });
+  };
+  const showLine = (line: number) => {
+    const document = editor?.getEditState()?.document;
+    if (!editor || !document) return;
+    // The code may be shorter now than when it ran.
+    const place = Math.min(line, document.lineCount) - 1;
+    const character = Math.max(0, document.getLineText(place).search(/\S/));
+    const start = { line: place, character };
+    editor.setSelections([{ start, end: start, direction: "none" }]);
+    editor.focus({ lineNumber: place + 1, character });
   };
   const answerNote = async ({ index, note }: PlacedNote, answer: DojoAnswer) => {
     const range = answer === "accepted" ? noteRange(note) : null;
@@ -474,6 +484,7 @@ function DojoProblemView({
               resolvedTheme={resolvedTheme}
               revealRequestId={0}
               wordWrap={wordWrap}
+              extraCSS={dojoEditorCss}
               onPostRender={ignorePostRender}
               onPendingChange={onPendingChange}
               onEditorChange={(next) => setAttached(next && { editor: next })}
@@ -520,6 +531,7 @@ function DojoProblemView({
           stale={stale}
           canEdit={canWrite}
           onAdd={addTest}
+          onShowLine={showLine}
           onRemove={removeTest}
         />
       )}

@@ -1,0 +1,8 @@
+/* A wrapped row starts one step deeper than its line, but never past the middle of a narrow panel.
+   The measured copy of a line wraps the same way, so carets and selections stay on the text. */
+[data-overflow="wrap"] [data-content] > :is([data-line], [data-wrap-measure]) {
+  --dojo-hang: min(var(--diffs-wrap-indent, 0ch) + var(--diffs-tab-size, 2) * 1ch, 40cqw);
+
+  padding-inline-start: calc(1ch + var(--dojo-hang)) !important;
+  text-indent: calc(-1 * var(--dojo-hang));
+}

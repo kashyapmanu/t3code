@@ -31,14 +31,16 @@ const DojoTest = Schema.Struct({
   accept: Schema.optional(Schema.Array(Schema.Unknown)),
 });
 export type DojoTest = typeof DojoTest.Type;
+export type NewDojoTest = Pick<DojoTest, "name" | "args" | "expected">;
 
 const DojoResultTest = Schema.Struct({
-  args: Schema.Array(Schema.Unknown),
-  expected: Schema.Unknown,
+  ...DojoTest.fields,
   status: Schema.Literals(["pass", "fail", "error", "timeout", "skipped"]),
   actual: Schema.optional(Schema.Unknown),
   message: Schema.optional(Schema.String),
   line: Schema.optional(Schema.Int),
+  /** How long the test ran, in whole milliseconds. */
+  ms: Schema.optional(Schema.Number),
   output: Schema.optional(Schema.String),
 });
 export type DojoResultTest = typeof DojoResultTest.Type;
@@ -99,16 +101,17 @@ export const dojoParams = (problem: DojoProblem, tests: ReadonlyArray<DojoTest>)
     ? ["calls", "inputs"]
     : (problem.params ?? (tests[0]?.args ?? []).map((_, index) => `input ${index + 1}`));
 
-/** A result belongs to a test for as long as the test asks the same thing. */
-const testKey = (test: Pick<DojoTest, "args" | "expected">) =>
-  JSON.stringify([test.args, test.expected]);
+/** Everything a test says, so a changed test no longer has a result. */
+const testKey = ({ name, by, args, expected, accept }: DojoTest) =>
+  JSON.stringify([name ?? null, by ?? null, args, expected, accept ?? null]);
 
 export function resultsByTest(
   tests: ReadonlyArray<DojoTest>,
   result: DojoResult | null,
 ): ReadonlyArray<DojoResultTest | null> {
-  const results = new Map(result?.tests.map((test) => [testKey(test), test]));
-  return tests.map((test) => results.get(testKey(test)) ?? null);
+  const results = Map.groupBy(result?.tests ?? [], testKey);
+  // Each result is given out once, so a copy of a test has none until it runs too.
+  return tests.map((test) => results.get(testKey(test))?.shift() ?? null);
 }
 
 /** Tests are typed the way LeetCode shows them, which is JSON. */
