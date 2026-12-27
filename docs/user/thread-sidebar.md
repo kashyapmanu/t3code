@@ -164,6 +164,7 @@ It appears in the right panel's **+** menu for projects with a `dojo/current.jso
 - **Run** (`Mod+Enter`) saves your code and runs every test. A failed test opens to show the input, the expected value, what you got, and anything your code printed. Each test stops after 5 seconds.
 - **Add test** adds your own. Your agent can add tests too, and you both see the same results.
 - **Ask about my code** puts a question in the message box, so you can finish it before you send it. To ask about certain lines, select them and leave a comment, as in a file.
+- Your agent can leave notes on your code and suggest changes. They show below the editor, and the code they are about is underlined. **Accept** makes the suggested change, and undo takes it back. **Decline** leaves your code as it is.
 - Your code is saved in the project as you type. If your agent changed it at the same time, Dojo asks which version to keep.
 
 Tests run on the machine that hosts the project, and need Node.js and a Java JDK there.

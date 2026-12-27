@@ -48,14 +48,19 @@ import {
   DOJO_CURRENT_PATH,
   DOJO_PROBLEMS_PATH,
   dojoProblemPath,
+  noteOffset,
   isDojoSlug,
   parseDojoCurrent,
+  parseDojoNotes,
   parseDojoProblem,
   parseDojoResult,
   parseDojoTests,
   titleFromSlug,
+  type DojoAnswer,
+  type DojoNote,
   type DojoTest,
 } from "./dojoFiles";
+import { DojoNotes, type PlacedNote } from "./DojoNotes";
 import { DojoTests } from "./DojoTests";
 import { dojoFileAtom, useDojoFile, useDojoPicks } from "./dojoState";
 import { runDojo } from "./runDojo";
@@ -160,10 +165,13 @@ function DojoProblemView({
   const folder = dojoProblemPath(slug);
   const solutionPath = `${folder}/Solution.java`;
   const testsPath = `${folder}/tests.json`;
+  const notesPath = `${folder}/notes.json`;
   const problemFile = useDojoFile(environmentId, cwd, `${folder}/problem.json`, revision);
   const testsFile = useDojoFile(environmentId, cwd, testsPath, revision);
+  const notesFile = useDojoFile(environmentId, cwd, notesPath, revision);
   const resultFile = useDojoFile(environmentId, cwd, `${folder}/result.json`, revision);
   const refreshTests = useAtomRefresh(dojoFileAtom(environmentId, cwd, testsPath));
+  const refreshNotes = useAtomRefresh(dojoFileAtom(environmentId, cwd, notesPath));
   // Reads the solution again when Coach changes it; the query below shows it.
   useAtomValue(
     revisionedQuery(getProjectFileQueryAtom(environmentId, cwd, solutionPath), revision),
@@ -174,6 +182,12 @@ function DojoProblemView({
   const tests = testsFile.text === null ? [] : parseDojoTests(testsFile.text);
   const result = resultFile.text === null ? null : parseDojoResult(resultFile.text);
   const code = solution.data?.contents ?? null;
+  const allNotes = notesFile.text === null ? null : parseDojoNotes(notesFile.text);
+  const notes = (allNotes ?? []).flatMap((note, index): ReadonlyArray<PlacedNote> => {
+    if (note.answer !== undefined || code === null) return [];
+    const at = noteOffset(code, note);
+    return [{ index, note, line: at === null ? null : code.slice(0, at).split("\n").length }];
+  });
   const stale =
     result !== null && code !== null && result.codeRevision !== fileContentRevision(code);
   const title = problem?.title ?? titleFromSlug(slug);
@@ -224,31 +238,68 @@ function DojoProblemView({
     if (formatted.text !== before) replaceWithFormatted(editor, document, formatted.text);
   };
 
-  /** Edits the file as it was read, so fields this tab does not know stay. */
-  const changeTests = async (change: (tests: ReadonlyArray<unknown>) => ReadonlyArray<unknown>) => {
-    const text = testsFile.text;
+  /** Edits the list as it was read, so fields this tab does not know stay. */
+  const changeList = async (
+    relativePath: string,
+    text: string | null,
+    problemTitle: string,
+    change: (list: ReadonlyArray<unknown>) => ReadonlyArray<unknown>,
+  ) => {
     const written = await writeFile({
       environmentId,
       input: {
         cwd,
-        relativePath: testsPath,
+        relativePath,
         contents: `${JSON.stringify(change(JSON.parse(text ?? "[]") as ReadonlyArray<unknown>), null, 2)}\n`,
         ...(text === null ? {} : { ifRevisions: [fileContentRevision(text)] }),
       },
     });
-    refreshTests();
     if (written._tag === "Success") return true;
     toastManager.add({
       type: "error",
-      title: gt`Could not save the test`,
+      title: problemTitle,
       description: thrownErrorMessage(squashAtomCommandFailure(written), m) ?? undefined,
     });
     return false;
+  };
+  const changeTests = async (change: (tests: ReadonlyArray<unknown>) => ReadonlyArray<unknown>) => {
+    const saved = await changeList(testsPath, testsFile.text, gt`Could not save the test`, change);
+    refreshTests();
+    return saved;
   };
   const addTest = (test: Pick<DojoTest, "args" | "expected">) =>
     changeTests((all) => [...all, { by: "me", ...test }]);
   const removeTest = (index: number) =>
     void changeTests((all) => all.filter((_, place) => place !== index));
+
+  const noteRange = (note: DojoNote) => {
+    const document = editor?.getEditState()?.document;
+    const at = document ? noteOffset(document.getText(), note) : null;
+    if (!document || at === null) return null;
+    return { start: document.positionAt(at), end: document.positionAt(at + note.code.length) };
+  };
+  const showNote = (note: DojoNote) => {
+    const range = noteRange(note);
+    if (!editor || !range) return;
+    editor.setSelections([{ ...range, direction: "forward" }]);
+    editor.focus({ lineNumber: range.start.line + 1 });
+  };
+  const answerNote = async ({ index, note }: PlacedNote, answer: DojoAnswer) => {
+    const range = answer === "accepted" ? noteRange(note) : null;
+    if (answer === "accepted" && !range) return;
+    // The answer goes first: a change that lands without it would be offered twice.
+    const saved = await changeList(
+      notesPath,
+      notesFile.text,
+      gt`Could not save your answer`,
+      (all) =>
+        all.map((entry, place) => (place === index ? { ...(entry as object), answer } : entry)),
+    );
+    refreshNotes();
+    if (!saved || answer !== "accepted") return;
+    const now = noteRange(note);
+    if (now) editor?.applyEdits([{ range: now, newText: note.suggest ?? "" }]);
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor draws markers itself and takes them only through its own method
   useEffect(() => {
@@ -264,15 +315,27 @@ function DojoProblemView({
             line === undefined || message === undefined ? [] : [{ line, message }],
           ),
         ];
-    attached.editor.setMarkers(
-      marks.map(({ line, message }) => ({
+    const text = document.getText();
+    const noteMarks = notes.flatMap(({ note }) => {
+      const at = noteOffset(text, note);
+      if (at === null) return [];
+      return {
+        start: document.positionAt(at + Math.max(0, note.code.search(/\S/))),
+        end: document.positionAt(at + note.code.length),
+        severity: "info" as const,
+        message: note.text,
+      };
+    });
+    attached.editor.setMarkers([
+      ...noteMarks,
+      ...marks.map(({ line, message }) => ({
         start: { line: line - 1, character: Math.max(0, lines[line - 1]?.search(/\S/) ?? 0) },
         end: { line: line - 1, character: Number.MAX_SAFE_INTEGER },
-        severity: "error",
+        severity: "error" as const,
         message,
       })),
-    );
-  }, [attached, result, stale]);
+    ]);
+  }, [attached, notes, result, stale]);
 
   const onShortcut = useStableCallback((event: KeyboardEvent) => {
     const { target } = event;
@@ -431,6 +494,14 @@ function DojoProblemView({
         >
           {runProblem}
         </p>
+      ) : null}
+      {notes.length > 0 ? (
+        <DojoNotes
+          notes={notes}
+          canEdit={canWrite && editor !== null}
+          onShow={showNote}
+          onAnswer={(note, answer) => void answerNote(note, answer)}
+        />
       ) : null}
       {problem === null || tests === null ? (
         problemFile.pending || testsFile.pending ? null : (

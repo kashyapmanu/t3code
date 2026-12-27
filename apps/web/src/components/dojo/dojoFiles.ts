@@ -55,9 +55,22 @@ const DojoResult = Schema.Struct({
 });
 export type DojoResult = typeof DojoResult.Type;
 
+/** The agent's note on a piece of the code, which it quotes because line numbers move. */
+const DojoNote = Schema.Struct({
+  code: Schema.NonEmptyString,
+  text: Schema.String,
+  /** What the agent would write there instead. */
+  suggest: Schema.optional(Schema.String),
+  /** Written by this tab, for the agent to read. */
+  answer: Schema.optional(Schema.Literals(["accepted", "declined", "read"])),
+});
+export type DojoNote = typeof DojoNote.Type;
+export type DojoAnswer = NonNullable<DojoNote["answer"]>;
+
 const decodeCurrent = Schema.decodeUnknownOption(Schema.fromJsonString(DojoCurrent));
 const decodeProblem = Schema.decodeUnknownOption(Schema.fromJsonString(DojoProblem));
 const decodeTests = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(DojoTest)));
+const decodeNotes = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(DojoNote)));
 const decodeResult = Schema.decodeUnknownOption(Schema.fromJsonString(DojoResult));
 
 export const parseDojoCurrent = (text: string) =>
@@ -65,6 +78,14 @@ export const parseDojoCurrent = (text: string) =>
 export const parseDojoProblem = (text: string) => Option.getOrNull(decodeProblem(text));
 export const parseDojoTests = (text: string) => Option.getOrNull(decodeTests(text));
 export const parseDojoResult = (text: string) => Option.getOrNull(decodeResult(text));
+
+export const parseDojoNotes = (text: string) => Option.getOrNull(decodeNotes(text));
+
+/** Where a note's code starts, or null when the code no longer says that in exactly one place. */
+export function noteOffset(code: string, note: Pick<DojoNote, "code">): number | null {
+  const at = code.indexOf(note.code);
+  return at < 0 || code.includes(note.code, at + 1) ? null : at;
+}
 
 export function fileText(
   result: AsyncResult.AsyncResult<ProjectReadFileResult, unknown>,
