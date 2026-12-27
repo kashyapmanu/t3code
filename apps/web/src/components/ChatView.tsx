@@ -2653,6 +2653,7 @@ export default function ChatView(props: ChatViewProps) {
   useEffect(() => {
     if (
       embedded ||
+      backgroundThread ||
       !activeThread?.id ||
       terminalUiState.terminalOpen ||
       isMobileViewport ||
@@ -2695,6 +2696,7 @@ export default function ChatView(props: ChatViewProps) {
     };
   }, [
     activeThread?.id,
+    backgroundThread,
     embedded,
     focusComposerStable,
     isCoarsePointer,
@@ -3489,7 +3491,7 @@ export default function ChatView(props: ChatViewProps) {
     copyActiveThreadReferenceStable,
   ]);
 
-  usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
+  usePasteToFocusComposer(embedded || backgroundThread ? null : activeThreadId, composerRef);
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;

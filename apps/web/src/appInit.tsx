@@ -46,7 +46,7 @@ import {
 import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
-import { startThemeBackground } from "./themeBackground";
+import { repaintThemeBackground, startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
@@ -72,6 +72,7 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
+import { startLimitHistory } from "./state/limitHistory";
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
@@ -109,6 +110,10 @@ function startClientAppearance(): void {
     }
     if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
       root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
+    }
+    if (previous?.usageDither !== settings.usageDither) {
+      root.dataset.dither = settings.usageDither ? "on" : "off";
+      repaintThemeBackground();
     }
     if (previous?.appearanceContrast !== settings.appearanceContrast) {
       applyAppearanceContrast(root, settings.appearanceContrast);
@@ -299,6 +304,7 @@ function startThreadOverlayRetention(router: AppRouter): void {
 export function startAppServices(): AppRouter {
   // Ahead of the history: the provider auth code must leave the address before anything reads it.
   startProviderAuthDelivery();
+  startLimitHistory();
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());

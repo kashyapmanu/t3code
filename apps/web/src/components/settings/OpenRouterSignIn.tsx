@@ -12,6 +12,7 @@ import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import { OpenRouterIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { SettingsNote } from "./SettingsNote";
 import { Label } from "../ui/label";
 
 type Phase =
@@ -122,11 +123,7 @@ export function OpenRouterSignIn({
             {gt`Finish`}
           </Button>
         </div>
-        {error && (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <SettingsNote tone="danger">{error}</SettingsNote>}
         <OrPasteKey />
       </form>
     );
@@ -149,11 +146,7 @@ export function OpenRouterSignIn({
           </p>
         )}
       </div>
-      {error && (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <SettingsNote tone="danger">{error}</SettingsNote>}
       <OrPasteKey />
     </div>
   );

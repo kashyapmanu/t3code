@@ -38,7 +38,7 @@ import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
 import { readProject, readThreadShell } from "../../state/entities";
 import { cancelDetachedImage } from "../media/cancelDetachedImage";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
-import { MediaUnavailable } from "../media/MediaUnavailable";
+import { MediaUnavailable, MediaWaitLabel } from "../media/MediaUnavailable";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { markdownImageGallery, markdownImageItems } from "./markdownImageGallery";
@@ -212,7 +212,7 @@ export function ChatMarkdownImageFallback(props: {
         data-markdown-copy={props.copyMarkdown}
         className={cn(
           CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
-          "media-still rounded-md border border-border/40 px-2 py-1 text-xs text-white/65 [--media-still-calm:transparent]",
+          "media-still rounded-md border border-border/40 px-2 py-1 text-xs text-(--media-still-ink)/65 [--media-still-calm:transparent]",
         )}
       >
         <span data-thread-find-ignore>
@@ -341,10 +341,9 @@ export function ChatMarkdownImage(props: {
         data-markdown-copy={props.copyMarkdown}
         className={cn(CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME, CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME)}
         style={props.frameStyle ?? props.style}
-        {...(failed
-          ? { role: "alert" as const }
-          : { role: "status" as const, "aria-label": gt`Loading image` })}
+        {...(failed ? { role: "alert" as const } : { role: "status" as const })}
       >
+        {failed ? null : <MediaWaitLabel>{gt`Loading image`}</MediaWaitLabel>}
         {failed ? (
           <MediaUnavailable name={props.alt} detail={props.unavailableDetail} />
         ) : src !== null ? (

@@ -1,52 +1,100 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 
-import { createDitherMeter, DITHER_SHADES } from "~/lib/ditherMeter";
+import { useClientSettings } from "~/hooks/useSettings";
+import { cellAlpha, DITHER_CELL } from "~/lib/ditherCells";
+import { cn } from "~/lib/utils";
+
+/** How far a bar fades, in cells. A wide one fades longer, so its start never runs flat. */
+const REACH = { bar: 144, wide: 320 } as const;
+const ROWS = 8;
+/** Longer than any bar, so one image draws the whole fill and nothing meets halfway. */
+const LENGTH = 1024;
+/** Drawn above its size, so cells stay square on dense displays. */
+const SCALE = 4;
+
+/** A smooth bar's opacity at its end and its start. Close enough that black never turns gray. */
+const SMOOTH = { end: 0.95, start: 0.6 } as const;
+
+const masks = new Map<number, string>();
+
+/** Anchored to the end, a short bar is the solid part of a long one, and one image serves them all. */
+function ditherMask(reach: number) {
+  const known = masks.get(reach);
+  if (known !== undefined) return known;
+  const canvas = document.createElement("canvas");
+  canvas.width = LENGTH * SCALE;
+  canvas.height = ROWS * SCALE;
+  const context = canvas.getContext("2d");
+  if (context)
+    for (let column = 0; column < LENGTH; column++)
+      for (let row = 0; row < ROWS; row++) {
+        context.globalAlpha = cellAlpha(LENGTH - 1 - column, reach, row, column);
+        context.fillRect(column * SCALE, row * SCALE, SCALE, SCALE);
+      }
+  const mask = context
+    ? `url("${canvas.toDataURL()}") right top / ${LENGTH * DITHER_CELL}px ${ROWS * DITHER_CELL}px repeat-y`
+    : "";
+  masks.set(reach, mask);
+  return mask;
+}
+
+const smoothMask = (reach: number) =>
+  `linear-gradient(to left, rgb(0 0 0 / ${SMOOTH.end}), rgb(0 0 0 / ${SMOOTH.start}) ${reach * DITHER_CELL}px)`;
+
+/** Keeps the whole mark on the bar at both ends. */
+const markLeft = (mark: number) => `clamp(2px, ${mark}%, calc(100% - 2px))`;
 
 export function UsageMeter({
   fill,
   track = false,
-  cellOpacity,
+  wide = false,
+  mark = null,
 }: {
   fill: number;
-  /** Lays a faint checker over the part the solid fill has not reached, following it as it moves. */
   track?: boolean;
-  cellOpacity?: number;
+  wide?: boolean;
+  /** Cuts a small line into the bar at this percent, such as where an even pace would be. */
+  mark?: number | null;
 }) {
-  const svgRef = useRef<SVGSVGElement>(null);
-  const trackRef = useRef<HTMLSpanElement>(null);
-  const meterRef = useRef<ReturnType<typeof createDitherMeter>>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the SVG renderer's frames and observers until unmount
-  useEffect(() => {
-    if (!svgRef.current) return;
-    // Starts empty; the effect below supplies the level.
-    // Clipped rather than moved, so the checker stays put while the edge slides over it.
-    const meter = createDitherMeter(svgRef.current, 0, (width) => {
-      trackRef.current?.style.setProperty("clip-path", `inset(0 0 0 ${width}px)`);
-    });
-    meterRef.current = meter;
-    return () => meter.destroy();
-  }, []);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the level to the SVG renderer, which animates from what it last drew
-  useEffect(() => {
-    meterRef.current?.setFill(fill);
-  }, [fill]);
-
+  const dither = useClientSettings((s) => s.usageDither);
+  const reach = REACH[wide ? "wide" : "bar"];
   return (
     <>
-      {track ? <span ref={trackRef} aria-hidden className="usage-pool-rest" /> : null}
-      <svg
-        ref={svgRef}
-        className="usage-cells"
-        style={{ "--usage-fill": `${fill}%`, opacity: cellOpacity } as CSSProperties}
-        shapeRendering="crispEdges"
-        fill="currentColor"
+      {/* Without a mark the notch's position is unset, so nothing is cut. */}
+      <span
+        aria-hidden
+        className="usage-notched pointer-events-none rounded-[inherit]"
+        style={mark === null ? undefined : ({ "--usage-tick": markLeft(mark) } as CSSProperties)}
       >
-        {DITHER_SHADES.map((opacity) => (
-          <path key={opacity} opacity={opacity} />
-        ))}
-      </svg>
+        <span
+          className={cn(
+            "absolute inset-0 overflow-hidden rounded-[inherit]",
+            track && "bg-current/10",
+          )}
+        >
+          <span
+            className="absolute inset-y-0 left-0 rounded-[inherit] bg-current motion-safe:transition-[width] motion-safe:duration-300 forced-colors:bg-[Highlight]! forced-colors:[mask-image:none]!"
+            style={{
+              // A small amount still gets a cell.
+              width: fill > 0 ? `max(${Math.min(100, fill)}%, ${DITHER_CELL}px)` : 0,
+              mask: dither ? ditherMask(reach) : smoothMask(reach),
+            }}
+          />
+        </span>
+      </span>
+      {mark === null
+        ? null
+        : (["-top-px", "-bottom-px"] as const).map((edge) => (
+            <span
+              key={edge}
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute h-[3px] w-0.5 -translate-x-1/2 rounded-full bg-foreground/70",
+                edge,
+              )}
+              style={{ left: markLeft(mark) }}
+            />
+          ))}
     </>
   );
 }

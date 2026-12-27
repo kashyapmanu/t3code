@@ -122,7 +122,7 @@ export function AccessSettingsSection() {
       {environments.length === 0 ? null : (
         <SettingsSection
           id={ACCESS_SETTINGS_SECTION_ID}
-          title={gt`Settings`}
+          title={gt`All environments`}
           description={gt`A change applies to every environment that is connected and allows it.`}
         >
           {ACCESS_SETTINGS.map(({ id }) => {
@@ -183,7 +183,7 @@ export function AccessSettingsSection() {
                 }
                 control={
                   <Button
-                    size="xs"
+                    size="sm"
                     variant="outline"
                     disabled={linkFailure.retrying}
                     onClick={() => refreshLink(environmentId)}
