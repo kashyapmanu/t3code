@@ -117,9 +117,12 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
         // Above the sidebar, which slides out from under it. The clear border lets the page card's
         // outline show, and the padding keeps the icons centered.
         "relative z-20 hidden w-(--navigation-rail-width) shrink-0 flex-col items-center gap-4 border-r border-transparent bg-sidebar bg-clip-padding pl-px pb-4 text-sidebar-foreground surface-grain md:flex",
-        // The hairline to the list, or to the page once the list is gone. It dissolves
-        // toward the top, clear of the macOS buttons and the artwork. A page card has its own edge, so the line gives way to that.
-        "after:pointer-events-none after:absolute after:top-0 after:-right-px after:bottom-0 after:w-px after:bg-border/60 after:mask-linear-180 after:mask-linear-from-transparent after:mask-linear-from-0 after:mask-linear-to-black after:mask-linear-to-24 [[data-window-buttons]_&]:after:top-(--window-titlebar-height)",
+        // The hairline to the list, or to the page once the list is gone. It starts below the macOS
+        // buttons, and dissolves toward the artwork or a closed window's one sheet. A page card has
+        // its own edge, so the line gives way to that.
+        (backdropVariant || !open) &&
+          "after:mask-linear-180 after:mask-linear-from-transparent after:mask-linear-from-0 after:mask-linear-to-black after:mask-linear-to-24",
+        "after:pointer-events-none after:absolute after:top-0 after:-right-px after:bottom-0 after:w-px after:bg-border/60 [[data-window-buttons]_&]:after:top-(--window-titlebar-height)",
         backdropVariant && "after:top-(--window-titlebar-height)",
         !open && "[[data-page-style=inset]_&]:after:opacity-0",
         // Without a card the closed window is one sheet: the page's plain color, out to the page itself,
