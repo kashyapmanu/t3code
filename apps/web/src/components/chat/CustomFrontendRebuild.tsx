@@ -93,17 +93,6 @@ export function RebuildMissingProject() {
   return project || !loaded ? null : <T>Add your fork as a project to rebuild it from here</T>;
 }
 
-/** The model and its reasoning level on the notice's own line, where that has room for them. */
-export function RebuildInlinePickers() {
-  const model = useRebuildModel();
-  if (!model) return null;
-  return (
-    <span className="flex items-center @max-xl:hidden">
-      <RebuildModelPicker model={model} inline />
-    </span>
-  );
-}
-
 export function RebuildButton(props: {
   readonly installedVersion: string;
   readonly buildVersion: string;
@@ -176,7 +165,7 @@ export function RebuildButton(props: {
     setStarting(false);
   };
   return (
-    <Button size="xs-pill" disabled={!selection || starting} onClick={() => void start()}>
+    <Button size="xs" disabled={!selection || starting} onClick={() => void start()}>
       {starting ? <Spinner size="xs" /> : null}
       <T context="verb, builds the custom frontend again">Rebuild</T>
     </Button>
@@ -189,7 +178,7 @@ export function RebuildDetails(props: {
 }) {
   const model = useRebuildModel();
   return (
-    <div className="space-y-2.5 px-1.5 pt-2.5">
+    <div className="space-y-2.5 pt-2.5">
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 tabular-nums">
         <dt className="text-muted-foreground">
           <T>App</T>
@@ -207,7 +196,7 @@ export function RebuildDetails(props: {
         </T>
       </p>
       {model ? (
-        <div className="flex flex-wrap items-center gap-1.5 @xl:hidden">
+        <div className="flex flex-wrap items-center gap-1.5">
           <RebuildModelPicker model={model} />
         </div>
       ) : null}
@@ -217,16 +206,11 @@ export function RebuildDetails(props: {
 
 function RebuildModelPicker({
   model: { project, settings, providers, entries, entry, selection, setSelection },
-  inline = false,
 }: {
   readonly model: NonNullable<ReturnType<typeof useRebuildModel>>;
-  readonly inline?: boolean;
 }) {
   const instanceId = selection?.instanceId ?? entries[0]?.instanceId ?? ("" as ProviderInstanceId);
   const model = selection?.model ?? "";
-  const triggerClassName = inline
-    ? "max-w-36 text-xs sm:text-xs"
-    : SETTINGS_PICKER_TRIGGER_CLASSNAME;
   return (
     <>
       <ProviderModelPicker
@@ -243,8 +227,8 @@ function RebuildModelPicker({
           { keepHiddenSelection: true },
         )}
         isComposerOwned={false}
-        size={inline ? "xs" : "sm"}
-        triggerClassName={triggerClassName}
+        size="sm"
+        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
         onInstanceModelChange={(nextInstanceId, nextModel) =>
           setSelection(
             selection
@@ -261,8 +245,8 @@ function RebuildModelPicker({
           modelOptions={selection.options ?? []}
           allowPromptInjectedEffort={false}
           includePlanAgent={selectsPlanAgent(selection.options)}
-          size={inline ? "xs" : "sm"}
-          triggerClassName={triggerClassName}
+          size="sm"
+          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
           onModelOptionsChange={(options) =>
             setSelection(createModelSelection(instanceId, model, options))
           }
@@ -279,13 +263,13 @@ export function RebuildSteps({ threadRef }: { readonly threadRef: ScopedThreadRe
   const steps = list?.type === "todo_list" ? list.steps : [];
   if (steps.length === 0) {
     return (
-      <p className="px-1.5 pt-2.5 text-muted-foreground">
+      <p className="pt-2.5 text-muted-foreground">
         <T>The steps show here once the agent has planned them.</T>
       </p>
     );
   }
   return (
-    <ul className="space-y-1.5 px-1.5 pt-2.5">
+    <ul className="space-y-1.5 pt-2.5">
       {steps.map((step) => (
         <li
           key={step.id}

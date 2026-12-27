@@ -24,6 +24,7 @@ import {
 } from "./SidebarAttentionBadge";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+import { SidebarRebuildPill } from "./SidebarRebuildPill";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { useNavigationDestinations, type NavigationDestination } from "./useNavigationDestinations";
@@ -163,6 +164,7 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
           <SidebarProviderUpdatePill />
           <SidebarUpdateArchitectureWarning />
           <SidebarHostPressureWarning />
+          <SidebarRebuildPill />
           <SidebarUpdatePill />
         </SidebarMenu>
         <SidebarMenu>

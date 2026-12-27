@@ -35,7 +35,6 @@ import {
   serverUpdateStageLabel,
 } from "../ServerUpdateAction";
 import { useAutoBalanceUpdateBanner } from "./useAutoBalanceUpdateBanner";
-import { useCustomFrontendStaleBanner } from "./useCustomFrontendStaleBanner";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
 import {
   dismissServerUpdateFailure,
@@ -155,7 +154,6 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     handleDisconnectActiveEnvironment,
   );
   const autoBalanceUpdateBanner = useAutoBalanceUpdateBanner(autoUpdateEnvironments);
-  const customFrontendStaleBanner = useCustomFrontendStaleBanner();
   const versionMismatch = resolveServerConfigVersionMismatch(serverConfig, messages);
   const versionMismatchServerName =
     hasMultipleRegisteredEnvironments && activeThreadEnvironmentId !== null
@@ -312,7 +310,6 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       });
     }
     if (autoBalanceUpdateBanner) items.push(autoBalanceUpdateBanner);
-    if (customFrontendStaleBanner) items.push(customFrontendStaleBanner);
     return items;
   })() as ComposerBannerStackItem[];
 }
