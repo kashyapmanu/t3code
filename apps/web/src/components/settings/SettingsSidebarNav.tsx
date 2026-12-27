@@ -46,7 +46,6 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
-import { PickerRowContent } from "../ui/picker-row-content";
 import {
   SidebarContent,
   SidebarFooter,
@@ -160,7 +159,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
-  const results = searchSettings(query, searchableItems, m);
+  const matches = searchSettings(query, searchableItems, m);
+  const results = [...Map.groupBy(matches, (item) => item.to).values()].flat();
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
   const maxResultIndex = Math.max(results.length - 1, 0);
@@ -407,14 +407,23 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         : undefined
                     }
                   >
+                    {results[index - 1]?.to !== item.to ? (
+                      <div
+                        aria-hidden="true"
+                        className="flex items-center gap-2 px-2 pb-1 pt-3 text-xs text-sidebar-muted-foreground"
+                      >
+                        <SettingsSectionIcon to={item.to} />
+                        <span className="truncate">{m(SETTINGS_SECTION_LABELS[item.to])}</span>
+                      </div>
+                    ) : null}
                     <SidebarMenuButton
+                      aria-label={`${m(item.title)} ${m(SETTINGS_SECTION_LABELS[item.to])}`}
                       id={`settings-search-result-${item.id}`}
                       role="option"
                       aria-selected={index === activeResultIndex}
                       tabIndex={-1}
                       size="sm"
                       isActive={index === activeResultIndex}
-                      className="h-auto min-h-10"
                       onMouseMove={() => {
                         setScrollActiveResult(false);
                         setActiveResultIndex(index);
@@ -422,19 +431,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       onPointerEnter={() => preloadSection(item.to)}
                       onClick={() => handleSearchResultClick(item)}
                     >
-                      <PickerRowContent
-                        icon={<SettingsSectionIcon to={item.to} />}
-                        title={
-                          <span className="truncate text-sm font-medium text-sidebar-foreground">
-                            {m(item.title)}
-                          </span>
-                        }
-                        description={
-                          <span className="truncate text-2xs text-sidebar-muted-foreground/75">
-                            {m(SETTINGS_SECTION_LABELS[item.to])}
-                          </span>
-                        }
-                      />
+                      <span className="truncate">{m(item.title)}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
