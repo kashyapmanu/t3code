@@ -183,6 +183,7 @@ function PreviewPanelShellFrame(
           to instanceof HTMLElement && to.matches("[data-right-panel-toggle]:active") ? to : null;
       }}
       {...(props.workspaceArea ? panelArea : {})}
+      data-page-panel={isInline && !maximized ? "" : undefined}
       data-workspace-focus-key={props.workspaceFocusKey}
       data-workspace-unavailable={collapsible && !open ? "true" : undefined}
       onMouseDown={props.onMouseDown}

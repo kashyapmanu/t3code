@@ -531,13 +531,11 @@ function WorkspaceCard({
   framed,
   flat,
   hasRail,
-  hasWindowButtons,
   children,
 }: {
   readonly framed: boolean;
   readonly flat: boolean;
   readonly hasRail: boolean;
-  readonly hasWindowButtons: boolean;
   readonly children: ReactNode;
 }) {
   return (
@@ -570,37 +568,8 @@ function WorkspaceCard({
         data-workspace-card={framed ? "" : undefined}
       >
         {children}
-        {framed && hasRail && hasWindowButtons && !flat ? <WorkspaceCardNotch /> : null}
       </div>
     </>
-  );
-}
-
-/** Curves the card around the macOS buttons. It holds still in the window while the card slides under it. */
-function WorkspaceCardNotch() {
-  const paint = "fill-sidebar";
-  const line = "stroke-border/60";
-  return (
-    <div aria-hidden className="pointer-events-none max-md:hidden">
-      <svg
-        className="absolute top-0 left-[calc(var(--workspace-notch-end)-var(--navigation-rail-width)-240px)] z-47 h-[47px] w-[252px] [[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-slide [[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--workspace-notch-end)-var(--navigation-rail-width)-var(--sidebar-width)-240px)] [[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--workspace-notch-end)-var(--navigation-rail-width)-var(--sidebar-width)-240px)]"
-        viewBox="0 0 252 47"
-      >
-        <path className={paint} d="M0 0H252A12 12 0 0 0 240 12V34A12 12 0 0 1 228 46H0Z" />
-        <path
-          fill="none"
-          className={line}
-          d="M252 .5A11.5 11.5 0 0 0 240.5 12V34A12.5 12.5 0 0 1 228 46.5H0"
-        />
-      </svg>
-      <svg
-        className="absolute top-[46px] left-0 z-47 size-3 opacity-0 [[data-panel-animations=true]_&]:transition-opacity [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-sidebar-state=collapsed]:not([data-sidebar-drag-state=expanded])_&]:opacity-100 [[data-sidebar-drag-state=collapsed]_&]:opacity-100"
-        viewBox="0 0 12 12"
-      >
-        <path className={paint} d="M0 0H12A12 12 0 0 0 0 12Z" />
-        <path fill="none" className={line} d="M12 .5A11.5 11.5 0 0 0 .5 12" />
-      </svg>
-    </div>
   );
 }
 
@@ -676,6 +645,7 @@ export function AppSidebarLayout({
         framed={showSidebar}
         rail={hasRail}
         data-page-style={pageStyle}
+        data-title-strip={isElectron && pageStyle === "inset" ? "" : undefined}
         data-window-buttons={hasWindowButtons ? "" : undefined}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
         storageKey="chat_thread_sidebar_open"
@@ -714,12 +684,7 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
-        <WorkspaceCard
-          framed={showSidebar}
-          flat={pageStyle === "flat"}
-          hasRail={hasRail}
-          hasWindowButtons={hasWindowButtons}
-        >
+        <WorkspaceCard framed={showSidebar} flat={pageStyle === "flat"} hasRail={hasRail}>
           {children}
         </WorkspaceCard>
         <BackgroundThreadAnnouncer />
