@@ -54,6 +54,7 @@ import {
   MessagesSquare,
   NotebookPen,
   Plus,
+  Swords,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
@@ -194,6 +195,8 @@ export interface RightPanelTabsProps {
   onAddSideChat?: (() => void) | undefined;
   /** Absent on pages that are not a thread. */
   onAddScratchpad?: (() => void) | undefined;
+  /** Absent where the project has no Dojo folder. */
+  onAddDojo?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -395,6 +398,8 @@ function RightPanelEmptyState(props: {
   onAddSideChat?: (() => void) | undefined;
   /** Absent on pages that are not a thread. */
   onAddScratchpad?: (() => void) | undefined;
+  /** Absent where the project has no Dojo folder. */
+  onAddDojo?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -507,6 +512,19 @@ function RightPanelEmptyState(props: {
             available: true,
             disabledReason: "",
             onClick: props.onAddScratchpad,
+          },
+        ]
+      : []),
+    ...(props.onAddDojo
+      ? [
+          {
+            label: msg("Dojo"),
+            description: msg("Write a solution and run it against tests."),
+            icon: Swords,
+            shortcut: "J",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddDojo,
           },
         ]
       : []),
@@ -692,6 +710,8 @@ function surfaceTitle(
       return resolve(msg("Subagents"));
     case "scratchpad":
       return resolve(msg("Scratchpad"));
+    case "dojo":
+      return resolve(msg("Dojo"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -811,6 +831,8 @@ function SurfaceIcon({
       );
     case "scratchpad":
       return <NotebookPen className="size-3 shrink-0" />;
+    case "dojo":
+      return <Swords className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -1505,6 +1527,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddDojo
+      ? [
+          {
+            label: msg("Dojo"),
+            icon: Swords,
+            shortcut: "J",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddDojo,
+          },
+        ]
+      : []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -2136,6 +2170,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             onAddScratchpad={props.onAddScratchpad}
+            onAddDojo={props.onAddDojo}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

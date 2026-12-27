@@ -1,0 +1,111 @@
+import type { ProjectReadFileResult } from "@t3tools/contracts/project";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+
+/** The Dojo folder belongs to the project; its `run.mjs` and README define these files. */
+export const DOJO_CURRENT_PATH = "dojo/current.json";
+export const DOJO_PROBLEMS_PATH = "dojo/problems";
+export const dojoProblemPath = (slug: string) => `${DOJO_PROBLEMS_PATH}/${slug}`;
+
+/** A problem's name goes into a shell command, so nothing else is accepted. */
+const DojoSlug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/));
+export const isDojoSlug = Schema.is(DojoSlug);
+
+const DojoCurrent = Schema.Struct({ problem: Schema.NullOr(DojoSlug) });
+
+const DojoProblem = Schema.Struct({
+  title: Schema.String,
+  /** One name for each input, in order. */
+  params: Schema.optional(Schema.Array(Schema.String)),
+  /** Set for a problem that designs a class instead of one method. */
+  class: Schema.optional(Schema.String),
+});
+export type DojoProblem = typeof DojoProblem.Type;
+
+const DojoTest = Schema.Struct({
+  name: Schema.optional(Schema.NullOr(Schema.String)),
+  by: Schema.optional(Schema.NullOr(Schema.String)),
+  args: Schema.Array(Schema.Unknown),
+  expected: Schema.Unknown,
+  accept: Schema.optional(Schema.Array(Schema.Unknown)),
+});
+export type DojoTest = typeof DojoTest.Type;
+
+const DojoResultTest = Schema.Struct({
+  args: Schema.Array(Schema.Unknown),
+  expected: Schema.Unknown,
+  status: Schema.Literals(["pass", "fail", "error", "timeout", "skipped"]),
+  actual: Schema.optional(Schema.Unknown),
+  message: Schema.optional(Schema.String),
+  line: Schema.optional(Schema.Int),
+  output: Schema.optional(Schema.String),
+});
+export type DojoResultTest = typeof DojoResultTest.Type;
+
+const DojoResult = Schema.Struct({
+  runId: Schema.NullOr(Schema.String),
+  codeRevision: Schema.String,
+  status: Schema.Literals(["done", "compile", "error"]),
+  message: Schema.optional(Schema.String),
+  errors: Schema.optional(
+    Schema.Array(Schema.Struct({ line: Schema.Int, message: Schema.String })),
+  ),
+  tests: Schema.Array(DojoResultTest),
+});
+export type DojoResult = typeof DojoResult.Type;
+
+const decodeCurrent = Schema.decodeUnknownOption(Schema.fromJsonString(DojoCurrent));
+const decodeProblem = Schema.decodeUnknownOption(Schema.fromJsonString(DojoProblem));
+const decodeTests = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(DojoTest)));
+const decodeResult = Schema.decodeUnknownOption(Schema.fromJsonString(DojoResult));
+
+export const parseDojoCurrent = (text: string) =>
+  Option.getOrNull(decodeCurrent(text))?.problem ?? null;
+export const parseDojoProblem = (text: string) => Option.getOrNull(decodeProblem(text));
+export const parseDojoTests = (text: string) => Option.getOrNull(decodeTests(text));
+export const parseDojoResult = (text: string) => Option.getOrNull(decodeResult(text));
+
+export function fileText(
+  result: AsyncResult.AsyncResult<ProjectReadFileResult, unknown>,
+): string | null {
+  const file = AsyncResult.getOrElse(result, () => null);
+  return file === null || file.exists === false ? null : file.contents;
+}
+
+export const dojoParams = (problem: DojoProblem, tests: ReadonlyArray<DojoTest>) =>
+  problem.class !== undefined
+    ? ["calls", "inputs"]
+    : (problem.params ?? (tests[0]?.args ?? []).map((_, index) => `input ${index + 1}`));
+
+/** A result belongs to a test for as long as the test asks the same thing. */
+const testKey = (test: Pick<DojoTest, "args" | "expected">) =>
+  JSON.stringify([test.args, test.expected]);
+
+export function resultsByTest(
+  tests: ReadonlyArray<DojoTest>,
+  result: DojoResult | null,
+): ReadonlyArray<DojoResultTest | null> {
+  const results = new Map(result?.tests.map((test) => [testKey(test), test]));
+  return tests.map((test) => results.get(testKey(test)) ?? null);
+}
+
+/** Tests are typed the way LeetCode shows them, which is JSON. */
+export function parseTestValue(text: string): { readonly value: unknown } | null {
+  try {
+    return { value: JSON.parse(text) as unknown };
+  } catch {
+    return null;
+  }
+}
+
+export const formatTestValue = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(formatTestValue).join(", ")}]`
+    : (JSON.stringify(value) ?? "null");
+
+export const titleFromSlug = (slug: string) =>
+  slug.replace(
+    /(^|-)([a-z0-9])/g,
+    (_, dash: string, letter: string) => `${dash === "" ? "" : " "}${letter.toUpperCase()}`,
+  );

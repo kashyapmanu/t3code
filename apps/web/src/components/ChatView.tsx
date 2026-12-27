@@ -19,6 +19,7 @@ import { ThreadContextDropOverlay, WorkspaceFileDropOverlay } from "./chat/Timel
 import { threadContextDropZoneProps } from "./chat/threadContextDrag";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
+import { useDojoAvailable } from "./dojo/dojoState";
 import {
   announcedRun,
   isDetailBehindShell,
@@ -2148,6 +2149,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
+  const dojoAvailable = useDojoAvailable(environmentId, activeWorkspaceRoot);
   const activeTerminalLaunchContext =
     terminalUiLaunchContext?.threadId === activeThreadId ? terminalUiLaunchContext : null;
   const liveIsGitRepo = gitStatusQuery.data?.isRepo;
@@ -5033,6 +5035,11 @@ export default function ChatView(props: ChatViewProps) {
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           onAddScratchpad={() => useRightPanelStore.getState().open(activeThreadRef, "scratchpad")}
+          onAddDojo={
+            dojoAvailable
+              ? () => useRightPanelStore.getState().open(activeThreadRef, "dojo")
+              : undefined
+          }
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}

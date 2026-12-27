@@ -28,6 +28,7 @@ import {
   getProjectFileQueryAtom,
   getUnsavedProjectFile,
   hasUnsavedProjectFile,
+  optimisticFileAtom,
   updateUnsavedProjectFile,
 } from "./projectFilesQueryState";
 
@@ -211,6 +212,8 @@ function isChangedOnDisk(result: AtomCommandResult<unknown, unknown>): boolean {
   return isProjectWriteFileError(error) && error.failure === "changed_on_disk";
 }
 
+const SAVE_NOW_TIMEOUT_MS = 10_000;
+
 function fileSaveKey({ environmentId, cwd, relativePath }: FileSaveTarget): string {
   return `${environmentId}\u0000${cwd}\u0000${relativePath}`;
 }
@@ -309,6 +312,30 @@ export function useFileSaveSession(
 
 export function changeFileSaveSession(target: FileSaveTarget, contents: string): void {
   fileSaveSessions.change(target, contents);
+}
+
+/** Saves the file's draft without the debounce. False when it is still unsaved, as after a conflict. */
+export async function saveFileNow(
+  target: FileSaveTarget,
+  onPendingChange: FilePendingListener,
+): Promise<boolean> {
+  const { environmentId, cwd, relativePath } = target;
+  const isSaved = () => getUnsavedProjectFile(environmentId, cwd, relativePath) === null;
+  if (isSaved()) return true;
+  await new Promise<void>((resolve) => {
+    const atom = optimisticFileAtom(environmentId, cwd, relativePath);
+    const finish = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const timer = setTimeout(finish, SAVE_NOW_TIMEOUT_MS);
+    const unsubscribe = appAtomRegistry.subscribe(atom, (file) => {
+      if (file?.saved !== false || file.changedOnDisk) finish();
+    });
+    fileSaveSessions.save(target, onPendingChange);
+  });
+  return isSaved();
 }
 
 /** The person decided that their text wins, whatever the file holds by now. The question stays until the answer. */

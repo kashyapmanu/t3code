@@ -1,3 +1,4 @@
+import { useDojoAvailable } from "./dojo/dojoState";
 import { SubagentIcon } from "~/icons/lucideReplacement";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -84,6 +85,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  SwordsIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -557,6 +559,12 @@ function OpenCommandPaletteDialog(props: {
           project.id === activeCopyThreadOrDraft.projectId,
       )
     : undefined;
+  const copyWorkspaceRoot =
+    activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null;
+  const dojoAvailable = useDojoAvailable(
+    activeCopyThreadOrDraft?.environmentId ?? null,
+    copyWorkspaceRoot,
+  );
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const serverConfigs = useServerConfigs();
   const activeThreadServerConfig = serverConfigs.get(
@@ -568,8 +576,7 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
     panelRef: referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
-    workspaceRoot:
-      activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
+    workspaceRoot: copyWorkspaceRoot,
     thread:
       pathname === "/pull-requests" || pathname === "/issues" || !activeThread
         ? null
@@ -1829,6 +1836,18 @@ function OpenCommandPaletteDialog(props: {
         useRightPanelStore.getState().open(referencePanelRef, "scratchpad");
       },
     });
+    if (dojoAvailable) {
+      actionItems.push({
+        kind: "action",
+        value: "action:open-dojo",
+        searchTerms: ["dojo", "practice", "problem", "code", "java", "tests", "panel"],
+        title: gt`Open Dojo`,
+        icon: <SwordsIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          useRightPanelStore.getState().open(referencePanelRef, "dojo");
+        },
+      });
+    }
   }
 
   if (activeThread !== null && canShareActiveThreadWithGuest) {

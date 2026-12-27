@@ -155,6 +155,19 @@ A new scratchpad starts in the language you picked last. Pick **Auto** to detect
 
 Your text is never saved. It stays while you switch tabs and threads. Closing the tab clears it, but **Reopen Closed Tab** brings back the text and language of the last scratchpad you closed with text in it. Reloading the app forgets everything.
 
+## Dojo
+
+Dojo is a place to practise coding problems next to the chat. You and your agent share it: ask for a problem in the chat, write your solution in the tab, and run it against tests. Dojo runs Java solutions.
+
+It appears in the right panel's **+** menu for projects with a `dojo/current.json` file.
+
+- **Run** (`Mod+Enter`) saves your code and runs every test. A failed test opens to show the input, the expected value, what you got, and anything your code printed. Each test stops after 5 seconds.
+- **Add test** adds your own. Your agent can add tests too, and you both see the same results.
+- **Ask about my code** puts a question in the message box, so you can finish it before you send it. To ask about certain lines, select them and leave a comment, as in a file.
+- Your code is saved in the project as you type. If your agent changed it at the same time, Dojo asks which version to keep.
+
+Tests run on the machine that hosts the project, and need Node.js and a Java JDK there.
+
 ## Side chats
 
 Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.

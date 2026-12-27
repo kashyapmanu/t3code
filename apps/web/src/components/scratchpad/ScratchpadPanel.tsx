@@ -42,7 +42,8 @@ import scratchpadEditorCss from "./scratchpadEditor.css?inline";
 import { scratchpadLanguage, type ScratchpadLanguageId } from "./scratchpadLanguages";
 import { lastScratchpadLanguage, rememberScratchpadLanguage } from "./scratchpadLanguagePreference";
 import { EMPTY_SCRATCHPAD, useScratchpadStore } from "./scratchpadStore";
-import { caretAfterFormat, changedLines, messageText, textStats } from "./scratchpadText";
+import { replaceWithFormatted } from "./replaceWithFormatted";
+import { messageText, textStats } from "./scratchpadText";
 import { ScratchpadToolbar } from "./ScratchpadToolbar";
 
 type PadEditor = Editor<"file", undefined, undefined>;
@@ -290,21 +291,7 @@ function ScratchpadSurface({
     if (result.text === before) return;
     const viewport = areaRef.current?.firstElementChild;
     const scrollTop = viewport?.scrollTop ?? 0;
-    const selection = editor.getViewState().selections?.at(-1);
-    const caret = selection
-      ? document.offsetAt(selection.direction === -1 ? selection.start : selection.end)
-      : null;
-    const change = changedLines(before, result.text);
-    editor.applyEdits([
-      {
-        range: { start: document.positionAt(change.start), end: document.positionAt(change.end) },
-        newText: change.text,
-      },
-    ]);
-    if (caret !== null) {
-      const at = document.positionAt(caretAfterFormat(before, caret, document.getText()));
-      editor.setSelections([{ start: at, end: at, direction: "none" }]);
-    }
+    replaceWithFormatted(editor, document, result.text);
     viewport?.scrollTo({ top: scrollTop });
   };
 

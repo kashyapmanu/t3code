@@ -51,6 +51,7 @@ const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
+const DojoPanel = lazyPanel(() => import("../dojo/DojoPanel"));
 const ScratchpadPanel = lazyPanel(() => import("../scratchpad/ScratchpadPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
@@ -248,10 +249,10 @@ function FilePanel(
   );
 }
 
-function ScratchpadSurface({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+function useAddToMessage(threadRef: ScopedThreadRef) {
   const gt = useGT();
   const composerRef = useComposerHandleContext();
-  const addToMessage = (text: string) => {
+  return (text: string) => {
     const composer = composerRef?.current;
     const written = composer?.getSendContext().prompt ?? "";
     const separator =
@@ -271,7 +272,23 @@ function ScratchpadSurface({ threadRef }: { readonly threadRef: ScopedThreadRef 
     // A maximized panel hides the message box that takes focus next.
     useRightPanelStore.getState().setMaximized(threadRef, false);
   };
-  return <ScratchpadPanel threadRef={threadRef} onAddToMessage={addToMessage} />;
+}
+
+function ScratchpadSurface({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  return <ScratchpadPanel threadRef={threadRef} onAddToMessage={useAddToMessage(threadRef)} />;
+}
+
+function DojoSurface(props: RightPanelSurfaceContentProps) {
+  return (
+    <DojoPanel
+      environmentId={props.environmentId}
+      projectId={props.files.projectId}
+      cwd={props.files.workspaceRoot}
+      composerDraftTarget={props.composerDraftTarget}
+      workspaceMutationId={props.workspaceMutationId}
+      onAddToMessage={useAddToMessage(props.threadRef)}
+    />
+  );
 }
 
 function SelectedSurface(props: RightPanelSurfaceContentProps) {
@@ -437,6 +454,8 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
     case "scratchpad":
       return <ScratchpadSurface key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+    case "dojo":
+      return <DojoSurface key={scopedThreadKey(threadRef)} {...props} />;
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (
