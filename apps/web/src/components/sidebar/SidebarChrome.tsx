@@ -4,6 +4,7 @@ import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 
+import { isElectron } from "../../env";
 import { useGitHubActivityEnabled } from "../../githubActivityPreferences";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { isHomeDraftOpen } from "../../homeDraft";
@@ -60,8 +61,10 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       className={cn(
         // The right padding keeps a badge clear of the buttons that float over this row.
         "relative flex h-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset))] shrink-0 flex-row items-center gap-2 pr-3 md:pr-(--sidebar-toggle-clearance) md:[[data-window-buttons]_&]:pr-3",
-        // Levels the search row with the header of a page card that starts below the macOS buttons.
-        "md:[[data-window-buttons]_&]:-mb-1",
+        // Levels the search row with the first tile of the navigation rail, below the artwork if there is any.
+        backdropVariant
+          ? "md:mb-3 md:[[data-window-buttons]_&]:mb-2"
+          : "md:[[data-window-buttons]_&]:-mb-1",
         isElectron && "drag-region",
       )}
     >
@@ -130,8 +133,6 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
         BRAND_INSET_CLASS,
         "relative z-10 hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
-        // It would slide away under those buttons, so it fades on the way.
-        "[[data-window-buttons][data-sidebar-state=collapsed]_&]:opacity-0 [[data-panel-animations=true]_&]:transition-opacity [[data-panel-animations=true]_&]:duration-(--panel-animation-duration)",
       )}
       onClick={(event) => {
         // Modified clicks open another tab or window.
@@ -163,7 +164,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
-/** The phone sidebar's row of pages. Wider windows have the navigation rail instead. */
+/** The row of pages at the sidebar's bottom: on phones, and wherever the navigation rail is off. */
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigateToMainApp = useNavigateToMainApp();
   const { setOpenMobile } = useSidebarMobile();
@@ -216,9 +217,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 });
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
-  const { isMobile } = useSidebarMobile();
+  const { hasRail } = useSidebarMobile();
   const [showsActivity] = useGitHubActivityEnabled();
-  if (!isMobile) {
+  if (hasRail) {
     return showsActivity ? (
       <SidebarFooter>
         <SidebarGitHubActivity />
@@ -232,8 +233,11 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
+      {/* Outside the drag region, so the calendar keeps its hover and clicks. */}
       <SidebarGitHubActivity />
-      <SidebarUtilityMenu />
+      <div className={cn(isElectron && "drag-region")}>
+        <SidebarUtilityMenu />
+      </div>
     </SidebarFooter>
   );
 });

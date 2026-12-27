@@ -143,7 +143,7 @@ export function SidebarUpdateArchitectureWarning() {
 function SidebarUpdateArchitectureWarningContent() {
   const state = useDesktopUpdateState();
   const messages = useMessages();
-  const isMobile = useSidebarMobile().isMobile;
+  const { hasRail } = useSidebarMobile();
   const placement = useSidebarStatusPopupPlacement();
   const visible = shouldShowArm64IntelBuildWarning(state);
   const description =
@@ -151,7 +151,7 @@ function SidebarUpdateArchitectureWarningContent() {
 
   if (!visible || !description) return null;
 
-  if (isMobile) {
+  if (!hasRail) {
     return (
       <Alert variant="warning">
         <TriangleAlertIcon />

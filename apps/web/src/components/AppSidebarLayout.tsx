@@ -36,6 +36,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { cn, isMacPlatform } from "../lib/utils";
 import { readPagePanelRef } from "../state/pagePanel";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { useNavigationPosition, usePageStyle } from "../workspaceLayoutPreference";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
@@ -73,6 +74,7 @@ import {
   SidebarTrigger,
   useMobileSidebarSheetMounted,
   useSidebar,
+  useSidebarMobile,
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -288,7 +290,7 @@ function registerThreadUndoCommands(
               terminalFocus: isTerminalFocused(),
               previewFocus: isPreviewFocused(),
               ...readRoutePanelsOpen(router),
-              // A closed phone sidebar hides the notice, so text fields keep their own undo.
+              // A closed sidebar without the rail hides the notice, so text fields keep their own undo.
               editableFocus:
                 isEditableFocused(event.target) &&
                 !(readNoticeVisible() && threadUndoClaimsShortcut()),
@@ -322,7 +324,7 @@ function registerThreadUndoCommands(
 
 /** Keyboard and menu commands that live as long as the app shell. */
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
-  // The rail always shows the notice. Without one, the provider mirrors the sidebar's visibility
+  // The rail always shows the notice. Without it, the provider mirrors the sidebar's visibility
   // onto its wrapper, so the committed state is readable when a key arrives.
   const readNoticeVisible = () => {
     const wrapper = shellElement.closest('[data-slot="sidebar-wrapper"]');
@@ -372,9 +374,11 @@ function SidebarControl({
   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
   const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { isMobile, toggleSidebar } = useSidebar();
+  const { toggleSidebar } = useSidebar();
+  const { hasRail } = useSidebarMobile();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
+  const showsAttention = !hasRail && !isSidebarVisible;
   const attentionId = useId();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
@@ -442,7 +446,7 @@ function SidebarControl({
       ref={appShellCommandsRef}
       className={cn(
         "pointer-events-none fixed top-[calc(env(titlebar-area-y,0px)+var(--workspace-inset))] z-50 flex h-(--workspace-topbar-height) items-center left-(--workspace-controls-left) gap-0.5",
-        "[[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+        "[[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-slide",
         // Open, it sits at the sidebar's right edge over the new-thread button; closed, it
         // slides back over the rail. A resize drag sets --sidebar-width here live. Beside the
         // macOS buttons it never moves.
@@ -463,7 +467,7 @@ function SidebarControl({
                   isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
                 )}
                 aria-label={gt`Toggle main sidebar`}
-                {...(isMobile ? { "aria-describedby": attentionId } : {})}
+                {...(showsAttention ? { "aria-describedby": attentionId } : {})}
               />
             }
             label={
@@ -473,8 +477,8 @@ function SidebarControl({
             }
             side="bottom"
           />
-          {/* Phones have no navigation rail, so there the toggle carries the count. */}
-          {isMobile && !isSidebarVisible ? <ToggleAttention id={attentionId} /> : null}
+          {/* Without the navigation rail, the toggle carries the count. */}
+          {showsAttention ? <ToggleAttention id={attentionId} /> : null}
         </span>
       ) : null}
       {showSidebar && hasWindowButtons ? (
@@ -525,9 +529,15 @@ function HistoryControls({ variant }: { readonly variant: "media-navigation" | "
 // Holds whichever page is open, so the card stays in place while pages change inside it.
 function WorkspaceCard({
   framed,
+  flat,
+  hasRail,
+  hasWindowButtons,
   children,
 }: {
   readonly framed: boolean;
+  readonly flat: boolean;
+  readonly hasRail: boolean;
+  readonly hasWindowButtons: boolean;
   readonly children: ReactNode;
 }) {
   return (
@@ -542,15 +552,55 @@ function WorkspaceCard({
         className={cn(
           "flex min-w-0 flex-1",
           framed && [
-            "md:mt-(--workspace-card-top) md:mb-(--workspace-inset) md:me-(--workspace-inset) md:overflow-clip md:rounded-xl md:bg-background md:shadow-sm/5 md:ring-1 md:ring-border/60",
-            "[[data-panel-animations=true]_&]:transition-[margin-top] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+            "md:relative md:my-(--workspace-inset) md:me-(--workspace-inset) md:overflow-clip md:bg-background",
+            flat
+              ? [
+                  // One line parts the page from the list, and leaves with it. The rail draws its own.
+                  "md:before:pointer-events-none md:before:absolute md:before:inset-y-0 md:before:left-0 md:before:z-46 md:before:w-px md:before:bg-border/60 [[data-panel-animations=true]_&]:before:transition-opacity [[data-panel-animations=true]_&]:before:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:before:ease-slide",
+                  "[[data-sidebar-state=collapsed]:not([data-sidebar-drag-state=expanded])_&]:before:opacity-0 [[data-sidebar-drag-state=collapsed]_&]:before:opacity-0",
+                ]
+              : [
+                  "md:rounded-xl md:after:pointer-events-none md:after:absolute md:after:inset-0 md:after:z-46 md:after:rounded-xl md:after:inset-ring-1 md:after:inset-ring-border/60",
+                  // An open sidebar or the rail is the gap on its side. A drag shows its outcome before release.
+                  !hasRail &&
+                    "md:[[data-sidebar-state=collapsed]:not([data-sidebar-drag-state=expanded])_&]:ms-(--workspace-inset) md:[[data-sidebar-drag-state=collapsed]_&]:ms-(--workspace-inset) [[data-panel-animations=true]_&]:transition-[margin] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-slide",
+                ],
           ],
         )}
         data-workspace-card={framed ? "" : undefined}
       >
         {children}
+        {framed && hasRail && hasWindowButtons && !flat ? <WorkspaceCardNotch /> : null}
       </div>
     </>
+  );
+}
+
+/** Curves the card around the macOS buttons. It holds still in the window while the card slides under it. */
+function WorkspaceCardNotch() {
+  const paint = "fill-sidebar";
+  const line = "stroke-border/60";
+  return (
+    <div aria-hidden className="pointer-events-none max-md:hidden">
+      <svg
+        className="absolute top-0 left-[calc(var(--workspace-notch-end)-var(--navigation-rail-width)-240px)] z-47 h-[47px] w-[252px] [[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-slide [[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--workspace-notch-end)-var(--navigation-rail-width)-var(--sidebar-width)-240px)] [[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--workspace-notch-end)-var(--navigation-rail-width)-var(--sidebar-width)-240px)]"
+        viewBox="0 0 252 47"
+      >
+        <path className={paint} d="M0 0H252A12 12 0 0 0 240 12V34A12 12 0 0 1 228 46H0Z" />
+        <path
+          fill="none"
+          className={line}
+          d="M252 .5A11.5 11.5 0 0 0 240.5 12V34A12.5 12.5 0 0 1 228 46.5H0"
+        />
+      </svg>
+      <svg
+        className="absolute top-[46px] left-0 z-47 size-3 opacity-0 [[data-panel-animations=true]_&]:transition-opacity [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-sidebar-state=collapsed]:not([data-sidebar-drag-state=expanded])_&]:opacity-100 [[data-sidebar-drag-state=collapsed]_&]:opacity-100"
+        viewBox="0 0 12 12"
+      >
+        <path className={paint} d="M0 0H12A12 12 0 0 0 0 12Z" />
+        <path fill="none" className={line} d="M12 .5A11.5 11.5 0 0 0 .5 12" />
+      </svg>
+    </div>
   );
 }
 
@@ -585,7 +635,10 @@ export function AppSidebarLayout({
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
-  const navigationRailWidth = NAVIGATION_RAIL_WIDTH_REM * interfaceFontSize;
+  const [pageStyle] = usePageStyle();
+  const [navigationPosition] = useNavigationPosition();
+  const hasRail = showSidebar && navigationPosition === "left";
+  const navigationRailWidth = hasRail ? NAVIGATION_RAIL_WIDTH_REM * interfaceFontSize : 0;
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(
     viewportWidth - navigationRailWidth,
     sidebarMinimumWidth,
@@ -621,6 +674,8 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         framed={showSidebar}
+        rail={hasRail}
+        data-page-style={pageStyle}
         data-window-buttons={hasWindowButtons ? "" : undefined}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
         storageKey="chat_thread_sidebar_open"
@@ -629,7 +684,7 @@ export function AppSidebarLayout({
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe onWidthChange={setBrandWidth} />
-            <NavigationRail threadsHidden={settingsTakeover} />
+            {hasRail ? <NavigationRail threadsHidden={settingsTakeover} /> : null}
             <Sidebar
               side="left"
               collapsible="offcanvas"
@@ -659,7 +714,14 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
-        <WorkspaceCard framed={showSidebar}>{children}</WorkspaceCard>
+        <WorkspaceCard
+          framed={showSidebar}
+          flat={pageStyle === "flat"}
+          hasRail={hasRail}
+          hasWindowButtons={hasWindowButtons}
+        >
+          {children}
+        </WorkspaceCard>
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} hasWindowButtons={hasWindowButtons} />

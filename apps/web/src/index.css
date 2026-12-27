@@ -165,6 +165,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* From the window's top edge to the card. */
   --workspace-card-top: var(--workspace-inset);
   --navigation-rail-width: 0px;
+  /* From the window's left edge to the page while the sidebar is closed. */
+  --workspace-page-start: 0px;
   --workspace-topbar-height: var(--window-titlebar-height);
   --workspace-controls-top: 0px;
   --workspace-titlebar-control-size: 2rem;
@@ -230,25 +232,41 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --workspace-card-top: var(--workspace-inset);
     --workspace-controls-top: calc(env(titlebar-area-y, 0px) + var(--workspace-card-top));
     --workspace-controls-right: calc(var(--window-controls-right) + var(--workspace-inset));
-    --navigation-rail-width: 3rem;
+    --workspace-page-start: var(--workspace-inset);
   }
 }
 
-/* Without the sidebar the page card would cut through the macOS buttons. They keep their row to
-   themselves, and the whole card, header included, starts below it. */
-[data-workspace-frame][data-window-buttons]:is(
-    [data-sidebar-state="collapsed"]:not([data-sidebar-drag-state="expanded"]),
-    [data-sidebar-drag-state="collapsed"]
-  ) {
+[data-workspace-frame][data-page-style="flat"] {
   @variant md {
-    --workspace-card-top: var(--window-titlebar-height);
-    --workspace-titlebar-content-start: var(--workspace-gutter-start);
+    --workspace-inset: 0px;
   }
 }
 
-/* The page's buttons are fixed to the window, so they follow the card on their own. */
-[data-workspace-frame][data-panel-animations="true"] [data-workspace-titlebar-controls] {
-  transition: top var(--panel-animation-duration) var(--ease-out);
+[data-workspace-frame][data-rail] {
+  @variant md {
+    --navigation-rail-width: 3rem;
+    --workspace-page-start: var(--navigation-rail-width);
+  }
+}
+
+/* The macOS buttons, the sidebar toggle, Back and Forward end at the notch. Without the sidebar the
+   page's header follows them on the same row. */
+[data-workspace-frame][data-window-buttons] {
+  @variant md {
+    --workspace-notch-end: calc(
+      var(--workspace-controls-left) + 3 * var(--workspace-titlebar-control-size) + 0.625rem
+    );
+    --workspace-titlebar-content-start: calc(
+      var(--workspace-notch-end) + 0.25rem - var(--workspace-page-start)
+    );
+
+    /* The card curves up beside them here, so its header needs room inside that edge. */
+    &[data-rail][data-page-style="inset"] {
+      --workspace-titlebar-content-start: calc(
+        var(--workspace-notch-end) + 0.875rem - var(--workspace-page-start)
+      );
+    }
+  }
 }
 
 /* The font tokens are declared outside the inline theme so utilities reference
@@ -283,6 +301,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* For what is already in view and moves to a new place, such as the page when the sidebar closes.
+     It sets off gently: at 200ms an ease-out covers most of the way in the first frames. */
+  --ease-slide: cubic-bezier(0.4, 0, 0.1, 1);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
@@ -3067,6 +3088,11 @@ code {
 ) {
   outline: 2px solid var(--contrast-ring);
   outline-offset: -2px;
+}
+/* A settings title takes the focus so Tab and screen readers go on from it. It is no control, so it
+   shows no ring. */
+:is([data-settings-page-title], [data-settings-detail-title]):focus {
+  outline: none;
 }
 
 .messages-timeline-scroll:focus-visible {

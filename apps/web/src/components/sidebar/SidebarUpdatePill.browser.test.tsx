@@ -224,6 +224,7 @@ describe("NavigationRail in a short window", () => {
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
     await using screen = await render(
       <SidebarProvider
+        rail
         framed
         defaultOpen={false}
         data-window-buttons=""

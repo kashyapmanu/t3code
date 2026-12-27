@@ -58,14 +58,14 @@ const SHORT_SUMMARY = {
 };
 
 /**
- * An undo button on the navigation rail. On phones the summary beside it fills the free space
- * in the footer's utility row. Neither moves or covers the list.
+ * An undo button on the navigation rail. In the sidebar footer's utility row the summary beside it
+ * fills the free space. Neither moves or covers the list.
  */
 export function SidebarThreadUndoNotice() {
   const notice = useThreadUndoNotice((state) => state.notice);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const m = useMessages();
-  const { isMobile } = useSidebarMobile();
+  const { hasRail } = useSidebarMobile();
   // Short enough to fit beside the utility icons; screen readers hear the full summary.
   const summary = notice ? m(SHORT_SUMMARY[notice.action]({ count: notice.count })) : null;
 
@@ -75,7 +75,7 @@ export function SidebarThreadUndoNotice() {
   const text = summary ?? shownSummary;
   if (!text) return null;
 
-  if (!isMobile) {
+  if (hasRail) {
     const label = `${text} ${threadUndoLabel(keybindings, m)}`;
     return (
       <SidebarMenuItem

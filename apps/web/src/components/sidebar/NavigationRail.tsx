@@ -99,8 +99,8 @@ export const NavigationRail = memo(function NavigationRail(props: {
   /** Another list stands in the thread list's place. */
   readonly threadsHidden: boolean;
 }) {
-  // Phones keep these in the sidebar sheet's footer.
-  return useSidebarMobile().isMobile ? null : <NavigationRailContent {...props} />;
+  // Phones keep these in the sidebar sheet's footer, whatever the setting.
+  return useSidebarMobile().hasRail ? <NavigationRailContent {...props} /> : null;
 });
 
 function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: boolean }) {
@@ -116,11 +116,14 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
         // Above the sidebar, which slides out from under it. The clear border lets the page card's
         // outline show, and the padding keeps the icons centered.
         "relative z-20 hidden w-(--navigation-rail-width) shrink-0 flex-col items-center gap-4 border-r border-transparent bg-sidebar bg-clip-padding pl-px pb-(--sidebar-content-inset) text-sidebar-foreground surface-grain md:flex",
-        // The hairline to the list. It stops short of the row with the macOS buttons, and gives way to
-        // the page card's own edge, which takes its place once the list is gone.
-        "after:pointer-events-none after:absolute after:top-0 after:-right-px after:bottom-0 after:w-px after:bg-border/60 [[data-window-buttons]_&]:after:top-(--window-titlebar-height) [[data-window-buttons]_&]:after:mask-t-from-95%",
-        !open && "after:opacity-0",
-        "[[data-panel-animations=true]_&]:after:transition-opacity [[data-panel-animations=true]_&]:after:duration-(--panel-animation-duration)",
+        // The hairline to the list, or to the page once the list is gone. It dissolves
+        // toward the top, clear of the macOS buttons and the artwork. A page card has its own edge, so the line gives way to that.
+        "after:pointer-events-none after:absolute after:top-0 after:-right-px after:bottom-0 after:w-px after:bg-border/60 after:mask-linear-180 after:mask-linear-from-transparent after:mask-linear-from-0 after:mask-linear-to-black after:mask-linear-to-24 [[data-window-buttons]_&]:after:top-(--window-titlebar-height)",
+        backdropVariant && "after:top-(--window-titlebar-height)",
+        !open && "[[data-page-style=inset]_&]:after:opacity-0",
+        // Without a card the closed window is one sheet, so the page's color runs under the macOS buttons.
+        !open && "[[data-page-style=flat]_&]:bg-background",
+        "[[data-panel-animations=true]_&]:transition-colors [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-slide [[data-panel-animations=true]_&]:after:transition-opacity [[data-panel-animations=true]_&]:after:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:after:ease-slide",
         isElectron && "drag-region",
       )}
       data-navigation-rail=""
@@ -128,7 +131,8 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
       {backdropVariant ? (
         <div
           className={cn(
-            "[[data-panel-animations=true]_&]:transition-opacity [[data-panel-animations=true]_&]:duration-(--panel-animation-duration)",
+            // Over the clear border too, so it runs on into the sidebar's.
+            "absolute inset-y-0 left-0 -right-px [[data-panel-animations=true]_&]:transition-opacity [[data-panel-animations=true]_&]:duration-(--panel-animation-duration)",
             !open && "opacity-0",
           )}
         >
@@ -138,7 +142,12 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
       {/* The first tile is centered on the search row beside it. */}
       <SidebarMenu
         roomy
-        className="relative mt-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset)+var(--sidebar-content-inset))] w-8 [[data-window-buttons]_&]:-mb-1 [[data-window-buttons]_&]:-translate-y-1"
+        className={cn(
+          "relative mt-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset)+var(--sidebar-content-inset))] w-8 [[data-window-buttons]_&]:-mb-1 [[data-window-buttons]_&]:-translate-y-1",
+          // Clear of the artwork, by as much as SidebarChromeHeader moves the list.
+          backdropVariant &&
+            "mt-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset)+var(--sidebar-content-inset)+0.75rem)]",
+        )}
       >
         <RailThreads threadsHidden={threadsHidden} />
         {pages.map((page) => (

@@ -79,7 +79,7 @@ export function SidebarProviderUpdatePill() {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
-  const { isMobile } = useSidebarMobile();
+  const { hasRail } = useSidebarMobile();
   const placement = useSidebarStatusPopupPlacement();
   const [dismissedKeys, setDismissedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [renderedView, setRenderedView] = useState<ProviderUpdateSidebarPillView | null>(null);
@@ -186,7 +186,7 @@ export function SidebarProviderUpdatePill() {
     return null;
   }
 
-  if (!isMobile) {
+  if (hasRail) {
     const exiting = exitingKey === displayedView.key;
     return (
       <SidebarMenuItem inert={exiting}>

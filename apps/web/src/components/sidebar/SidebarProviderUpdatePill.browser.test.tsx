@@ -55,7 +55,7 @@ function setup(providers: ServerProvider[]) {
 }
 
 const pill = () => (
-  <SidebarProvider>
+  <SidebarProvider rail>
     <SidebarProviderUpdatePill />
   </SidebarProvider>
 );

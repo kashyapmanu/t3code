@@ -22,7 +22,7 @@ export interface NavigationDestination {
   readonly open: () => void;
 }
 
-/** The app's full pages, for the desktop navigation rail and the phone sidebar's footer. */
+/** The app's full pages, for the navigation rail and the sidebar's footer. */
 export function useNavigationDestinations(): {
   readonly pages: ReadonlyArray<NavigationDestination>;
   readonly settings: NavigationDestination;
