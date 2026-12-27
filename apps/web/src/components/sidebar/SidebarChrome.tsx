@@ -220,11 +220,12 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   const { hasRail } = useSidebarMobile();
   const [showsActivity] = useGitHubActivityEnabled();
   if (hasRail) {
-    return showsActivity ? (
-      <SidebarFooter>
-        <SidebarGitHubActivity />
-      </SidebarFooter>
-    ) : null;
+    // Keeps its space when empty, so the last section's title levels with the rail's Settings.
+    return (
+      <div className="shrink-0 px-(--sidebar-content-inset) pb-3">
+        {showsActivity ? <SidebarGitHubActivity /> : null}
+      </div>
+    );
   }
   return (
     <SidebarFooter className="@container">

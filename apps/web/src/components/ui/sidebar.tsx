@@ -867,6 +867,8 @@ function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       className={cn(
         "flex flex-col gap-2 px-[var(--sidebar-content-inset)] pt-1 pb-[var(--sidebar-content-inset)]",
+        // Levels the last row with the navigation rail's Settings.
+        "md:[[data-rail]_&]:pb-4",
         className,
       )}
       data-sidebar="footer"
