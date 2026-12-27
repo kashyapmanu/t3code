@@ -160,7 +160,6 @@ import {
   buildPullRequestTimeline,
   pullRequestFindingKey,
   pullRequestHandoffLabels,
-  PULL_REQUEST_MERGE_METHOD_LABELS,
   checkoutFailureDescription,
   mergeHeadPin,
   seenPullRequestHead,
@@ -181,6 +180,7 @@ import {
   PULL_REQUEST_COMMENT_ORDER_STORAGE_KEY,
   PullRequestCommentOrderSchema,
 } from "./pullRequestDetail.logic";
+import { PULL_REQUEST_MERGE_METHOD_LABELS } from "./pullRequestMergeMethodLabels";
 import {
   allowedPullRequestMergeMethods,
   canPerformPullRequestAction,

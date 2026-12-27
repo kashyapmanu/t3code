@@ -43,6 +43,7 @@ const TEXT_CLASS_BY_STROKE: Readonly<Record<string, string>> = {
 const hiddenUnlessNamed = (props: Omit<LucideProps, "ref">) =>
   props["aria-label"] || props["aria-labelledby"] || props.role ? undefined : true;
 
+/* @__NO_SIDE_EFFECTS__ */
 function solidIcon(
   name: string,
   nodes: IconNodes,
@@ -95,6 +96,7 @@ function solidIcon(
   });
 }
 
+/* @__NO_SIDE_EFFECTS__ */
 function lineIcon(name: string, nodes: IconNodes) {
   const drawing = renderNodes(nodes);
   return forwardRef<SVGSVGElement, LucideProps>(function LineIcon(

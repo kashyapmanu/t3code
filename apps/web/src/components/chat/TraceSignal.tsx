@@ -42,16 +42,76 @@ const cells = Array.from({ length: 9 }, (_, i) => ({
 // A finished row usually replaces its live row in the same commit, so the light is handed over.
 let handoff: { pattern: string | undefined; at: number; levels: string[] } | null = null;
 
-function trackLive(svg: SVGSVGElement | null) {
+const LIVE_MS = 1440;
+const LIVE_PHASE_MS = 160;
+const LIVE_EASING = "cubic-bezier(0.45, 0, 0.55, 1)";
+const LIVE_LIGHT: Keyframe[] = [
+  { opacity: 0.18, easing: LIVE_EASING },
+  { opacity: 1, offset: 0.18, easing: LIVE_EASING },
+  { opacity: 0.34, offset: 0.52, easing: LIVE_EASING },
+  { opacity: 0.18, offset: 0.76 },
+  { opacity: 0.18 },
+];
+
+/**
+ * Loops each cell's light in steps, to rest the GPU between them. It runs from script because CSS
+ * can only step between two keyframes, not through the whole curve.
+ */
+function loopLight(
+  svg: SVGSVGElement,
+  light: (
+    index: number,
+  ) => { keyframes: Keyframe[] | PropertyIndexedKeyframes; delay?: number } | null,
+  { duration, steps }: { duration: number; steps: number },
+) {
+  if (matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches) return;
+  const animations = Array.from(svg.children).flatMap((cell, index) => {
+    const lit = light(index);
+    if (lit === null) return [];
+    const animation = cell.animate(lit.keyframes, {
+      duration,
+      delay: lit.delay ?? 0,
+      iterations: Infinity,
+      easing: `steps(${steps})`,
+    });
+    // Every grid shares one clock, so replacing one does not restart its light.
+    animation.startTime = 0;
+    return [animation];
+  });
+  const release = observeVisibleAnimation(svg, (running) => {
+    for (const animation of animations) {
+      if (running) animation.startTime = 0;
+      else animation.pause();
+    }
+  });
+  return () => {
+    release?.();
+    for (const animation of animations) animation.cancel();
+  };
+}
+
+function playLive(svg: SVGSVGElement | null) {
   if (!svg) return;
-  const release = observeVisibleAnimation(svg);
+  const pattern = svg.dataset.traceSignal as TracePattern;
+  const phases = pattern === "command" ? [null, 0] : patterns[pattern].live;
+  const stop = loopLight(
+    svg,
+    (index) => {
+      const phase = phases[index] ?? null;
+      return phase === null
+        ? null
+        : { keyframes: LIVE_LIGHT, delay: phase * LIVE_PHASE_MS - LIVE_MS };
+    },
+    // Two steps to a phase, so cells a phase apart change on the same frames.
+    { duration: LIVE_MS, steps: (LIVE_MS / LIVE_PHASE_MS) * 2 },
+  );
   return () => {
     handoff = {
-      pattern: svg.dataset.traceSignal,
+      pattern,
       at: performance.now(),
       levels: Array.from(svg.children, (cell) => getComputedStyle(cell).opacity),
     };
-    release?.();
+    stop?.();
   };
 }
 
@@ -74,20 +134,12 @@ let busy: ReturnType<typeof busyLight> | null = null;
 
 /** Many moves in one long loop, so a long wait does not repeat the same one. */
 function playBusy(svg: SVGSVGElement | null) {
-  if (!svg || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!svg) return;
   const { durationMs, levels } = (busy ??= busyLight());
-  const animations = Array.from(svg.children, (cell, index) => {
-    const animation = cell.animate(
-      { opacity: levels[index]! },
-      { duration: durationMs, iterations: Infinity },
-    );
-    // Every grid shares one clock, so replacing the pill does not restart its light.
-    animation.startTime = 0;
-    return animation;
+  return loopLight(svg, (index) => ({ keyframes: { opacity: levels[index]! } }), {
+    duration: durationMs,
+    steps: levels[0]!.length - 1,
   });
-  return () => {
-    for (const animation of animations) animation.cancel();
-  };
 }
 
 /** The one mark for agent activity: light moves through it while live, then settles. */
@@ -102,8 +154,8 @@ export function TraceSignal({
 }) {
   return (
     <svg
-      key={live ? "live" : "rest"}
-      ref={pattern === "busy" ? playBusy : live ? trackLive : settle}
+      key={live ? pattern : "rest"}
+      ref={pattern === "busy" ? playBusy : live ? playLive : settle}
       aria-hidden="true"
       viewBox="0 0 16 16"
       className={cn(
@@ -118,14 +170,7 @@ export function TraceSignal({
       {pattern === "command" ? (
         <>
           <path opacity="0.85" d="M2 3h2v2H2zM4 5h2v2H4zM6 7h2v2H6zM4 9h2v2H4zM2 11h2v2H2z" />
-          <rect
-            x="9"
-            y="11"
-            width="5"
-            height="2"
-            opacity="0.85"
-            className={live ? "trace-cell" : undefined}
-          />
+          <rect x="9" y="11" width="5" height="2" opacity="0.85" />
         </>
       ) : (
         cells.map(({ x, y }, index) => {
@@ -140,8 +185,6 @@ export function TraceSignal({
               height="3"
               rx="0.8"
               opacity={(live && pattern !== "busy" ? phase === 0 : rest[index]) ? 0.9 : 0.2}
-              className={live && phase !== null ? "trace-cell" : undefined}
-              style={live ? { animationDelay: ((phase ?? 0) - 9) * 160 + "ms" } : undefined}
             />
           );
         })

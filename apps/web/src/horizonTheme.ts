@@ -198,7 +198,7 @@ body, [data-app-sidebar] > * {
 
 [data-workspace-area="conversation"] { background: var(--app-theme-canvas) !important; }
 .messages-timeline-scroll, [data-chat-composer-form], [data-chat-header] { background: transparent !important; }
-[data-chat-canvas]:has([data-chat-composer-stack] h1) [data-thread-details-card]:not([role="dialog"]) { display: none !important; }
+[data-chat-canvas][data-draft-hero] [data-thread-details-card]:not([role="dialog"]) { display: none !important; }
 [data-chat-composer-stack] h1 { color: var(--horizon-soft-text); }
 [data-slot="composer-shell"] { --chat-composer-contrast-outline: transparent !important; --chat-composer-highlight: transparent !important; }
 /* Attached banners sit above the card, so the space around them stays clear. */
@@ -308,13 +308,13 @@ const HORIZON_PLANET_CSS = `/* A dithered Earth limb behind the conversation. */
 }
 /* New chat: the composer sits at 50% - 5rem. Start the band there and fade it in downward,
    so nothing above the composer is darkened. */
-[data-chat-canvas]:has([data-chat-composer-stack] h1) [data-workspace-area="conversation"]::before {
+[data-chat-canvas][data-draft-hero] [data-workspace-area="conversation"]::before {
   top: calc(50% - 5rem);
   -webkit-mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 4rem, rgb(0 0 0 / 0.85) 12rem, #000 16rem);
   mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 4rem, rgb(0 0 0 / 0.85) 12rem, #000 16rem);
 }
 @media (max-height: 34rem) {
-  [data-chat-canvas]:has([data-chat-composer-stack] h1) [data-workspace-area="conversation"]::before { top: calc(100% - 12rem); }
+  [data-chat-canvas][data-draft-hero] [data-workspace-area="conversation"]::before { top: calc(100% - 12rem); }
 }
 `;
 

@@ -5,12 +5,11 @@ import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-tas
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
+import { lazy, Suspense } from "react";
 
 import {
   type CustomFrontendRebuild,
@@ -21,7 +20,6 @@ import {
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn, newMessageId, newThreadId } from "~/lib/utils";
-import { getCustomModelOptionsByInstance, selectsPlanAgent } from "~/modelSelection";
 import { providerInstanceEntriesFor } from "~/providerInstances";
 import {
   useAllEnvironmentShellsBootstrapped,
@@ -39,12 +37,12 @@ import { EMPTY_SERVER_PROVIDERS } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
-import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { ProviderModelPicker } from "./ProviderModelPicker";
-import { TraitsPicker } from "./TraitsPicker";
+
+// The sidebar holds this file from startup; the pickers bring the model list and usage limits.
+const RebuildModelPicker = lazy(() => import("./RebuildModelPicker"));
 
 /** The checkout this frontend was built from; vite.config.ts sets it. */
 const FORK_PATH = import.meta.env.VITE_CUSTOM_FRONTEND_REPO?.trim() ?? "";
@@ -60,7 +58,7 @@ const findForkProject = (
       );
 
 /** The model that rebuilds: the one chosen here, or the fork's default once that is unavailable. */
-function useRebuildModel() {
+export function useRebuildModel() {
   const environmentId = usePrimaryEnvironmentId();
   const project = findForkProject(useProjects(), environmentId);
   const connected = useEnvironment(environmentId)?.serverConfig != null;
@@ -201,62 +199,12 @@ export function RebuildDetails(props: {
       </p>
       {model ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <RebuildModelPicker model={model} />
+          <Suspense fallback={<div aria-hidden className="h-8 sm:h-7" />}>
+            <RebuildModelPicker model={model} />
+          </Suspense>
         </div>
       ) : null}
     </div>
-  );
-}
-
-function RebuildModelPicker({
-  model: { project, settings, providers, entries, entry, selection, setSelection },
-}: {
-  readonly model: NonNullable<ReturnType<typeof useRebuildModel>>;
-}) {
-  const instanceId = selection?.instanceId ?? entries[0]?.instanceId ?? ("" as ProviderInstanceId);
-  const model = selection?.model ?? "";
-  return (
-    <>
-      <ProviderModelPicker
-        environmentId={project.environmentId}
-        activeInstanceId={instanceId}
-        model={model}
-        lockedProvider={null}
-        instanceEntries={entries}
-        modelOptionsByInstance={getCustomModelOptionsByInstance(
-          settings,
-          providers,
-          instanceId,
-          model,
-          { keepHiddenSelection: true },
-        )}
-        isComposerOwned={false}
-        size="sm"
-        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-        onInstanceModelChange={(nextInstanceId, nextModel) =>
-          setSelection(
-            selection
-              ? pickModelSelection(selection, nextInstanceId, nextModel)
-              : createModelSelection(nextInstanceId, nextModel),
-          )
-        }
-      />
-      {selection && entry ? (
-        <TraitsPicker
-          provider={entry.driverKind}
-          models={entry.models}
-          model={model}
-          modelOptions={selection.options ?? []}
-          allowPromptInjectedEffort={false}
-          includePlanAgent={selectsPlanAgent(selection.options)}
-          size="sm"
-          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-          onModelOptionsChange={(options) =>
-            setSelection(createModelSelection(instanceId, model, options))
-          }
-        />
-      ) : null}
-    </>
   );
 }
 

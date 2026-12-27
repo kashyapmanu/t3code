@@ -50,11 +50,8 @@ import {
 import { RefreshIcon } from "../ui/refresh-icon";
 import { toastManager } from "../ui/toast";
 import { ActOnEnvironmentPicker, type PerformPullRequestAction } from "./PullRequestDetailActions";
-import {
-  PULL_REQUEST_MERGE_METHOD_LABELS,
-  pullRequestActionMenuHasGroup,
-  readableFailure,
-} from "./pullRequestDetail.logic";
+import { pullRequestActionMenuHasGroup, readableFailure } from "./pullRequestDetail.logic";
+import { PULL_REQUEST_MERGE_METHOD_LABELS } from "./pullRequestMergeMethodLabels";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import type { PickableEnvironment } from "./pullRequestProjectAssignment.logic";
 import { PullRequestThreadLinks } from "./PullRequestThreadLinks";
