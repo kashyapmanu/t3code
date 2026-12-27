@@ -315,10 +315,10 @@ describe("summarizeToolGroup steps that did not happen", () => {
     step("command_execution", status, { structuredPayload: commandItem(fields) });
 
   it.each<[string, ReadonlyArray<WorkLogPresentationEntry>]>([
-    ["Tried to change 2 files", [edit("a", "failed"), edit("b", "declined"), edit("a", "failed")]],
+    ["2 failed edits", [edit("a", "failed"), edit("b", "declined"), edit("a", "failed")]],
     ["Changed 1 file", [edit("a", "failed"), edit("b", "failed"), edit("a", "completed")]],
     ["Changed 3 files", [edit("a", "inProgress"), edit("b", "stopped"), edit("c")]],
-    ["Tried to run 1 command", [command("failed", { toolNonExecutionKind: "user-rejected" })]],
+    ["1 skipped command", [command("failed", { toolNonExecutionKind: "user-rejected" })]],
     ["Ran 1 command", [command("failed", { exitCode: 1 }), command("declined")]],
   ])("says %s", (summary, entries) => {
     expect(summarizeToolGroup(entries).summary).toBe(summary);

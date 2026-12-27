@@ -808,8 +808,8 @@ function summarizeToolGroupAction(
         msg`${plural(
           { count },
           {
-            one: part`Tried to change ${{ count }} file`,
-            other: part`Tried to change ${{ count }} files`,
+            one: part`${{ count }} failed edit`,
+            other: part`${{ count }} failed edits`,
           },
         )}`,
       )
@@ -817,8 +817,8 @@ function summarizeToolGroupAction(
         msg`${plural(
           { count },
           {
-            one: part`Tried to run ${{ count }} command`,
-            other: part`Tried to run ${{ count }} commands`,
+            one: part`${{ count }} skipped command`,
+            other: part`${{ count }} skipped commands`,
           },
         )}`,
       );
