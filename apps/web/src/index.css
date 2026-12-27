@@ -168,6 +168,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* From the window's left edge to the page while the sidebar is closed. */
   --workspace-page-start: 0px;
   --workspace-topbar-height: var(--window-titlebar-height);
+  /* From the window's top edge to where the sidebar and the page's content start. */
+  --workspace-chrome-height: var(--workspace-topbar-height);
+  /* Keeps the wordmark level with the macOS buttons where that height is trimmed below them. */
+  --workspace-chrome-padding-top: 0px;
   --workspace-controls-top: 0px;
   --workspace-titlebar-control-size: 2rem;
   --workspace-titlebar-control-gap: 0.75rem;
@@ -229,6 +233,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       40px,
       calc(var(--window-titlebar-height) - 2 * var(--workspace-inset))
     );
+    --workspace-chrome-height: calc(var(--workspace-topbar-height) + 2 * var(--workspace-inset));
     --workspace-card-top: var(--workspace-inset);
     --workspace-controls-top: calc(env(titlebar-area-y, 0px) + var(--workspace-card-top));
     --workspace-controls-right: calc(var(--window-controls-right) + var(--workspace-inset));
@@ -263,7 +268,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 /* In the app, an inset page's header stands off its card: it shares one strip of the window with the
-   macOS buttons, and the card is a plain rounded rectangle below. */
+   macOS buttons, and the card is a plain rounded rectangle below. The strip ends with the header,
+   whose own height already leaves room under its buttons. */
+[data-workspace-frame][data-title-strip] {
+  @variant md {
+    --workspace-chrome-height: calc(var(--workspace-topbar-height) + var(--workspace-inset));
+    --workspace-chrome-padding-top: var(--workspace-inset);
+  }
+}
+
 [data-title-strip] [data-workspace-card] {
   @variant md {
     /* Leave the card's own four corners equal: Chromium gives every composited layer inside unequal
@@ -271,26 +284,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
     /* The card's edge, starting under the header. The clipped outline fills outside its corners. */
     &::after {
-      top: calc(var(--workspace-topbar-height) + var(--workspace-inset));
+      top: var(--workspace-topbar-height);
       outline: 12px solid var(--sidebar);
       clip-path: inset(0);
     }
 
     [data-page-header] {
-      margin-bottom: var(--workspace-inset);
       border-bottom-color: transparent;
       /* Horizon clears the chat header's background with !important. */
       background-color: var(--sidebar) !important;
       background-image: var(--surface-grain) !important;
-      box-shadow: 0 var(--workspace-inset) 0 var(--sidebar);
     }
 
     /* A side panel's dividing line starts with the card. */
     [data-page-panel] {
-      border-image: linear-gradient(
-          var(--sidebar) calc(var(--workspace-topbar-height) + var(--workspace-inset)),
-          var(--border) 0
-        )
+      border-image: linear-gradient(var(--sidebar) var(--workspace-topbar-height), var(--border) 0)
         1;
     }
   }

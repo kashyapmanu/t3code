@@ -122,8 +122,8 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
         // its own edge, so the line gives way to that.
         (backdropVariant || !open) &&
           "after:mask-linear-180 after:mask-linear-from-transparent after:mask-linear-from-0 after:mask-linear-to-black after:mask-linear-to-24",
-        "after:pointer-events-none after:absolute after:top-0 after:-right-px after:bottom-0 after:w-px after:bg-border/60 [[data-window-buttons]_&]:after:top-(--window-titlebar-height)",
-        backdropVariant && "after:top-(--window-titlebar-height)",
+        "after:pointer-events-none after:absolute after:top-0 after:-right-px after:bottom-0 after:w-px after:bg-border/60 [[data-window-buttons]_&]:after:top-(--workspace-chrome-height)",
+        backdropVariant && "after:top-(--workspace-chrome-height)",
         !open && "[[data-page-style=inset]_&]:after:opacity-0",
         // Without a card the closed window is one sheet: the page's plain color, out to the page itself,
         // or the sidebar's would show through the clear border as a line across the macOS buttons.
@@ -149,10 +149,10 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
       <SidebarMenu
         roomy
         className={cn(
-          "relative mt-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset)+var(--sidebar-content-inset))] w-8 [[data-window-buttons]_&]:-mb-1 [[data-window-buttons]_&]:-translate-y-1",
+          "relative mt-[calc(var(--workspace-chrome-height)+var(--sidebar-content-inset))] w-8 [[data-window-buttons]_&]:-mb-1 [[data-window-buttons]_&]:-translate-y-1",
           // Clear of the artwork, by as much as SidebarChromeHeader moves the list.
           backdropVariant &&
-            "mt-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset)+var(--sidebar-content-inset)+0.75rem)]",
+            "mt-[calc(var(--workspace-chrome-height)+var(--sidebar-content-inset)+0.75rem)]",
         )}
       >
         <RailThreads threadsHidden={threadsHidden} />

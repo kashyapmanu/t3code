@@ -61,7 +61,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     <div
       className={cn(
         // The right padding keeps a badge clear of the buttons that float over this row.
-        "relative flex h-[calc(var(--workspace-topbar-height)+2*var(--workspace-inset))] shrink-0 flex-row items-center gap-2 pr-3 md:pr-(--sidebar-toggle-clearance) md:[[data-window-buttons]_&]:pr-3",
+        "relative flex h-(--workspace-chrome-height) pt-(--workspace-chrome-padding-top) shrink-0 flex-row items-center gap-2 pr-3 md:pr-(--sidebar-toggle-clearance) md:[[data-window-buttons]_&]:pr-3",
         // Levels the search row with the first tile of the navigation rail, below the artwork if there is any.
         backdropVariant
           ? "md:mb-3 md:[[data-window-buttons]_&]:mb-2"
