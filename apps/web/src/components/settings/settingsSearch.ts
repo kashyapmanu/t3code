@@ -436,6 +436,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("transparent transparency solid menus dialogs composer")],
   },
   {
+    id: "page-style",
+    title: msg("Page"),
+    to: "/settings/appearance",
+    searchTerms: [msg("layout inset indented card rounded flat normal edge window frame sidebar")],
+  },
+  {
+    id: "navigation-position",
+    title: msg("Navigation"),
+    to: "/settings/appearance",
+    searchTerms: [msg("layout left bottom rail icons sidebar tabs pull requests issues usage")],
+  },
+  {
     id: "dithering",
     title: msg("Dithering"),
     to: "/settings/appearance",
