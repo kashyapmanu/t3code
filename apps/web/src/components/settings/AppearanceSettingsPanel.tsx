@@ -25,6 +25,7 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { LayoutSettings } from "./LayoutSettings";
 import { DitheringPreview } from "./DitheringPreview";
 import { ColorSchemePicker, ThemeLibrary } from "./ThemeSettings";
 import {
@@ -172,6 +173,8 @@ export function AppearanceSettingsPanel() {
           onImportOpenChange={setIsImportThemeOpen}
         />
       </SettingsSection>
+
+      <LayoutSettings />
 
       <TypographySection separate={separateFonts.enabled} />
 

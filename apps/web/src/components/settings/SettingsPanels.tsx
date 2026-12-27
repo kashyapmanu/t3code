@@ -8,6 +8,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import {
+  DEFAULT_NAVIGATION_POSITION,
+  DEFAULT_PAGE_STYLE,
+  useNavigationPosition,
+  usePageStyle,
+} from "../../workspaceLayoutPreference";
+import {
   DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
   useResizeImageAttachments,
 } from "../../hooks/useResizeImageAttachments";
@@ -406,6 +412,7 @@ function AboutVersionSection() {
       ) : selectedHostedAppChannel ? (
         <SettingsRow
           {...setting("update-track")}
+          description={gt`Nightly gets changes first. Latest is steadier.`}
           control={
             <Select
               value={selectedHostedAppChannel}
@@ -442,6 +449,8 @@ function AboutVersionSection() {
 function useSettingsRestore(onRestored?: () => void) {
   const messages = useMessages();
   const gt = useGT();
+  const [pageStyle, setPageStyle] = usePageStyle();
+  const [navigationPosition, setNavigationPosition] = useNavigationPosition();
   const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
   const [resizeImageAttachments, setResizeImageAttachments] = useResizeImageAttachments();
   const {
@@ -459,6 +468,8 @@ function useSettingsRestore(onRestored?: () => void) {
 
   const labelsOf = (settings: UnifiedSettings) => [
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
+    ...(pageStyle !== DEFAULT_PAGE_STYLE ? [gt`Page`] : []),
+    ...(navigationPosition !== DEFAULT_NAVIGATION_POSITION ? [gt`Navigation`] : []),
     ...(theme !== DEFAULT_THEME_ID ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
     ...(themeHalves !== null ? [gt`Theme mix`] : []),
@@ -822,6 +833,8 @@ function useSettingsRestore(onRestored?: () => void) {
       { differingOn: writableIds },
     );
     setHiddenNavigationEntries([]);
+    setPageStyle(DEFAULT_PAGE_STYLE);
+    setNavigationPosition(DEFAULT_NAVIGATION_POSITION);
     setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     onRestored?.();
   };
@@ -916,10 +929,16 @@ export function GeneralSettingsPanel() {
       }
     >
       <SettingsSection id="display" title={gt`Language & time`}>
-        <DeviceSelectRow id="language" settingKey="language" options={LANGUAGE_OPTIONS} />
+        <DeviceSelectRow
+          id="language"
+          settingKey="language"
+          description={gt`System default follows your browser or OS language.`}
+          options={LANGUAGE_OPTIONS}
+        />
         <DeviceSelectRow
           id="time-format"
           settingKey="timestampFormat"
+          description={gt`System default follows your browser or OS clock.`}
           options={TIME_FORMAT_OPTIONS}
         />
       </SettingsSection>
@@ -930,6 +949,7 @@ export function GeneralSettingsPanel() {
           id="delete-confirmation"
           settingKey="confirmThreadDelete"
           title={gt`Deleting a thread`}
+          description={gt`A deleted thread takes its chat history with it.`}
         />
         <DeviceSwitchRow
           id="archive-confirmation"
@@ -941,6 +961,7 @@ export function GeneralSettingsPanel() {
           id="unpin-confirmation"
           settingKey="confirmThreadUnpin"
           title={gt`Unpinning a thread`}
+          description={gt`Unpinning moves a thread back among the others.`}
         />
         <DeviceSwitchRow
           id="terminal-close-confirmation"
@@ -1207,6 +1228,7 @@ export function ChatSettingsPanel() {
         <DeviceSelectRow
           id="file-link-open-target"
           settingKey="fileLinkOpenTarget"
+          description={gt`Where a click on a file in the chat opens it.`}
           options={FILE_LINK_TARGET_OPTIONS}
         />
         {isElectron ? <BrowserLinkTargetSetting disabled={false} /> : null}
@@ -1271,6 +1293,7 @@ export function DiffsSettingsPanel() {
         <DeviceSelectRow
           id="diff-color-scheme"
           settingKey="diffColorScheme"
+          description={gt`Colors for removed and added lines, and for change counts.`}
           icon={
             <span
               aria-hidden="true"
@@ -1326,7 +1349,11 @@ export function DiffsSettingsPanel() {
             </Select>
           }
         />
-        <DeviceSwitchRow id="hide-whitespace-changes" settingKey="diffIgnoreWhitespace" />
+        <DeviceSwitchRow
+          id="hide-whitespace-changes"
+          settingKey="diffIgnoreWhitespace"
+          description={gt`Leaves out edits that only change spacing or indentation.`}
+        />
         <DeviceSwitchRow
           id="word-wrap"
           settingKey="wordWrap"

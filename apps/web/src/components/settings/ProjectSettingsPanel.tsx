@@ -407,7 +407,7 @@ function ProjectDetail({
             aria-label={group.displayName}
             tabIndex={-1}
             data-settings-detail-title=""
-            className="flex min-h-8 items-start gap-4 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="flex min-h-8 items-start gap-4 outline-none"
           >
             <Menu>
               <SharedTooltipTrigger
