@@ -118,6 +118,17 @@ function useSidebarVisibility() {
   return isMobile ? openMobile : open;
 }
 
+/**
+ * Where a status button's popup opens: above the phone sidebar's footer row, or beside the
+ * navigation rail that holds the same buttons on wider windows.
+ */
+function useSidebarStatusPopupPlacement() {
+  const isMobile = React.use(SidebarMobileContext)?.isMobile ?? false;
+  return isMobile
+    ? ({ side: "top", align: "center" } as const)
+    : ({ side: "right", align: "end" } as const);
+}
+
 /** Whether the mobile sidebar sheet covers the page; false outside a SidebarProvider. */
 function useMobileSidebarSheetMounted() {
   const context = React.use(SidebarContext);
@@ -279,7 +290,7 @@ function SidebarProvider({
               "--sidebar-width": SIDEBAR_WIDTH,
               "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
               "--workspace-titlebar-content-left":
-                "calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap) - var(--workspace-inset))",
+                "max(var(--workspace-gutter-start), calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap) - var(--navigation-rail-offset)))",
               ...style,
             } as React.CSSProperties
           }
@@ -439,7 +450,7 @@ function Sidebar({
             "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
             "[[data-panel-animations=true]_&]:transition-[left,right,width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
             side === "left"
-              ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
+              ? "left-(--navigation-rail-offset) group-data-[collapsible=offcanvas]:left-[calc(var(--navigation-rail-offset)-var(--sidebar-width))]"
               : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -514,6 +525,11 @@ function commitSidebarWidth(
   options.onResize?.(width);
 }
 
+/** Matches the container's own left classes, so a released drag never restarts the slide. */
+function offcanvasLeft(hiddenWidth: number) {
+  return `calc(var(--navigation-rail-offset) - ${hiddenWidth}px)`;
+}
+
 function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOptions }) {
   const { setOpen } = useSidebar();
   const gt = useGT();
@@ -540,7 +556,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
           wrapper.dataset.sidebarDragState = restorePending ? "expanded" : "collapsed";
         }
         const width = clampSidebarWidth(nextWidth, options);
-        container.style.left = restorePending ? "0px" : `${-width}px`;
+        container.style.left = offcanvasLeft(restorePending ? 0 : width);
         for (const element of [container, gap]) {
           element.style.width = `${restorePending || element === container ? width : 0}px`;
           element.style.transitionDuration = "0ms";
@@ -567,7 +583,7 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
   const { ref: handleRef, ...drag } = resize;
   return (
     <div
-      className="fixed top-1/2 left-[8px] z-41 h-16 w-[16px] -translate-y-1/2 [-webkit-app-region:no-drag]"
+      className="fixed top-1/2 left-[calc(var(--navigation-rail-offset)+2px)] z-41 h-16 w-[16px] -translate-y-1/2 [-webkit-app-region:no-drag]"
       data-slot="sidebar-restore-edge"
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") setNear(true);
@@ -654,7 +670,7 @@ function SidebarRail({
         );
       });
       // Match the offcanvas left offset so releasing a drag cannot restart the slide.
-      if (canCollapse) sidebarContainer.style.left = collapsePending ? `${-value}px` : "0px";
+      if (canCollapse) sidebarContainer.style.left = offcanvasLeft(collapsePending ? value : 0);
     };
     widthTargets.forEach((element) => {
       element.style.setProperty("transition-duration", "0ms");
@@ -899,10 +915,22 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
+function SidebarMenu({
+  className,
+  fadeItems = false,
+  ...props
+}: React.ComponentProps<"ul"> & {
+  /** For items that come and go: they fade in, and fade out once `inert`. */
+  fadeItems?: boolean;
+}) {
   return (
     <ul
-      className={cn("flex w-full min-w-0 flex-col gap-1", className)}
+      className={cn(
+        "flex w-full min-w-0 flex-col gap-1",
+        fadeItems &&
+          "*:transition-[opacity,scale] *:duration-180 *:ease-drawer *:inert:opacity-0 *:starting:scale-90 *:starting:opacity-0 motion-reduce:*:transition-opacity",
+        className,
+      )}
       data-sidebar="menu"
       data-slot="sidebar-menu"
       {...props}
@@ -1077,5 +1105,6 @@ export {
   useMobileSidebarSheetMounted,
   useSidebar,
   useSidebarMobile,
+  useSidebarStatusPopupPlacement,
   useSidebarVisibility,
 };

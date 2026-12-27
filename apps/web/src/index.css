@@ -162,6 +162,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --window-titlebar-height: 52px;
   /* Gap around the page card. Only the app frame has one, see [data-workspace-frame]. */
   --workspace-inset: 0px;
+  /* The navigation rail beside the sidebar. The offset is its width right now, see
+     [data-workspace-frame]; the other is its width while the sidebar is open. */
+  --navigation-rail-width: 0px;
+  --navigation-rail-offset: 0px;
   --workspace-topbar-height: var(--window-titlebar-height);
   --workspace-controls-top: 0px;
   --workspace-titlebar-control-size: 2rem;
@@ -226,6 +230,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     );
     --workspace-controls-top: calc(env(titlebar-area-y, 0px) + var(--workspace-inset));
     --workspace-controls-right: calc(var(--window-controls-right) + var(--workspace-inset));
+    --navigation-rail-width: 3rem;
+    --navigation-rail-offset: var(--navigation-rail-width);
+  }
+}
+
+/* Without the sidebar the page card would cut through the macOS buttons, so the rail widens to
+   hold all three. 14px is the gap the buttons' own inset keeps after them. */
+[data-workspace-frame][data-window-buttons]:is(
+    [data-sidebar-state="collapsed"]:not([data-sidebar-drag-state="expanded"]),
+    [data-sidebar-drag-state="collapsed"]
+  ) {
+  @variant md {
+    --navigation-rail-offset: max(
+      var(--navigation-rail-width),
+      calc(var(--desktop-window-controls-inset, 90px) - 14px)
+    );
   }
 }
 

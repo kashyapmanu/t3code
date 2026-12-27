@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
+  useId,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -44,6 +45,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
+import { NavigationRail } from "./sidebar/NavigationRail";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isSettingsPage } from "./sidebar/mainAppLocation";
 import { SettingsSidebarTakeover } from "./settings/SettingsSidebarNav";
@@ -81,6 +83,8 @@ import {
   useSidebarAttentionSummary,
 } from "./sidebar/SidebarAttentionBadge";
 
+/** `--navigation-rail-width` in index.css. */
+const NAVIGATION_RAIL_WIDTH_REM = 3;
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
@@ -251,8 +255,9 @@ let heldUndoKey: string | null = null;
 // undo handler consumes the key.
 function registerThreadUndoCommands(
   router: AnyRouter,
-  readSidebarVisible: () => boolean,
+  readNoticeVisible: () => boolean,
 ): () => void {
+  // On the navigation rail the notice stays in view, but Settings is no place to undo a thread.
   const threadSidebarShown = () =>
     !(isSettingsPage(router.state.location.pathname) && settingsTakeSidebar(readSettingsLayout()));
   const unregister = registerCommands(
@@ -280,10 +285,10 @@ function registerThreadUndoCommands(
               terminalFocus: isTerminalFocused(),
               previewFocus: isPreviewFocused(),
               ...readRoutePanelsOpen(router),
-              // A collapsed sidebar hides the notice, so text fields keep their own undo.
+              // A closed phone sidebar hides the notice, so text fields keep their own undo.
               editableFocus:
                 isEditableFocused(event.target) &&
-                !(readSidebarVisible() && threadUndoClaimsShortcut()),
+                !(readNoticeVisible() && threadUndoClaimsShortcut()),
               modelPickerOpen: isModelPickerOpen(),
             }),
           },
@@ -314,13 +319,17 @@ function registerThreadUndoCommands(
 
 /** Keyboard and menu commands that live as long as the app shell. */
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
-  // The provider mirrors the visibility it renders onto its wrapper, so the
-  // committed state is readable when a key arrives.
-  const readSidebarVisible = () =>
-    shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
-    "expanded";
+  // The rail always shows the notice. Without one, the provider mirrors the sidebar's visibility
+  // onto its wrapper, so the committed state is readable when a key arrives.
+  const readNoticeVisible = () => {
+    const wrapper = shellElement.closest('[data-slot="sidebar-wrapper"]');
+    return (
+      wrapper?.getAttribute("data-sidebar-state") === "expanded" ||
+      wrapper?.querySelector("[data-navigation-rail]") != null
+    );
+  };
   const disposers = [
-    registerThreadUndoCommands(router, readSidebarVisible),
+    registerThreadUndoCommands(router, readNoticeVisible),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
@@ -334,6 +343,19 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
+function ToggleAttention({ id }: { readonly id: string }) {
+  const attention = useSidebarAttention();
+  const summary = useSidebarAttentionSummary(attention);
+  return (
+    <>
+      <SidebarAttentionBadge attention={attention} />
+      <span id={id} className="sr-only">
+        {summary}
+      </span>
+    </>
+  );
+}
+
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
@@ -341,11 +363,10 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
   const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { isMobile, toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
-  const attention = useSidebarAttention();
-  const attentionSummary = useSidebarAttentionSummary(attention);
+  const attentionId = useId();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
@@ -414,8 +435,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
         // Open, it sits at the sidebar's right edge over the new-thread button; closed, it
         // slides back beside the window controls. A resize drag sets --sidebar-width here live.
-        "md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
-        "md:[[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:left-[calc(var(--navigation-rail-offset)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
+        "md:[[data-sidebar-drag-state=expanded]_&]:left-[calc(var(--navigation-rail-offset)+var(--sidebar-width)-var(--sidebar-toggle-end)-var(--workspace-titlebar-control-size)/2)]",
         "[[data-panel-animations=true]_&]:transition-[left] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
         (mobileSidebarSheetMounted || wrappedOpen) && "hidden",
       )}
@@ -431,27 +452,19 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
                   "pointer-events-auto",
                   isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
                 )}
-                aria-label={
-                  attentionSummary
-                    ? gt`Toggle main sidebar. ${{ summary: attentionSummary }}`
-                    : gt`Toggle main sidebar`
-                }
+                aria-label={gt`Toggle main sidebar`}
+                {...(isMobile ? { "aria-describedby": attentionId } : {})}
               />
             }
             label={
-              <>
-                {shortcutLabel
-                  ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
-                  : gt`Toggle main sidebar`}
-                {attentionSummary ? (
-                  <span className="block text-muted-foreground">{attentionSummary}</span>
-                ) : null}
-              </>
+              shortcutLabel
+                ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
+                : gt`Toggle main sidebar`
             }
             side="bottom"
           />
-          {/* A collapsed sidebar hides its status column, so the toggle carries the count. */}
-          {isSidebarVisible ? null : <SidebarAttentionBadge attention={attention} />}
+          {/* Phones have no navigation rail, so there the toggle carries the count. */}
+          {isMobile && !isSidebarVisible ? <ToggleAttention id={attentionId} /> : null}
         </span>
       ) : null}
     </div>
@@ -479,9 +492,6 @@ function WorkspaceCard({
           "flex min-w-0 flex-1",
           framed && [
             "md:my-(--workspace-inset) md:me-(--workspace-inset) md:overflow-clip md:rounded-xl md:bg-background md:shadow-sm/5 md:ring-1 md:ring-border/60",
-            // An open sidebar is the gap on its side. A drag shows its outcome before release.
-            "md:[[data-sidebar-state=collapsed]:not([data-sidebar-drag-state=expanded])_&]:ms-(--workspace-inset) md:[[data-sidebar-drag-state=collapsed]_&]:ms-(--workspace-inset)",
-            "[[data-panel-animations=true]_&]:transition-[margin] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
           ],
         )}
         data-workspace-card={framed ? "" : undefined}
@@ -523,7 +533,11 @@ export function AppSidebarLayout({
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
-  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
+  const navigationRailWidth = NAVIGATION_RAIL_WIDTH_REM * interfaceFontSize;
+  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(
+    viewportWidth - navigationRailWidth,
+    sidebarMinimumWidth,
+  );
   const resetSidebarWidth = () => {
     try {
       removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
@@ -556,6 +570,7 @@ export function AppSidebarLayout({
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         framed={showSidebar}
+        data-window-buttons={isMacosDesktop && !isWindowFullscreen ? "" : undefined}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
@@ -563,6 +578,7 @@ export function AppSidebarLayout({
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe onWidthChange={setBrandWidth} />
+            <NavigationRail threadsHidden={settingsTakeover} />
             <Sidebar
               side="left"
               collapsible="offcanvas"
@@ -576,7 +592,8 @@ export function AppSidebarLayout({
                 minWidth: sidebarMinimumWidth,
                 shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
                   nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                  wrapper.clientWidth - navigationRailWidth - nextWidth >=
+                    THREAD_MAIN_CONTENT_MIN_WIDTH,
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
                 onResize: setSidebarWidth,
               }}
