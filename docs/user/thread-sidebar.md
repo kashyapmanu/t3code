@@ -163,6 +163,8 @@ Dojo is a place to practise coding problems next to the chat. You and your agent
 It appears in the right panel's **+** menu for projects with a `dojo/current.json` file.
 
 - **Run** (`Mod+Enter`) saves your code and runs every test. A failed test opens to show the input, the expected value, what you got, and anything your code printed. Each test stops after 5 seconds. For an error, select its line number to go to that line.
+- **Compile** (`Mod+Shift+Enter`) saves your code and only checks that it compiles. Errors show below the editor with their line numbers, and your last test results stay.
+- The editor closes brackets and quotes as you type, and treats each step of indentation as one tab: `Tab`, `Backspace` and the arrow keys move by four spaces. `Enter` after `{` goes one step deeper. It never suggests code.
 - **Add test** adds your own, with a name if you want one. A new or changed test has no result until the next run. Your agent can add tests too, and you both see the same results.
 - **Ask about my code** puts a question in the message box, so you can finish it before you send it. To ask about certain lines, select them and leave a comment, as in a file.
 - Your agent can leave notes on your code and suggest changes. They show below the editor, and the code they are about is underlined. **Accept** makes the suggested change, and undo takes it back. **Decline** leaves your code as it is.

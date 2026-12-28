@@ -13,6 +13,7 @@ import { cn } from "~/lib/utils";
 
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { LineButton, type ShowLine } from "./DojoCompile";
 import {
   dojoParams,
   formatTestValue,
@@ -24,22 +25,6 @@ import {
   type DojoTest,
   type NewDojoTest,
 } from "./dojoFiles";
-
-/** Where something went wrong in the code, and the way there. */
-function LineButton({
-  line,
-  onShowLine,
-}: {
-  readonly line: number;
-  readonly onShowLine: (line: number) => void;
-}) {
-  const gt = useGT();
-  return (
-    <Button type="button" size="xs" variant="ghost-muted" onClick={() => onShowLine(line)}>
-      {gt`Line ${{ line }}`}
-    </Button>
-  );
-}
 
 function StatusIcon({ status }: { readonly status: DojoResultTest["status"] | null }) {
   const gt = useGT();
@@ -77,7 +62,7 @@ function TestRow({
   readonly test: DojoTest;
   readonly result: DojoResultTest | null;
   readonly params: ReadonlyArray<string>;
-  readonly onShowLine: (line: number) => void;
+  readonly onShowLine: ShowLine;
   readonly onRemove: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -270,7 +255,7 @@ export function DojoTests({
   readonly stale: boolean;
   readonly canEdit: boolean;
   readonly onAdd: (test: NewDojoTest) => Promise<boolean>;
-  readonly onShowLine: (line: number) => void;
+  readonly onShowLine: ShowLine;
   readonly onRemove: (index: number) => void;
 }) {
   const gt = useGT();
@@ -340,16 +325,6 @@ export function DojoTests({
       </div>
       <div id={bodyId} hidden={!expanded} className="min-h-0 overflow-auto">
         {adding ? <AddTest params={params} onAdd={onAdd} onClose={() => setAdding(false)} /> : null}
-        {result?.status === "compile" ? (
-          <ul role="alert" className="space-y-1 border-b border-border/60 px-3 py-2">
-            {result.errors?.map(({ line, message }) => (
-              <li key={`${line}:${message}`} className="flex items-start gap-1">
-                <LineButton line={line} onShowLine={onShowLine} />
-                <span className="min-w-0 flex-1 py-1 break-words text-destructive">{message}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
         {result?.status === "error" ? (
           <p
             role="alert"

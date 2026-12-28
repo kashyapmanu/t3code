@@ -47,11 +47,20 @@ export type DojoResultTest = typeof DojoResultTest.Type;
 
 const DojoResult = Schema.Struct({
   runId: Schema.NullOr(Schema.String),
+  /** An ISO time, so the later of two results sorts last. */
+  finishedAt: Schema.optional(Schema.String),
   codeRevision: Schema.String,
   status: Schema.Literals(["done", "compile", "error"]),
   message: Schema.optional(Schema.String),
   errors: Schema.optional(
-    Schema.Array(Schema.Struct({ line: Schema.Int, message: Schema.String })),
+    Schema.Array(
+      Schema.Struct({
+        line: Schema.Int,
+        /** 1-based. */
+        column: Schema.optional(Schema.Int),
+        message: Schema.String,
+      }),
+    ),
   ),
   tests: Schema.Array(DojoResultTest),
 });

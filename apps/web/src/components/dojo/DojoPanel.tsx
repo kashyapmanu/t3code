@@ -11,6 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
+  HammerIcon,
   IndentIncreaseIcon,
   MessageSquarePlusIcon,
   PlayIcon,
@@ -58,13 +59,16 @@ import {
   titleFromSlug,
   type DojoAnswer,
   type DojoNote,
+  type DojoResult,
   type NewDojoTest,
 } from "./dojoFiles";
 import dojoEditorCss from "./dojoEditor.css?inline";
+import { DojoCompile } from "./DojoCompile";
 import { DojoNotes, type PlacedNote } from "./DojoNotes";
 import { DojoTests } from "./DojoTests";
 import { dojoFileAtom, useDojoFile, useDojoPicks } from "./dojoState";
 import { runDojo } from "./runDojo";
+import { useJavaTyping } from "./useJavaTyping";
 
 const ignorePostRender = () => undefined;
 
@@ -171,6 +175,7 @@ function DojoProblemView({
   const testsFile = useDojoFile(environmentId, cwd, testsPath, revision);
   const notesFile = useDojoFile(environmentId, cwd, notesPath, revision);
   const resultFile = useDojoFile(environmentId, cwd, `${folder}/result.json`, revision);
+  const compileFile = useDojoFile(environmentId, cwd, `${folder}/compile.json`, revision);
   const refreshTests = useAtomRefresh(dojoFileAtom(environmentId, cwd, testsPath));
   const refreshNotes = useAtomRefresh(dojoFileAtom(environmentId, cwd, notesPath));
   // Reads the solution again when Coach changes it; the query below shows it.
@@ -182,6 +187,7 @@ function DojoProblemView({
   const problem = problemFile.text === null ? null : parseDojoProblem(problemFile.text);
   const tests = testsFile.text === null ? [] : parseDojoTests(testsFile.text);
   const result = resultFile.text === null ? null : parseDojoResult(resultFile.text);
+  const compiled = compileFile.text === null ? null : parseDojoResult(compileFile.text);
   const code = solution.data?.contents ?? null;
   const allNotes = notesFile.text === null ? null : parseDojoNotes(notesFile.text);
   const notes = (allNotes ?? []).flatMap((note, index): ReadonlyArray<PlacedNote> => {
@@ -189,11 +195,18 @@ function DojoProblemView({
     const at = noteOffset(code, note);
     return [{ index, note, line: at === null ? null : code.slice(0, at).split("\n").length }];
   });
-  const stale =
-    result !== null && code !== null && result.codeRevision !== fileContentRevision(code);
+  const codeRevision = code === null ? null : fileContentRevision(code);
+  const isStale = (from: DojoResult | null) =>
+    from !== null && codeRevision !== null && from.codeRevision !== codeRevision;
+  const stale = isStale(result);
+  // A run compiles too, so the later of the two has the compiler's last word.
+  const compiledLast =
+    compiled !== null && (compiled.finishedAt ?? "") > (result?.finishedAt ?? "");
+  const compileResult = compiledLast ? compiled : result?.status === "compile" ? result : null;
+  const compileStale = isStale(compileResult);
   const title = problem?.title ?? titleFromSlug(slug);
 
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState<"compile" | "run" | null>(null);
   const [formatting, setFormatting] = useState(false);
   const [runProblem, setRunProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -202,22 +215,23 @@ function DojoProblemView({
   const [attached, setAttached] = useState<{ readonly editor: FileEditor } | null>(null);
   const editor = attached?.editor ?? null;
   const rootRef = useRef<HTMLDivElement>(null);
+  useJavaTyping(rootRef, editor);
   const onPendingChange = useStableCallback((_path: string, next: boolean) => setPending(next));
 
-  const run = async () => {
+  const run = async (kind: "compile" | "run") => {
     if (running || !canRun || code === null) return;
-    setRunning(true);
+    setRunning(kind);
     setRunProblem(null);
     const saveAndRun = async () => {
       const target = { environmentId, cwd, relativePath: solutionPath };
       return (await saveFileNow(target, onPendingChange))
-        ? runDojo({ environmentId, cwd, slug })
-        : gt`Your code could not be saved, so the tests did not run.`;
+        ? runDojo({ environmentId, cwd, slug, compileOnly: kind === "compile" })
+        : gt`Your code could not be saved, so nothing ran.`;
     };
     setRunProblem(
       await saveAndRun().catch((error: unknown) => thrownErrorMessage(error, m) ?? String(error)),
     );
-    setRunning(false);
+    setRunning(null);
   };
 
   const format = async () => {
@@ -284,12 +298,14 @@ function DojoProblemView({
     editor.setSelections([{ ...range, direction: "forward" }]);
     editor.focus({ lineNumber: range.start.line + 1 });
   };
-  const showLine = (line: number) => {
+  const showLine = (line: number, column?: number) => {
     const document = editor?.getEditState()?.document;
     if (!editor || !document) return;
     // The code may be shorter now than when it ran.
     const place = Math.min(line, document.lineCount) - 1;
-    const character = Math.max(0, document.getLineText(place).search(/\S/));
+    const text = document.getLineText(place);
+    const character =
+      column === undefined ? Math.max(0, text.search(/\S/)) : Math.min(column - 1, text.length);
     const start = { line: place, character };
     editor.setSelections([{ start, end: start, direction: "none" }]);
     editor.focus({ lineNumber: place + 1, character });
@@ -317,14 +333,12 @@ function DojoProblemView({
     const document = attached?.editor.getEditState()?.document;
     if (!document) return;
     const lines = document.getText().split("\n");
-    const marks = stale
-      ? []
-      : [
-          ...(result?.errors ?? []),
-          ...(result?.tests ?? []).flatMap(({ line, message }) =>
-            line === undefined || message === undefined ? [] : [{ line, message }],
-          ),
-        ];
+    const marks = [
+      ...(compileStale ? [] : (compileResult?.errors ?? [])),
+      ...(stale ? [] : (result?.tests ?? [])).flatMap(({ line, message }) =>
+        line === undefined || message === undefined ? [] : [{ line, message, column: undefined }],
+      ),
+    ];
     const text = document.getText();
     const noteMarks = notes.flatMap(({ note }) => {
       const at = noteOffset(text, note);
@@ -338,14 +352,21 @@ function DojoProblemView({
     });
     attached.editor.setMarkers([
       ...noteMarks,
-      ...marks.map(({ line, message }) => ({
-        start: { line: line - 1, character: Math.max(0, lines[line - 1]?.search(/\S/) ?? 0) },
+      ...marks.map(({ line, column, message }) => ({
+        start: {
+          line: line - 1,
+          // A missing `;` is reported past the end of the line, where nothing can be underlined.
+          character:
+            column !== undefined && column <= (lines[line - 1]?.length ?? 0)
+              ? column - 1
+              : Math.max(0, lines[line - 1]?.search(/\S/) ?? 0),
+        },
         end: { line: line - 1, character: Number.MAX_SAFE_INTEGER },
         severity: "error" as const,
         message,
       })),
     ]);
-  }, [attached, notes, result, stale]);
+  }, [attached, compileResult, compileStale, notes, result, stale]);
 
   const onShortcut = useStableCallback((event: KeyboardEvent) => {
     const { target } = event;
@@ -353,7 +374,7 @@ function DojoProblemView({
     const keys = resolveEventKeys(event);
     const mac = isMacPlatform(navigator.platform);
     const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-    const wantsRun = mod && !event.shiftKey && !event.altKey && event.key === "Enter";
+    const wantsRun = mod && !event.altKey && event.key === "Enter";
     const wantsFormat =
       event.shiftKey &&
       event.altKey &&
@@ -364,7 +385,9 @@ function DojoProblemView({
     if (!wantsRun && !wantsFormat) return false;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat) void (wantsRun ? run() : format());
+    if (!event.repeat) {
+      void (wantsRun ? run(event.shiftKey ? "compile" : "run") : format());
+    }
     return true;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- claims Run and Format while focus is in here; the newest scope wins
@@ -374,6 +397,9 @@ function DojoProblemView({
   }, [focusInside, onShortcut, view]);
 
   const formatLabel = gt`Format (${{ key: shortcut("f", { shift: true, alt: true }) }})`;
+  const compileLabel = canRun
+    ? gt`Check that it compiles (${{ key: shortcut("Enter", { mod: true, shift: true }) }})`
+    : gt`This connection cannot run commands`;
   const runLabel = canRun
     ? gt`Run the tests (${{ key: shortcut("Enter", { mod: true }) }})`
     : gt`This connection cannot run commands`;
@@ -417,19 +443,42 @@ function DojoProblemView({
             <MessageSquarePlusIcon className="size-3.5" />
           </FileSurfaceAction>
           <SharedTooltipTrigger
+            label={compileLabel}
+            disabled={false}
+            render={
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                aria-label={gt({
+                  context: "verb, checks the code with the Java compiler",
+                })`Compile`}
+                aria-disabled={running !== null || !canRun || undefined}
+                onClick={() => void run("compile")}
+              />
+            }
+          >
+            {running === "compile" ? <Spinner size="sm" /> : <HammerIcon className="size-3.5" />}
+            <span className="hidden @md/dojo:inline">
+              {running === "compile"
+                ? gt`Compiling…`
+                : gt({ context: "verb, checks the code with the Java compiler" })`Compile`}
+            </span>
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
             label={runLabel}
             disabled={false}
             render={
               <Button
                 type="button"
                 size="xs"
-                aria-disabled={running || !canRun || undefined}
-                onClick={() => void run()}
+                aria-disabled={running !== null || !canRun || undefined}
+                onClick={() => void run("run")}
               />
             }
           >
-            {running ? <Spinner size="sm" /> : <PlayIcon className="size-3.5" />}
-            {running ? gt`Running…` : gt({ context: "verb, runs the tests" })`Run`}
+            {running === "run" ? <Spinner size="sm" /> : <PlayIcon className="size-3.5" />}
+            {running === "run" ? gt`Running…` : gt({ context: "verb, runs the tests" })`Run`}
           </SharedTooltipTrigger>
         </div>
       </div>
@@ -505,6 +554,9 @@ function DojoProblemView({
         >
           {runProblem}
         </p>
+      ) : null}
+      {compileResult !== null && (compileResult.status !== "done" || !compileStale) ? (
+        <DojoCompile result={compileResult} stale={compileStale} onShowLine={showLine} />
       ) : null}
       {notes.length > 0 ? (
         <DojoNotes

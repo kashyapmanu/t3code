@@ -26,6 +26,8 @@ interface DojoTarget {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
   readonly slug: string;
+  /** Only checks that the code compiles, and leaves the tests' last results alone. */
+  readonly compileOnly?: boolean;
 }
 
 function terminalFinished(environmentId: EnvironmentId, terminalId: string, cwd: string) {
@@ -58,7 +60,8 @@ function terminalFinished(environmentId: EnvironmentId, terminalId: string, cwd:
 }
 
 /**
- * Runs the problem's tests on the environment's machine and refreshes `result.json`. A web client
+ * Runs the problem's tests on the environment's machine and refreshes `result.json`, or compiles it
+ * and refreshes `compile.json`. A web client
  * has no command of its own for that, so the project's runner goes through a terminal that closes
  * with it. Resolves to what went wrong, or null.
  */
@@ -71,7 +74,7 @@ export async function runDojo(target: DojoTarget): Promise<string | null> {
 }
 
 async function attemptRun(
-  { environmentId, cwd, slug }: DojoTarget,
+  { environmentId, cwd, slug, compileOnly = false }: DojoTarget,
   m: Awaited<ReturnType<typeof getMessages>>,
 ): Promise<{ readonly message: string; readonly retry: boolean } | null> {
   const failed = (message: string, retry = false) => ({ message, retry });
@@ -95,7 +98,10 @@ async function attemptRun(
       terminalEnvironment.write,
       {
         environmentId,
-        input: { ...terminal, data: ` node dojo/run.mjs ${slug} --run-id ${runId}; exit\r` },
+        input: {
+          ...terminal,
+          data: ` node dojo/run.mjs ${slug}${compileOnly ? " --compile" : ""} --run-id ${runId}; exit\r`,
+        },
       },
       QUIET,
     );
@@ -104,7 +110,11 @@ async function attemptRun(
     if (timedOut) return failed(m(msg("The run took too long and was stopped.")));
     const read = await executeAtomQuery(
       appAtomRegistry,
-      dojoFileAtom(environmentId, cwd, `${dojoProblemPath(slug)}/result.json`),
+      dojoFileAtom(
+        environmentId,
+        cwd,
+        `${dojoProblemPath(slug)}/${compileOnly ? "compile" : "result"}.json`,
+      ),
       { ...QUIET, refresh: true },
     );
     const text = read._tag === "Success" ? fileText(read) : null;

@@ -1,3 +1,8 @@
+/* Tab, the formatter and the starter files all indent by four. */
+:host {
+  --diffs-tab-size: 4;
+}
+
 /* A wrapped row starts one step deeper than its line, but never past the middle of a narrow panel.
    The measured copy of a line wraps the same way, so carets and selections stay on the text. */
 [data-overflow="wrap"] [data-content] > :is([data-line], [data-wrap-measure]) {
