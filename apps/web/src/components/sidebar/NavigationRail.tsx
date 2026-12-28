@@ -61,8 +61,8 @@ function RailThreads({ threadsHidden }: { readonly threadsHidden: boolean }) {
   const isActive = useLocation({ select: ({ pathname }) => !isSidebarUtilityPage(pathname) });
   const attention = useSidebarAttention();
   const summary = useSidebarAttentionSummary(attention);
-  // A list in view marks its own rows, so the count would only repeat them.
-  const showsAttention = !open || threadsHidden;
+  // In Settings the sidebar toggle carries the count.
+  const showsAttention = !open && !threadsHidden;
   const label = gt`Threads`;
   const handleClick = (event: MouseEvent) => {
     if (isActive) toggleSidebar();

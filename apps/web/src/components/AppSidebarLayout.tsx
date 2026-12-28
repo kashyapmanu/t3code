@@ -50,13 +50,8 @@ import ThreadSidebar from "./Sidebar";
 import { NavigationRail } from "./sidebar/NavigationRail";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { navigateHistory, useCanNavigateHistory } from "../navigationHistory";
-import { isSettingsPage } from "./sidebar/mainAppLocation";
+import { isSettingsPage, navigateToMainApp } from "./sidebar/mainAppLocation";
 import { SettingsSidebarTakeover } from "./settings/SettingsSidebarNav";
-import {
-  readSettingsLayout,
-  settingsTakeSidebar,
-  useSettingsLayout,
-} from "./settings/settingsLayoutPreference";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -181,12 +176,12 @@ function registerNavigationHistoryCommands(router: AnyRouter): () => void {
       "navigation.back": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        window.history.back();
+        navigateHistory("back");
       },
       "navigation.forward": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        window.history.forward();
+        navigateHistory("forward");
       },
     },
     {
@@ -240,7 +235,7 @@ function registerPullRequestsEscapeCommand(router: AnyRouter): () => void {
         const activeElement = document.activeElement;
         if (activeElement instanceof HTMLElement) activeElement.blur();
         if (router.state.location.state.__TSR_index !== 0) {
-          window.history.back();
+          navigateHistory("back");
           return;
         }
         void router.navigate({ to: "/" });
@@ -263,8 +258,7 @@ function registerThreadUndoCommands(
   readNoticeVisible: () => boolean,
 ): () => void {
   // On the navigation rail the notice stays in view, but Settings is no place to undo a thread.
-  const threadSidebarShown = () =>
-    !(isSettingsPage(router.state.location.pathname) && settingsTakeSidebar(readSettingsLayout()));
+  const threadSidebarShown = () => !isSettingsPage(router.state.location.pathname);
   const unregister = registerCommands(
     {},
     {
@@ -339,7 +333,10 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", () => {
-      if (/^\/settings(\/|$)/.test(router.state.location.pathname)) return;
+      if (isSettingsPage(router.state.location.pathname)) {
+        void navigateToMainApp(router, { fromKeyboard: true });
+        return;
+      }
       void router.navigate({ to: "/settings" });
     }),
   ];
@@ -362,10 +359,12 @@ function ToggleAttention({ id }: { readonly id: string }) {
 }
 
 function SidebarControl({
+  settingsTakeover,
   showSidebar,
   hasWindowButtons,
 }: {
   readonly showSidebar: boolean;
+  readonly settingsTakeover: boolean;
   readonly hasWindowButtons: boolean;
 }) {
   const gt = useGT();
@@ -378,7 +377,7 @@ function SidebarControl({
   const { hasRail } = useSidebarMobile();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
-  const showsAttention = !hasRail && !isSidebarVisible;
+  const showsAttention = settingsTakeover || (!hasRail && !isSidebarVisible);
   const attentionId = useId();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
@@ -477,7 +476,7 @@ function SidebarControl({
             }
             side="bottom"
           />
-          {/* Without the navigation rail, the toggle carries the count. */}
+          {/* Settings replaces the thread list, so its toggle carries the count. */}
           {showsAttention ? <ToggleAttention id={attentionId} /> : null}
         </span>
       ) : null}
@@ -590,8 +589,7 @@ export function AppSidebarLayout({
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
-  const [settingsLayout] = useSettingsLayout();
-  const settingsTakeover = settingsTakeSidebar(settingsLayout) && isSettingsPage(renderedPathname);
+  const settingsTakeover = isSettingsPage(renderedPathname);
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
@@ -689,7 +687,11 @@ export function AppSidebarLayout({
         </WorkspaceCard>
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
-        <SidebarControl showSidebar={showSidebar} hasWindowButtons={hasWindowButtons} />
+        <SidebarControl
+          settingsTakeover={settingsTakeover}
+          showSidebar={showSidebar}
+          hasWindowButtons={hasWindowButtons}
+        />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

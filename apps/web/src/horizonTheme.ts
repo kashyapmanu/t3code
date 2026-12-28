@@ -342,10 +342,15 @@ export const HORIZON_PLANET_THEME: ThemeDefinition = {
   css: HORIZON_CSS + HORIZON_PLANET_CSS,
 };
 
+export const HORIZON_PIXEL_THEME: ThemeDefinition = {
+  ...HORIZON_PLANET_THEME,
+  id: "horizon-pixel",
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- built-in theme name
+  label: "Planet Pixel",
+};
+
 /** Pictures that ship with the app. Theme CSS cannot load files, so it reads them from a variable. */
-export const BUNDLED_THEME_BACKGROUNDS: ReadonlyMap<
-  string,
-  { readonly dithered: string; readonly smooth: string }
-> = new Map([
-  [HORIZON_PLANET_THEME.id, { dithered: horizonPlanetUrl, smooth: horizonPlanetSmoothUrl }],
+export const BUNDLED_THEME_BACKGROUNDS: ReadonlyMap<string, string> = new Map([
+  [HORIZON_PLANET_THEME.id, horizonPlanetSmoothUrl],
+  [HORIZON_PIXEL_THEME.id, horizonPlanetUrl],
 ]);

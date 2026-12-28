@@ -97,6 +97,8 @@ import {
   resolveThreadDetailsVisibility,
   RESET_THREAD_DETAILS_ITEMS,
 } from "../chat/threadDetailsItems";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { SettingsCheckboxMenu } from "./SettingsCheckboxMenu";
 import { isMacPlatform } from "../../lib/utils";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
@@ -130,7 +132,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -498,7 +500,7 @@ function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Environment identification`]
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
-    ...(!settings.usageDither ? [gt`Dithering`] : []),
+    ...(settings.usageDither !== DEFAULT_UNIFIED_SETTINGS.usageDither ? [gt`Dithering`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
@@ -906,10 +908,95 @@ const TIME_FORMAT_OPTIONS = [
 ] as const;
 
 const QUIT_CONFIRMATION_OPTIONS = [
-  { value: "direct", label: msg("Quits right away") },
-  { value: "hold", label: msg("Needs a hold") },
-  { value: "double-click", label: msg("Needs a double press") },
+  { value: "direct", label: msg("Instant") },
+  { value: "hold", label: msg("Hold") },
+  { value: "double-click", label: msg("Press twice") },
 ] as const;
+
+function ConfirmationSettings() {
+  const subsection = useSettingsSubsection();
+  const gt = useGT();
+  const m = useMessages();
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const update = useUpdateScopedSettings();
+  const actions = [
+    { key: "confirmThreadUnpin", label: gt`Unpin thread` },
+    { key: "confirmThreadArchive", label: gt`Archive thread` },
+    { key: "confirmThreadDelete", label: gt`Delete thread` },
+    { key: "confirmTerminalClose", label: gt`Close terminal` },
+  ] as const;
+  const quit = setting("quit-confirmation");
+  const ask = gt`Ask before`;
+  return (
+    <SettingsSection {...subsection("confirmations")}>
+      {isElectron ? (
+        <SettingsRow
+          {...quit}
+          devicePreference
+          description={
+            settings.confirmQuit === "hold"
+              ? isMacPlatform(navigator.platform)
+                ? gt`Pressing ⌘Q twice also quits.`
+                : gt`Pressing Ctrl+Q twice also quits.`
+              : undefined
+          }
+          resetAction={
+            settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset ${{ title: quit.title }} to default`}
+                onClick={() => update({ confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit })}
+              />
+            ) : null
+          }
+          control={
+            <ToggleGroup
+              aria-label={quit.title}
+              value={[settings.confirmQuit]}
+              onValueChange={(values) => {
+                const choice = QUIT_CONFIRMATION_OPTIONS.find((o) => o.value === values[0]);
+                if (choice) update({ confirmQuit: choice.value });
+              }}
+            >
+              {QUIT_CONFIRMATION_OPTIONS.map(({ value, label }) => (
+                <Toggle key={value} value={value}>
+                  {m(label)}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          }
+        />
+      ) : null}
+      <SettingsRow
+        id="delete-confirmation"
+        title={ask}
+        devicePreference
+        resetAction={
+          actions.some(({ key }) => settings[key] !== DEFAULT_UNIFIED_SETTINGS[key]) ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset ${{ title: ask }} to default`}
+              onClick={() =>
+                update({
+                  confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
+                  confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
+                  confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
+                  confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
+                })
+              }
+            />
+          ) : null
+        }
+        control={
+          <SettingsCheckboxMenu
+            label={ask}
+            options={actions.map((action) => ({ ...action, checked: settings[action.key] }))}
+            onChange={(key, checked) => update({ [key]: checked })}
+          />
+        }
+      />
+    </SettingsSection>
+  );
+}
 
 const LANGUAGE_OPTIONS = [
   { value: SYSTEM_LANGUAGE, label: msg("System default") },
@@ -920,71 +1007,31 @@ const supportsAgentFeedback = (environment: EnvironmentPresentation) =>
   environment.serverConfig?.environment.capabilities.agentFeedback === true;
 
 export function GeneralSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const mode = useScopedSettings((settings) => settings.notificationMode);
   return (
     <SettingsPageContainer
-      searchTargetFallbacks={
-        mode === "off" ? { "notifications-only-when-needed": "thread-notifications" } : {}
-      }
+      searchTargetFallbacks={{
+        ...(mode === "off" ? { "notifications-only-when-needed": "thread-notifications" } : {}),
+        "unpin-confirmation": "delete-confirmation",
+        "archive-confirmation": "delete-confirmation",
+        "terminal-close-confirmation": "delete-confirmation",
+      }}
     >
-      <SettingsSection id="display" title={gt`Language & time`}>
-        <DeviceSelectRow
-          id="language"
-          settingKey="language"
-          description={gt`System default follows your browser or OS language.`}
-          options={LANGUAGE_OPTIONS}
-        />
+      <SettingsSection {...subsection("display")}>
+        <DeviceSelectRow id="language" settingKey="language" options={LANGUAGE_OPTIONS} />
         <DeviceSelectRow
           id="time-format"
           settingKey="timestampFormat"
-          description={gt`System default follows your browser or OS clock.`}
           options={TIME_FORMAT_OPTIONS}
         />
       </SettingsSection>
 
       <NotificationRows />
-      <SettingsSection id="confirmations" title={gt`Ask before`}>
-        <DeviceSwitchRow
-          id="delete-confirmation"
-          settingKey="confirmThreadDelete"
-          title={gt`Deleting a thread`}
-          description={gt`A deleted thread takes its chat history with it.`}
-        />
-        <DeviceSwitchRow
-          id="archive-confirmation"
-          settingKey="confirmThreadArchive"
-          title={gt`Archiving a thread`}
-          description={gt`The archive button then needs a second click.`}
-        />
-        <DeviceSwitchRow
-          id="unpin-confirmation"
-          settingKey="confirmThreadUnpin"
-          title={gt`Unpinning a thread`}
-          description={gt`Unpinning moves a thread back among the others.`}
-        />
-        <DeviceSwitchRow
-          id="terminal-close-confirmation"
-          settingKey="confirmTerminalClose"
-          title={gt`Closing a terminal`}
-          description={gt`Closing stops the processes running in it.`}
-        />
-        {isElectron ? (
-          <DeviceSelectRow
-            id="quit-confirmation"
-            settingKey="confirmQuit"
-            title={gt`Quitting with the shortcut`}
-            description={
-              isMacPlatform(navigator.platform)
-                ? gt`What ⌘Q does. With a hold, two quick presses work too.`
-                : gt`What Ctrl+Q does. With a hold, two quick presses work too.`
-            }
-            options={QUIT_CONFIRMATION_OPTIONS}
-          />
-        ) : null}
-      </SettingsSection>
+      <ConfirmationSettings />
 
-      <SettingsSection id="privacy" title={gt`Privacy`}>
+      <SettingsSection {...subsection("privacy")}>
         <TelemetrySettings />
         <EmbeddedEnvironmentScope includes={supportsAgentFeedback}>
           <AgentFeedbackRow />
@@ -1098,6 +1145,7 @@ const SCREEN_READER_ANNOUNCEMENTS_DESCRIPTIONS: Record<ScreenReaderAnnouncements
 };
 
 export function ChatSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const m = useMessages();
   const modifier = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
@@ -1112,7 +1160,7 @@ export function ChatSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="composer" title={gt`Composer`}>
+      <SettingsSection {...subsection("composer")}>
         <DeviceSelectRow
           id="send-shortcut"
           settingKey="sendShortcut"
@@ -1180,7 +1228,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="activity" title={gt`Messages`}>
+      <SettingsSection {...subsection("activity")}>
         <DeviceSelectRow
           id="tool-call-visibility"
           settingKey="toolCallVisibility"
@@ -1214,7 +1262,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="opens-in" title={gt`Where things open`}>
+      <SettingsSection {...subsection("opens-in")}>
         <DeviceSelectRow
           id="side-thread-open-target"
           settingKey="sideThreadOpenTarget"
@@ -1245,7 +1293,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="screen-reader" title={gt`Accessibility`}>
+      <SettingsSection {...subsection("screen-reader")}>
         <DeviceSelectRow
           id="screen-reader-announcements"
           settingKey="screenReaderAnnouncements"
@@ -1475,6 +1523,7 @@ function CompactIdleThreadsRow() {
 }
 
 export function ThreadsSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const messages = useMessages();
   const gt = useGT();
@@ -1544,7 +1593,7 @@ export function ThreadsSettingsPanel() {
     <SettingsPageContainer>
       <ProjectDefaultsSettings category="general" />
 
-      <SettingsSection id="usage-limits" title={gt`Limits & restarts`}>
+      <SettingsSection {...subsection("usage-limits")}>
         <SettingsRow
           serverScoped
           {...setting("auto-resume-limited-threads")}
@@ -1617,7 +1666,7 @@ export function ThreadsSettingsPanel() {
         <CompactIdleThreadsRow />
       </SettingsSection>
 
-      <SettingsSection id="auto-settle" title={gt`Settling & snoozing`}>
+      <SettingsSection {...subsection("auto-settle")}>
         {hasServerTargets ? (
           <>
             <SettingsRow
@@ -1721,7 +1770,7 @@ export function ThreadsSettingsPanel() {
         {!isProjectScope ? <SnoozePresetsRow /> : null}
       </SettingsSection>
 
-      <SettingsSection id="text-generation" title={gt`Generated text`}>
+      <SettingsSection {...subsection("text-generation")}>
         <SettingsRow
           serverScoped
           settingKeys={["textGenerationModelSelection"]}
@@ -1839,8 +1888,7 @@ export function ThreadsSettingsPanel() {
       <MachineTextGenerators />
 
       <SettingsSection
-        id="threads-advanced"
-        title={gt`Advanced`}
+        {...subsection("threads-advanced")}
         collapsible
         summary={changedAdvanced === 0 ? undefined : gt`${{ count: changedAdvanced }} changed`}
       >
@@ -1962,6 +2010,7 @@ function AgentFeedbackRow() {
 }
 
 export function MaintenanceSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const settings = useScopedSettings();
@@ -1970,7 +2019,7 @@ export function MaintenanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="background" title={gt`Background work`}>
+      <SettingsSection {...subsection("background")}>
         <BackgroundActivitySettingsRow />
         <SettingsRow
           serverScoped
@@ -2024,6 +2073,7 @@ export function MaintenanceSettingsPanel() {
 }
 
 export function AboutSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const messages = useMessages();
@@ -2081,7 +2131,7 @@ export function AboutSettingsPanel() {
         )}
       </SettingsSection>
 
-      <SettingsSection id="legal" title={gt`Legal`}>
+      <SettingsSection {...subsection("legal")}>
         <SettingsRow
           {...setting("privacy-policy")}
           description={

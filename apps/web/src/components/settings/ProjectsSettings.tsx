@@ -32,6 +32,7 @@ import {
   rememberSettingsListRow,
   settingsListRowRef,
 } from "./settingsListReturn";
+import { useSettingsSubsection } from "./settingsSearch";
 import {
   ALL_ENVIRONMENTS_VALUE,
   ALL_PROJECTS_VALUE,
@@ -114,15 +115,12 @@ export function ProjectsSettings() {
 }
 
 function NewProjectsSection() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const { environment } = useSettingsScope();
   if (!environment) return null;
   return (
-    <SettingsSection
-      id="new-projects"
-      title={gt`New projects`}
-      headerAction={<SettingsEnvironmentPicker />}
-    >
+    <SettingsSection {...subsection("new-projects")} headerAction={<SettingsEnvironmentPicker />}>
       <NewProjectRows />
       <SettingsRow
         title={gt`Import projects and their threads`}
@@ -302,7 +300,10 @@ function ProjectListItem({
           members.length > 1 ? (
             place
           ) : (
-            <StartTruncatedPath path={place} className="block max-w-80" />
+            <StartTruncatedPath
+              path={place}
+              className="block max-w-80 @max-[32rem]/settings-item:whitespace-normal @max-[32rem]/settings-item:[overflow-wrap:anywhere]"
+            />
           )
         }
         onOpen={() => {

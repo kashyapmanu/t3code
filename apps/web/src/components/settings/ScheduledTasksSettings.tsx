@@ -2220,6 +2220,8 @@ function ScheduledTaskEditorForm({
                   model={activeModel}
                   modelOptions={activeSelection.options ?? []}
                   allowPromptInjectedEffort={false}
+                  // The row wraps, so a choice that shapes every run shows in full.
+                  triggerClassName="max-w-full sm:max-w-full"
                   includePlanAgent={selectsPlanAgent(activeSelection.options)}
                   disabled={saving || !connected}
                   onModelOptionsChange={(options) =>
@@ -2256,7 +2258,7 @@ function ScheduledTaskEditorForm({
                   <SelectTrigger
                     variant="ghost"
                     size="sm"
-                    className="min-w-0 max-w-56"
+                    className="min-w-0 max-w-full"
                     aria-label={gt`Runs on`}
                   >
                     <SelectValue>
@@ -2317,7 +2319,7 @@ function ScheduledTaskEditorForm({
                 <SelectTrigger
                   variant="ghost"
                   size="sm"
-                  className="min-w-0 max-w-56"
+                  className="min-w-0 max-w-full"
                   aria-label={gt`Project`}
                 >
                   <FolderIcon />
@@ -2360,7 +2362,7 @@ function ScheduledTaskEditorForm({
                 <SelectTrigger
                   variant="ghost"
                   size="sm"
-                  className="min-w-0 max-w-64"
+                  className="min-w-0 max-w-full"
                   aria-label={gt`Workspace`}
                 >
                   <GitBranchIcon />
@@ -2597,6 +2599,18 @@ function ScheduledTaskEditorForm({
             ) : null}
           </section>
 
+          {/* With the task, not among the footer's actions, which a phone stacks in reverse. */}
+          <div className="flex min-h-8 items-center justify-between gap-4 border-t border-border/60 pt-3">
+            <Label htmlFor="scheduled-task-enabled">
+              <T>Enabled</T>
+            </Label>
+            <Switch
+              id="scheduled-task-enabled"
+              checked={draft.enabled}
+              onCheckedChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
+            />
+          </div>
+
           <div className="border-t border-border/60 pt-3">
             <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
               <CollapsibleTrigger className="group flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -2611,8 +2625,8 @@ function ScheduledTaskEditorForm({
                 ) : null}
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <div className="space-y-4 pt-3">
-                  <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+                <div className="@container space-y-4 pt-3">
+                  <div className="grid min-w-0 items-start gap-4 @lg:grid-cols-2">
                     <ScheduledTaskDestination
                       environmentId={environmentId}
                       projectId={selectedProjectId}
@@ -2821,7 +2835,7 @@ function ScheduledTaskEditorForm({
                         />
                       </div>
                       {draft.signatureEnabled ? (
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid gap-3 @lg:grid-cols-2">
                           <Field label={gt`Header`} htmlFor="scheduled-task-signature-header">
                             <Input
                               id="scheduled-task-signature-header"
@@ -2897,17 +2911,6 @@ function ScheduledTaskEditorForm({
       </DialogPanel>
 
       <DialogFooter>
-        <div className="flex items-center gap-2 sm:me-auto">
-          <Switch
-            id="scheduled-task-enabled"
-            disabled={saving}
-            checked={draft.enabled}
-            onCheckedChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
-          />
-          <Label htmlFor="scheduled-task-enabled">
-            <T>Enabled</T>
-          </Label>
-        </div>
         <DialogClose render={<Button variant="ghost" size="sm" disabled={saving} />}>
           <T>Cancel</T>
         </DialogClose>

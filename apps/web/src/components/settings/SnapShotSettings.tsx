@@ -47,7 +47,7 @@ import {
   type SnapShotSoundSelection,
 } from "./SnapShotSettings.logic";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { EmptyMedia } from "../ui/empty";
 import { SettingsStatusDot } from "./SettingsStatusDot";
 import { SnapShotShortcutKeys } from "../desktop/SnapShotShortcutKeys";
@@ -82,6 +82,7 @@ type ShortcutCheck =
     };
 
 export function SnapShotSettings() {
+  const subsection = useSettingsSubsection();
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -538,7 +539,7 @@ export function SnapShotSettings() {
         )}
       </SettingsSection>
       {!unavailableMessage && settings.snapShotEnabled && captureAvailable ? (
-        <SettingsSection id="snap-shot-feedback" title={gt`Capture feedback`}>
+        <SettingsSection {...subsection("snap-shot-feedback")}>
           <SettingsRow
             {...setting("snap-shot-sound")}
             description={gt`Plays when capture starts.`}

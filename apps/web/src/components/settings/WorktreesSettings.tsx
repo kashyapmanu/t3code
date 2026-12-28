@@ -13,7 +13,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { CleanupSection, WorktreeCleanupSection, WorktreesDirectoryRow } from "./StorageSettings";
 import {
   useScopedSettings,
@@ -98,6 +98,7 @@ function FastWorktreeCheckoutRow() {
 }
 
 export function WorktreesSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const { scope } = useSettingsScope();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -113,7 +114,7 @@ export function WorktreesSettingsPanel() {
         <FastWorktreeCheckoutRow />
         <WorktreeSubmodulesRow />
       </SettingsSection>
-      <SettingsSection id="worktree-branches" title={gt`Branches`}>
+      <SettingsSection {...subsection("worktree-branches")}>
         <BranchNamingSettings />
       </SettingsSection>
       <WorktreeCleanupSection />

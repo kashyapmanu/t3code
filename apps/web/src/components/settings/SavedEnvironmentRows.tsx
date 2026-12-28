@@ -555,7 +555,10 @@ export function SavedEnvironmentDetail({
         detail={
           <>
             <SettingsStatusDot tone={state.tone} />
-            <span aria-live="polite" className="min-w-0 truncate">
+            <span
+              aria-live="polite"
+              className="min-w-0 truncate @max-lg/settings-page:whitespace-normal @max-lg/settings-page:[overflow-wrap:anywhere]"
+            >
               {state.summary}
             </span>
           </>
@@ -627,9 +630,11 @@ export function SavedEnvironmentDetail({
           <SettingsRow
             title={gt`Version`}
             description={
-              versionMismatch
-                ? gt`${{ serverVersion: versionMismatch.serverVersion }} is installed. This app is ${{ clientVersion: versionMismatch.clientVersion }}.`
-                : (version ?? undefined)
+              !state.isConnected && version !== null
+                ? gt`Last known host version ${{ version }}`
+                : versionMismatch
+                  ? gt`${{ serverVersion: versionMismatch.serverVersion }} is installed. This app is ${{ clientVersion: versionMismatch.clientVersion }}.`
+                  : (version ?? undefined)
             }
             status={
               updateState.status === "idle" ? null : <ServerUpdateProgress state={updateState} />

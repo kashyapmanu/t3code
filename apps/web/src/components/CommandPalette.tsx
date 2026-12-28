@@ -1087,6 +1087,7 @@ function OpenCommandPaletteDialog(props: {
   const openingOrderThreadItems = useOrderWhileOpen(
     buildNewThreadInProjectItems({
       entries: projectPickerEntries,
+      searchScope: "group",
       isScratch: (project) =>
         isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
       currentProjectKey: currentProjectEntry
@@ -1139,7 +1140,7 @@ function OpenCommandPaletteDialog(props: {
     ? `thread:${activeThread.environmentId}:${activeThread.id}`
     : null;
   const recentThreadItems = allThreadItems
-    .filter((item) => item.value !== activeThreadValue)
+    .filter((item) => !item.needsUser && item.value !== activeThreadValue)
     .toSorted(
       (left, right) =>
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
@@ -2204,6 +2205,15 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
+  if (!currentView && deferredQuery.trim() === "") {
+    const waiting = allThreadItems.filter((item) => item.needsUser);
+    if (waiting.length)
+      rootGroups.unshift({
+        value: "needs-you",
+        label: gt({ context: "sidebar section" })`Needs you`,
+        items: waiting,
+      });
+  }
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
   const activeGroups =
@@ -3728,7 +3738,8 @@ function OpenCommandPaletteDialog(props: {
       onValueChange={(nextQuery, { event }) => handleQueryChange(nextQuery, event.target)}
       pendingSelectionRef={remountSelectionRef}
       escapeLabel={isSubmenu ? gt`Back` : undefined}
-      showBackHint={isSubmenu}
+      // Backspace goes back only from an empty search; typing in it edits the query.
+      showBackHint={isSubmenu && query === ""}
       value={query}
     >
       {newProjectPathPreview !== null ? (
