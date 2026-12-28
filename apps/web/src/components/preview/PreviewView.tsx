@@ -1,3 +1,6 @@
+import { MediaAnnotationDialog } from "../chat/MediaAnnotationDialog";
+import { useRegionShortcut } from "../files/regionShortcut";
+import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -217,6 +220,8 @@ export function PreviewView({
   const messages = useMessages();
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const [find, setFind] = useState<{ tabId: string; requestId: number } | null>(null);
+  const { shortcut: regionShortcut } = useRegionShortcut();
+  const [frame, setFrame] = useState<{ tabId: string; file: File; url: string } | null>(null);
   const [pickActive, setPickActive] = useState(false);
   const canSendAnnotation =
     useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) &&
@@ -844,6 +849,21 @@ export function PreviewView({
   };
 
   const handlePickElement = () => {
+    if (isServerTab && runtimeTabId) {
+      const canvas = serverSurfaceRef.current?.canvas();
+      const failed = () =>
+        toastManager.add({ type: "error", title: gt`Unable to capture screenshot` });
+      if (!canvas) return void failed();
+      canvas.toBlob((blob) => {
+        if (!blob) return void failed();
+        setFrame({
+          tabId: runtimeTabId,
+          url,
+          file: new File([blob], "website.png", { type: "image/png" }),
+        });
+      });
+      return;
+    }
     if (!previewBridge || !runtimeTabId) return;
     if (pickActiveRef.current) {
       pickActiveRef.current.cancelled = true;
@@ -1055,7 +1075,33 @@ export function PreviewView({
       className="flex min-h-0 flex-1 flex-col bg-background"
       data-thread-key={scopedThreadKey(threadRef)}
       data-preview-view
+      onKeyDownCapture={(event) => {
+        if (
+          !visible ||
+          event.defaultPrevented ||
+          event.repeat ||
+          !runtimeTabId ||
+          isUnreachable ||
+          showEmptyState ||
+          frame ||
+          !matchesKeybindingShortcut(event.nativeEvent, regionShortcut, navigator.platform)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        handlePickElement();
+      }}
     >
+      {frame && frame.tabId === runtimeTabId ? (
+        <MediaAnnotationDialog
+          threadRef={threadRef}
+          file={frame.file}
+          sourceName={frame.url}
+          startInComment
+          onClose={() => setFrame(null)}
+          onSend={canSendAnnotation ? onSendAnnotation : undefined}
+        />
+      ) : null}
       {pickActive && runtimeTabId && annotationVoice ? (
         <PreviewAnnotationSpeech
           key={annotationVoice.sessionId}
@@ -1088,9 +1134,11 @@ export function PreviewView({
         pictureInPictureDisabled={
           showEmptyState || isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
         }
-        onPickElement={previewBridge && tabId && !isServerTab ? handlePickElement : undefined}
+        onPickElement={tabId && (isServerTab || previewBridge) ? handlePickElement : undefined}
         pickActive={pickActive}
-        pickDisabled={!tabId || isUnreachable}
+        pickDisabled={
+          !tabId || isUnreachable || (isServerTab && (serverStreamPending || showEmptyState))
+        }
         pickDisabledReason={
           isUnreachable
             ? gt`Page didn't load. Pick is unavailable until the page renders`

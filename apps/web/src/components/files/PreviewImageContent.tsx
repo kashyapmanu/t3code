@@ -22,6 +22,7 @@ export default function PreviewImageContent(props: {
   readonly mimeType?: string;
   readonly onError?: (message: string) => void;
   readonly isLocalFile?: boolean;
+  readonly onAnnotate?: (() => void) | undefined;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -235,6 +236,7 @@ export default function PreviewImageContent(props: {
                   name: props.name,
                   src: props.src,
                   copyImageSrc: natural.src,
+                  ...(props.onAnnotate ? { onAnnotate: props.onAnnotate } : {}),
                 },
               },
             ],

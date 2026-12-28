@@ -69,13 +69,15 @@ function crop(
   source: CanvasImageSource,
   bounds: { width: number; height: number },
   rect: PreviewAnnotationRect,
+  mode: "region" | "full" | "drawing" = "region",
 ): Screenshot {
-  const pad = 64;
+  const full = mode !== "region";
+  const pad = full ? Math.max(bounds.width, bounds.height) : 64;
   const sx = Math.max(0, rect.x - pad),
     sy = Math.max(0, rect.y - pad);
   const w = Math.min(bounds.width - sx, rect.x + rect.width + pad - sx),
     h = Math.min(bounds.height - sy, rect.y + rect.height + pad - sy);
-  const scale = Math.min(2, 1440 / Math.max(w, h));
+  const scale = Math.min(full ? 1 : 2, (full ? 2048 : 1440) / Math.max(w, h));
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(w * scale);
   canvas.height = Math.ceil(h * scale);
@@ -84,20 +86,22 @@ function crop(
   try {
     ctx.scale(scale, scale);
     ctx.drawImage(source, -sx, -sy, bounds.width, bounds.height);
-    ctx.strokeStyle = "#fff";
-    ctx.beginPath();
-    ctx.roundRect(
-      rect.x - sx + 1 / scale,
-      rect.y - sy + 1 / scale,
-      rect.width - 2 / scale,
-      rect.height - 2 / scale,
-      5,
-    );
-    ctx.lineWidth = 4 / scale;
-    ctx.stroke();
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 2 / scale;
-    ctx.stroke();
+    if (mode !== "drawing") {
+      ctx.strokeStyle = "#fff";
+      ctx.beginPath();
+      ctx.roundRect(
+        rect.x - sx + 1 / scale,
+        rect.y - sy + 1 / scale,
+        rect.width - 2 / scale,
+        rect.height - 2 / scale,
+        5,
+      );
+      ctx.lineWidth = 4 / scale;
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2 / scale;
+      ctx.stroke();
+    }
     return {
       dataUrl: canvas.toDataURL(),
       width: canvas.width,
@@ -171,6 +175,7 @@ function capture(root: HTMLElement, box: PreviewAnnotationRect) {
 }
 
 export function RegionComment({
+  media,
   environmentId,
   projectId,
   path,
@@ -178,6 +183,13 @@ export function RegionComment({
   onSend,
   close,
 }: {
+  media?: {
+    location: string | undefined;
+    render: () => Promise<HTMLCanvasElement | OffscreenCanvas | null>;
+    onSaved: () => void;
+    onOpen: () => void;
+    onBusy: (busy: boolean) => void;
+  };
   environmentId: EnvironmentId;
   projectId?: ProjectId | undefined;
   path: string;
@@ -210,6 +222,22 @@ export function RegionComment({
     },
     [],
   );
+  function select(root: HTMLElement, box: PreviewAnnotationRect) {
+    if (!media) return setPick(capture(root, box));
+    media.onOpen();
+    const { width, height } = root.getBoundingClientRect();
+    setPick({
+      id: nextFileCommentId(),
+      rect: {
+        x: box.x / width,
+        y: box.y / height,
+        width: box.width / width,
+        height: box.height / height,
+      },
+      location: media.location ?? "",
+      screenshot: Promise.resolve(null),
+    });
+  }
   function point(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     return {
@@ -260,9 +288,10 @@ export function RegionComment({
       setBox(nudge(box, direction, e.shiftKey, bounds));
       return;
     }
-    setPick(capture(e.currentTarget.parentElement!, box));
+    select(e.currentTarget.parentElement!, box);
   }
   function rejected() {
+    media?.onBusy(false);
     setBusy(false);
     setError(true);
   }
@@ -270,40 +299,45 @@ export function RegionComment({
     if (!pick || busy) return;
     setBusy(true);
     const id = pick.id;
-    const screenshot = await pick.screenshot;
+    media?.onBusy(true);
+    let { rect, location } = pick;
+    let screenshot = await pick.screenshot;
+    if (media) {
+      const canvas = await media.render().catch(() => null);
+      if (!canvas) return rejected();
+      const { width, height } = canvas;
+      rect = {
+        x: Math.round(rect.x * width),
+        y: Math.round(rect.y * height),
+        width: Math.max(1, Math.round(rect.width * width)),
+        height: Math.max(1, Math.round(rect.height * height)),
+      };
+      screenshot = crop(canvas, canvas, rect, "full");
+      if (!screenshot) return rejected();
+      location = [
+        location,
+        `top-left (${rect.x}, ${rect.y}), size ${rect.width}×${rect.height} in ${width}×${height} original, outlined in the attached ${screenshot.width}×${screenshot.height} image`,
+      ]
+        .filter(Boolean)
+        .join(", ");
+    }
     const annotation: PreviewAnnotationPayload = {
       id,
       pageUrl: path,
       pageTitle: path.split("/").pop() ?? path,
-      comment: text.trim() + "\n[" + pick.location + "]",
-      regions: [{ id, rect: pick.rect }],
+      comment: text.trim() + "\n[" + location + "]",
+      regions: [{ id, rect }],
       elements: [],
       strokes: [],
       styleChanges: [],
       createdAt: new Date().toISOString(),
       screenshot,
     };
-    const store = useComposerDraftStore.getState();
-    let image: ComposerImageAttachment | null = null;
     try {
-      const result = capturePreviewAnnotationScreenshot(annotation);
-      if (result.status === "captured") {
-        const file = result.file;
-        await readComposerImageBytes(file);
-        image = {
-          id,
-          type: "image",
-          file,
-          name: file.name,
-          mimeType: file.type,
-          sizeBytes: file.size,
-          previewUrl: screenshot!.dataUrl,
-        };
-        if (!store.addImage(target, image)) return rejected();
-      } else if (result.status === "failed") return rejected();
-      store.addPreviewAnnotation(target, annotation);
-      if (send) onSend?.(annotation, image);
-      close();
+      if (!(await storeRegionAnnotation(target, annotation, send ? onSend : undefined)))
+        return rejected();
+      if (media) media.onSaved();
+      else close();
     } catch {
       rejected();
     }
@@ -314,6 +348,8 @@ export function RegionComment({
       className="absolute inset-0 z-50 overflow-hidden"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
+          e.preventDefault();
+          if (busy) return;
           e.stopPropagation();
           close();
         }
@@ -336,7 +372,7 @@ export function RegionComment({
         className="absolute inset-0 touch-pinch-zoom cursor-crosshair outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         onKeyDown={onSurfaceKeyDown}
         onPointerDown={(e) => {
-          if (busy) return;
+          if (busy || (media && pick)) return;
           // A second finger means a pinch or a slip, never a selection.
           if (!e.isPrimary) {
             if (dragStart.current) cancelDrag();
@@ -366,7 +402,7 @@ export function RegionComment({
             setBox(null);
             return;
           }
-          setPick(capture(e.currentTarget.parentElement!, b));
+          select(e.currentTarget.parentElement!, b);
         }}
       />
       <span id={instructionsId} className="sr-only">
@@ -431,6 +467,7 @@ export function RegionComment({
           </PopoverPopup>
         </Popover>
       ) : (
+        (!media || selectingByKeyboard) &&
         (!box || selectingByKeyboard) && (
           <div className="absolute top-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-border/60 bg-popover py-1 ps-3 pe-1 text-xs text-popover-foreground shadow-sm">
             <Scan aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -451,4 +488,57 @@ export function RegionComment({
       )}
     </div>
   );
+}
+
+async function storeRegionAnnotation(
+  target: ScopedThreadRef | DraftId,
+  annotation: PreviewAnnotationPayload,
+  onSend?: SendAnnotation,
+) {
+  const store = useComposerDraftStore.getState();
+  const result = capturePreviewAnnotationScreenshot(annotation);
+  if (result.status === "failed") return false;
+  let image: ComposerImageAttachment | null = null;
+  if (result.status === "captured") {
+    const file = result.file;
+    await readComposerImageBytes(file);
+    image = {
+      id: annotation.id,
+      type: "image",
+      file,
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      previewUrl: annotation.screenshot!.dataUrl,
+    };
+    if (!store.addImage(target, image)) return false;
+  }
+  store.addPreviewAnnotation(target, annotation);
+  onSend?.(annotation, image);
+  return true;
+}
+
+export async function storeDrawing(
+  target: ScopedThreadRef | DraftId,
+  sourceName: string,
+  location: string | undefined,
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+) {
+  const { width, height } = canvas;
+  const rect = { x: 0, y: 0, width, height };
+  const screenshot = crop(canvas, canvas, rect, "drawing");
+  if (!screenshot) return false;
+  const id = nextFileCommentId();
+  return storeRegionAnnotation(target, {
+    id,
+    pageUrl: sourceName,
+    pageTitle: sourceName.split(/[\\/]/).pop() || sourceName,
+    comment: `[${location ? location + ", " : ""}user drawing over the full image, top-left (0, 0), size ${width}×${height}]`,
+    regions: [{ id, rect }],
+    elements: [],
+    strokes: [],
+    styleChanges: [],
+    createdAt: new Date().toISOString(),
+    screenshot,
+  });
 }

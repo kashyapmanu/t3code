@@ -1,3 +1,6 @@
+import { MediaAnnotationDialog } from "../chat/MediaAnnotationDialog";
+import { capturePreviewMarkup, type PreviewMarkup } from "./previewMarkup";
+import { DocumentMarkup } from "./DocumentMarkup";
 import { SURFACE_SUBHEADER_CLASS } from "~/components/surfaceSubheader";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
@@ -65,7 +68,7 @@ import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { formatShortcutLabel } from "~/keybindings";
 import { useRegionShortcut } from "./regionShortcut";
 import { RegionComment, type SendAnnotation } from "./RegionComment";
-import { MessageSquarePlusIcon, FolderTree, Globe2, WrapTextIcon } from "lucide-react";
+import { MessageSquarePlusIcon, FolderTree, Globe2, WrapTextIcon, PencilIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
   lazy,
@@ -255,6 +258,7 @@ function WorkspaceImagePreview(props: {
   readonly alt: string;
   readonly workspaceMutationId: string | null;
   readonly refreshRevision: number;
+  readonly onAnnotate?: (() => void) | undefined;
 }) {
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const reference = mediaFileReference(props.absolutePath, props.workspaceRoot);
@@ -289,6 +293,7 @@ function WorkspaceImagePreview(props: {
     src: imageUrl,
     reference,
     asset: { environmentId: props.environmentId, resource },
+    ...(props.onAnnotate ? { onAnnotate: props.onAnnotate } : {}),
   };
 
   if (assetUrl._tag === "Failure") {
@@ -304,7 +309,13 @@ function WorkspaceImagePreview(props: {
   return assetUrl._tag === "Success" && imageUrl !== null ? (
     <MediaActions source={actionsSource}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <PreviewImage key={imageUrl} src={imageUrl} name={props.alt} isLocalFile={isLocalFile} />
+        <PreviewImage
+          key={imageUrl}
+          src={imageUrl}
+          name={props.alt}
+          isLocalFile={isLocalFile}
+          onAnnotate={props.onAnnotate}
+        />
       </div>
     </MediaActions>
   ) : (
@@ -525,6 +536,7 @@ function WorkspaceVideoPreview(props: {
   readonly workspaceRoot: string;
   readonly name: string;
   readonly workspaceMutationId: string | null;
+  readonly onAnnotate?: (() => void) | undefined;
 }) {
   const resource = workspaceAssetResource({
     kind: "media-file",
@@ -568,6 +580,7 @@ function WorkspaceVideoPreview(props: {
           src: latestUrl,
           reference: mediaFileReference(props.absolutePath, props.workspaceRoot),
           asset: { environmentId: props.environmentId, resource },
+          ...(props.onAnnotate ? { onAnnotate: props.onAnnotate } : {}),
         }}
       />
     </div>
@@ -2020,12 +2033,40 @@ function FilePreviewPanelContent({
     previewPath && (attachment || isMedia || renderBrowserFile || rendered || isDocument),
   );
   const panelRef = useRef<HTMLDivElement>(null);
-  const toggleComment = () => setCommentPath(commentPath === previewPath ? null : previewPath);
+  const [markup, setMarkup] = useState<{
+    path: string;
+    view: PreviewMarkup;
+  } | null>(null);
+  const sourceName = attachment?.name ?? absolutePath ?? previewPath ?? "";
+  const openMarkup = async () => {
+    const panel = panelRef.current;
+    if (!panel || !previewPath) return;
+    if (markup?.path === previewPath) {
+      setMarkup(null);
+      return;
+    }
+    const view = await capturePreviewMarkup(panel, sourceName).catch(() => null);
+    if (!panel.isConnected) return;
+    if (view) setMarkup({ path: previewPath, view });
+    else toastManager.add({ type: "error", title: gt`Could not open annotation tools` });
+  };
+  const canAnnotate = canComment && !isAudio && !showsRawText;
+  const onAnnotate = canAnnotate
+    ? () => {
+        setCommentPath(null);
+        void openMarkup();
+      }
+    : undefined;
+  const toggleComment = () => {
+    setMarkup(null);
+    setCommentPath(commentPath === previewPath ? null : previewPath);
+  };
   const handleCommentShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
       event.isComposing ||
       event.repeat ||
+      markup?.path === previewPath ||
       !panelRef.current?.checkVisibility() ||
       panelRef.current.closest("[inert]") ||
       document.querySelector('[aria-modal="true"]') ||
@@ -2095,6 +2136,11 @@ function FilePreviewPanelContent({
               onPress={toggleComment}
             >
               <MessageSquarePlusIcon className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
+          {canAnnotate ? (
+            <FileSurfaceAction label={gt`Annotate`} onPress={() => onAnnotate?.()}>
+              <PencilIcon className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
           {showsRawText ? (
@@ -2288,6 +2334,33 @@ function FilePreviewPanelContent({
                 : "hidden",
           )}
         >
+          {markup && markup.path === previewPath ? (
+            markup.view.kind === "frame" ? (
+              <MediaAnnotationDialog
+                file={markup.view.file}
+                sourceName={sourceName}
+                threadRef={composerDraftTarget}
+                environmentId={environmentId}
+                onSend={canSendAnnotation ? onSendAnnotation : undefined}
+                timeSeconds={markup.view.timeSeconds}
+                location={markup.view.location}
+                startInComment={false}
+                onClose={() => setMarkup(null)}
+              />
+            ) : (
+              <DocumentMarkup
+                view={markup.view}
+                destination={{
+                  target: composerDraftTarget,
+                  environmentId,
+                  onSend: canSendAnnotation ? onSendAnnotation : undefined,
+                }}
+                sourceName={sourceName}
+                startInComment={false}
+                close={() => setMarkup(null)}
+              />
+            )
+          ) : null}
           {previewPath && commentPath === previewPath ? (
             <RegionComment
               environmentId={environmentId}
@@ -2353,6 +2426,7 @@ function FilePreviewPanelContent({
               htmlRender={attachment.htmlRender === true}
               onAttachFile={onAttachFile}
               threadRef={threadRef}
+              onAnnotate={showsHeader ? undefined : onAnnotate}
             />
           ) : relativePath && isVideo && absolutePath ? (
             <WorkspaceVideoPreview
@@ -2364,6 +2438,7 @@ function FilePreviewPanelContent({
               workspaceRoot={cwd}
               name={relativePath}
               workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
+              onAnnotate={onAnnotate}
             />
           ) : relativePath && isAudio && absolutePath ? (
             <WorkspaceAudioPreview
@@ -2387,6 +2462,7 @@ function FilePreviewPanelContent({
               alt={relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
+              onAnnotate={onAnnotate}
             />
           ) : relativePath && renderBrowserFile && absolutePath ? (
             <WorkspaceBrowserPreview

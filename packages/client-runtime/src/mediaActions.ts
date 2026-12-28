@@ -13,4 +13,5 @@ export type MediaActionId =
   | "save"
   | "save-to-library"
   | "copy-image"
-  | "copy-file";
+  | "copy-file"
+  | "annotate";

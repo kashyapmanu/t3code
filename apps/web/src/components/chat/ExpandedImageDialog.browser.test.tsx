@@ -1,3 +1,6 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { MediaAnnotationContext } from "./MediaAnnotationContext";
 import { lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -12,6 +15,71 @@ import { ExpandedImageDialog } from "./ExpandedImageDialog";
 import { ZoomableImage } from "./ZoomableImage";
 
 describe("ExpandedImageDialog", () => {
+  it("pairs a comment on a generated image with the marked pixels and original coordinates", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 320;
+    const src = canvas.toDataURL();
+    const target = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("image-comment"),
+    };
+    const close = vi.fn();
+    await using screen = await render(
+      <MediaAnnotationContext value={{ target, environmentId: target.environmentId }}>
+        <ExpandedImageDialog
+          preview={{ images: [{ src, name: "generated.png" }], index: 0 }}
+          onClose={close}
+        />
+      </MediaAnnotationContext>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    const overlay = screen.getByRole("img", { name: "Draw on generated.png" });
+    await expect.element(overlay).toBeVisible();
+    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const drag = async (x: number, y: number, dx: number, dy: number) => {
+      const box = overlay.element().getBoundingClientRect();
+      const mouse = (
+        type: "mousePressed" | "mouseMoved" | "mouseReleased",
+        left: number,
+        top: number,
+      ) =>
+        cdp().send("Input.dispatchMouseEvent", {
+          type,
+          x: frame.left + box.left + (left * box.width) / 480,
+          y: frame.top + box.top + (top * box.height) / 320,
+          button: "left",
+          buttons: type === "mouseReleased" ? 0 : 1,
+          clickCount: 1,
+        });
+      await mouse("mousePressed", x, y);
+      await mouse("mouseMoved", x + dx, y + dy);
+      await mouse("mouseReleased", x + dx, y + dy);
+    };
+    await drag(60, 80, 120, 0);
+    await userEvent.click(screen.getByRole("button", { name: "Region comment" }));
+    await drag(40, 40, 180, 80);
+    const input = screen.getByRole("textbox", { name: "Region comment" });
+    await expect.element(input).toBeVisible();
+    await userEvent.fill(input, "Move this line");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    const draft = useComposerDraftStore.getState().getComposerDraft(target);
+    const annotation = draft?.previewAnnotations[0];
+    expect(annotation?.pageUrl).toBe("generated.png");
+    expect(annotation?.comment).toContain("Move this line");
+    expect(annotation?.regions[0]?.rect.x).toBeCloseTo(40, 0);
+    expect(draft?.images).toHaveLength(1);
+    expect(draft?.images[0]?.id).toBe(annotation?.id);
+    const bitmap = await createImageBitmap(draft!.images[0]!.file);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    expect(ctx.getImageData(100, 80, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(ctx.getImageData(40, 65, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(ctx.getImageData(280, 200, 1, 1).data[3]).toBe(0);
+  });
+
   it("cancels unfinished images when advancing and closing the gallery", async () => {
     const session = cdp();
     // Await the CDP events themselves: on a busy runner they arrive later than waitFor's 1s.

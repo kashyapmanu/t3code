@@ -32,6 +32,7 @@ import {
   CopyIcon,
   EyeIcon,
   Table2Icon,
+  PencilIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffectEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -141,6 +142,7 @@ export function AttachmentFilePreview(props: {
    */
   actionsTarget?: HTMLElement | null | undefined;
   hideSave?: boolean | undefined;
+  onAnnotate?: (() => void) | undefined;
 }) {
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(props.asset?.environmentId ?? null));
   const isLocalFile = !!props.file || isClientHost;
@@ -545,6 +547,7 @@ export function AttachmentFilePreview(props: {
       name={props.name}
       mimeType={props.mimeType}
       isLocalFile={isLocalFile}
+      onAnnotate={props.onAnnotate}
       onError={setError}
     />
   ) : (
@@ -664,6 +667,11 @@ export function AttachmentFilePreview(props: {
           onPress={save}
         >
           <DownloadIcon className="size-3.5" />
+        </FileSurfaceAction>
+      ) : null}
+      {props.onAnnotate ? (
+        <FileSurfaceAction label={gt`Annotate`} onPress={props.onAnnotate}>
+          <PencilIcon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}
       {props.onAttachFile && url ? (

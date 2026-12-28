@@ -1,3 +1,7 @@
+import { RegionComment, storeDrawing } from "../files/RegionComment";
+import type { MediaAnnotationDestination } from "./MediaAnnotationContext";
+import { useRegionShortcut } from "../files/regionShortcut";
+import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import {
   addStrokePoint,
   openStrokePath,
@@ -26,7 +30,7 @@ import { isPressMove } from "~/lib/pressPointer";
 import { textDirection } from "~/textDirection";
 
 const TOOL_SHORTCUTS = { d: "draw", e: "erase", a: "arrow", t: "text" } as const;
-type AnnotationTool = (typeof TOOL_SHORTCUTS)[keyof typeof TOOL_SHORTCUTS];
+type AnnotationTool = "comment" | (typeof TOOL_SHORTCUTS)[keyof typeof TOOL_SHORTCUTS];
 
 /** The stored result of an edit: the new bytes and a URL that shows them. */
 export interface EditedImage {
@@ -35,11 +39,11 @@ export interface EditedImage {
 }
 
 export interface ImageAnnotationTarget {
-  readonly file: File;
+  readonly file: File | (() => Promise<File>);
   readonly name: string;
   readonly mimeType: string;
   /** Stores the flattened file; `null` when it could not be stored. */
-  readonly save: (file: File) => Promise<EditedImage | null>;
+  readonly save?: (file: File) => Promise<EditedImage | null>;
 }
 
 export interface ImageAnnotationStatus {
@@ -226,17 +230,18 @@ function ImageTextLabel({ label }: { readonly label: TextLabel }) {
 }
 
 /** Paints the marks over the original pixels; `null` when the browser cannot draw or encode it. */
-async function flattenAnnotatedImage(
+async function renderAnnotatedImage(
   target: ImageAnnotationTarget,
   marks: ReadonlyArray<Mark>,
   viewSize: { width: number; height: number },
-): Promise<File | null> {
-  const bitmap = await createImageBitmap(target.file, { imageOrientation: "from-image" }).catch(
+) {
+  const file = typeof target.file === "function" ? await target.file() : target.file;
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(
     () => null,
   );
   if (!bitmap) return null;
   try {
-    const colorSpace = await readImageColorSpace(target.file);
+    const colorSpace = await readImageColorSpace(file);
     const surface = createCanvas(bitmap.width, bitmap.height, colorSpace);
     if (!surface) return null;
     const { context } = surface;
@@ -260,19 +265,30 @@ async function flattenAnnotatedImage(
         context.stroke(new Path2D(mark.path));
       }
     }
-    const mimeType =
-      target.mimeType === "image/jpeg" || target.mimeType === "image/webp"
-        ? target.mimeType
-        : "image/png";
-    const blob = await encodeCanvas(surface.canvas, colorSpace, 0.92, mimeType);
-    if (!blob) return null;
-    return new File([blob], annotatedFileName(target.name, mimeType), {
-      type: mimeType,
-      lastModified: Date.now(),
-    });
+    return { ...surface, colorSpace };
   } finally {
     bitmap.close();
   }
+}
+
+async function flattenAnnotatedImage(
+  target: ImageAnnotationTarget,
+  marks: ReadonlyArray<Mark>,
+  viewSize: { width: number; height: number },
+): Promise<File | null> {
+  const surface = await renderAnnotatedImage(target, marks, viewSize);
+  if (!surface) return null;
+  const { colorSpace } = surface;
+  const mimeType =
+    target.mimeType === "image/jpeg" || target.mimeType === "image/webp"
+      ? target.mimeType
+      : "image/png";
+  const blob = await encodeCanvas(surface.canvas, colorSpace, 0.92, mimeType);
+  if (!blob) return null;
+  return new File([blob], annotatedFileName(target.name, mimeType), {
+    type: mimeType,
+    lastModified: Date.now(),
+  });
 }
 
 /**
@@ -281,11 +297,23 @@ async function flattenAnnotatedImage(
  */
 export function ImageAnnotationOverlay({
   target,
+  destination,
+  sourceName,
+  location,
+  startInComment,
+  onCommentSaved,
+  inPanel = false,
   onStatusChange,
   onSaved,
   onExit,
 }: {
   readonly target: ImageAnnotationTarget;
+  readonly destination: MediaAnnotationDestination | null;
+  readonly sourceName: string;
+  readonly location: string | undefined;
+  readonly startInComment: boolean;
+  readonly onCommentSaved: () => void;
+  readonly inPanel?: boolean;
   readonly onStatusChange: (status: ImageAnnotationStatus) => void;
   readonly onSaved: (edited: EditedImage) => void;
   /** Leaves edit mode without changing the image. */
@@ -294,12 +322,16 @@ export function ImageAnnotationOverlay({
   const gt = useGT();
   const ownerDocument = useOwnerWindow().document;
   const naturalSize = use(ZoomableImageNaturalSize);
-  const [tool, setTool] = useState<AnnotationTool>("draw");
-  const [color, setColor] = useState(PRIMARY_COLOR);
+  const { shortcut } = useRegionShortcut();
+  const [tool, setTool] = useState<AnnotationTool>(
+    startInComment && destination ? "comment" : "draw",
+  );
+  const [color, setColor] = useState("#ef4444");
   const [marks, setMarks] = useState<ReadonlyArray<Mark>>([]);
   const [history, setHistory] = useState<ReadonlyArray<ReadonlyArray<Mark>>>([]);
   const [labelDraft, setLabelDraft] = useState<LabelDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [commentOpen, setCommentOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const liveLayerRef = useRef<SVGGElement>(null);
   const activeStrokeRef = useRef<ActiveStroke | null>(null);
@@ -372,11 +404,19 @@ export function ImageAnnotationOverlay({
     setSaving(true);
     setFailed(false);
     onStatusChange({ dirty: true, saving: true });
-    const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null);
-    const edited = file ? await target.save(file).catch(() => null) : null;
-    if (edited) {
-      onSaved(edited);
-      return;
+    if (target.save) {
+      const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null);
+      const edited = file ? await target.save(file).catch(() => null) : null;
+      if (edited) return onSaved(edited);
+    } else if (destination) {
+      const surface = await renderAnnotatedImage(target, next, naturalSize).catch(() => null);
+      if (
+        surface &&
+        (await storeDrawing(destination.target, sourceName, location, surface.canvas).catch(
+          () => false,
+        ))
+      )
+        return onCommentSaved();
     }
     setSaving(false);
     setFailed(true);
@@ -392,7 +432,12 @@ export function ImageAnnotationOverlay({
       return;
     }
     const targetTag = isElementOfAnyWindow(event.target) ? event.target.tagName : null;
-    if (targetTag === "INPUT") return;
+    if (commentOpen || targetTag === "INPUT" || targetTag === "TEXTAREA" || saving) return;
+    if (destination && matchesKeybindingShortcut(event, shortcut, navigator.platform)) {
+      event.preventDefault();
+      selectTool("comment");
+      return;
+    }
     const isMac = isMacPlatform(navigator.platform);
     const mod = isMac ? event.metaKey : event.ctrlKey;
     const otherMod = isMac ? event.ctrlKey : event.metaKey;
@@ -414,7 +459,7 @@ export function ImageAnnotationOverlay({
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for drawing keys anywhere in the preview and moves focus to Done so Enter saves
   useEffect(() => {
-    doneButtonRef.current?.focus({ preventScroll: true });
+    if (!startInComment) doneButtonRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event: globalThis.KeyboardEvent) => handleKey(event);
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") handleKey(event);
@@ -425,7 +470,7 @@ export function ImageAnnotationOverlay({
       ownerDocument.removeEventListener("keydown", onKeyDown);
       ownerDocument.removeEventListener("keydown", onEscape, true);
     };
-  }, [ownerDocument]);
+  }, [ownerDocument, startInComment]);
 
   const toViewPoint = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -438,7 +483,7 @@ export function ImageAnnotationOverlay({
   };
 
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0 || saving || activeStrokeRef.current) return;
+    if (tool === "comment" || event.button !== 0 || saving || activeStrokeRef.current) return;
     doneButtonRef.current?.focus({ preventScroll: true });
     event.preventDefault();
     const { x, y, scale } = toViewPoint(event);
@@ -631,87 +676,159 @@ export function ImageAnnotationOverlay({
           />
         </div>
       ) : null}
+      {tool === "comment" && destination ? (
+        <RegionComment
+          path={sourceName}
+          {...destination}
+          media={{
+            location,
+            render: async () =>
+              (await renderAnnotatedImage(target, marks, naturalSize))?.canvas ?? null,
+            onSaved: onCommentSaved,
+            onOpen: () => setCommentOpen(true),
+            onBusy: (busy) => {
+              setSaving(busy);
+              onStatusChange({ saving: busy, dirty: marks.length > 0 });
+            },
+          }}
+          close={() => {
+            setCommentOpen(false);
+            selectTool("draw");
+          }}
+        />
+      ) : null}
       {/* Floats above the image and takes no layout space, so entering edit mode moves nothing. */}
-      <div className="absolute bottom-full left-1/2 z-10 mb-2 flex w-max max-w-[calc(100vw-7rem)] -translate-x-1/2 flex-col items-center gap-1 rounded-lg border border-border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl">
-        <div className="flex flex-wrap items-center justify-center gap-1">
-          <ToggleGroup
-            variant="default"
-            size="sm"
-            aria-label={gt`Drawing tool`}
-            value={[tool]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (next) selectTool(next as AnnotationTool);
-            }}
-          >
-            <ToggleGroupItem value="draw" aria-label={gt`Draw freehand (D)`}>
-              <PencilIcon />
-              <span className="max-sm:sr-only">
-                {gt({ context: "drawing tool, freehand pen" })`Draw`}
-              </span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="arrow" aria-label={gt`Draw an arrow (A)`}>
-              <MoveUpRightIcon />
-              <span className="max-lg:sr-only">{gt`Arrow`}</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="text" aria-label={gt`Add a text label (T)`}>
-              <TypeIcon />
-              <span className="max-lg:sr-only">{gt`Text`}</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="erase" aria-label={gt`Erase a stroke (E)`}>
-              <EraserIcon />
-              <span className="max-sm:sr-only">
-                {gt({ context: "drawing tool, removes a stroke" })`Erase`}
-              </span>
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <div role="radiogroup" aria-label={gt`Stroke color`} className="flex items-center px-1">
-            {STROKE_COLORS.map((swatch) => (
-              <button
-                key={swatch}
-                type="button"
-                role="radio"
-                aria-checked={color === swatch}
-                aria-label={colorLabels[swatch]}
-                onClick={() => {
-                  setColor(swatch);
-                  if (tool === "erase") setTool("draw");
-                  setLabelDraft((current) => {
-                    if (!current) return null;
-                    const colors = labelColors(swatch);
-                    return {
-                      ...current,
-                      ...colors,
-                      mark: current.mark ? { ...current.mark, ...colors } : null,
-                    };
-                  });
-                }}
-                className={cn(
-                  "flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                  color === swatch &&
-                    "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
-                )}
+      <div
+        className={cn(
+          "absolute left-1/2 z-[51] flex w-max -translate-x-1/2 flex-col items-center gap-1 rounded-xl border border-border/70 bg-popover p-1 text-popover-foreground shadow-lg",
+          inPanel ? "top-2 max-w-[calc(100%-1rem)]" : "bottom-full mb-2 max-w-[calc(100vw-3rem)]",
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1">
+          {destination && (
+            <ToggleGroup
+              variant="segmented"
+              size="toolbar"
+              aria-label={gt`Annotate`}
+              disabled={saving || commentOpen}
+              value={[tool === "comment" ? "comment" : "draw"]}
+              onValueChange={([next]) => {
+                if (next) selectTool(next === "comment" ? "comment" : "draw");
+              }}
+            >
+              <ToggleGroupItem value="comment" aria-label={gt`Region comment`}>
+                <span>{gt`Comment`}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="draw">
+                <span>{gt({ context: "drawing tool, freehand pen" })`Draw`}</span>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          )}
+          {tool === "comment" ? (
+            !commentOpen && (
+              <span className="hidden px-2 text-xs text-muted-foreground sm:inline">{gt`Drag to select`}</span>
+            )
+          ) : (
+            <ToggleGroup
+              disabled={saving}
+              variant="default"
+              size="sm"
+              aria-label={gt`Drawing tool`}
+              value={[tool]}
+              onValueChange={([next]) => {
+                if (next) selectTool(next as AnnotationTool);
+              }}
+            >
+              <ToggleGroupItem
+                value="draw"
+                title={gt`Draw freehand (D)`}
+                aria-label={gt`Draw freehand (D)`}
               >
-                <span
-                  className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset forced-color-adjust-none"
-                  style={{ background: swatch }}
-                />
-              </button>
-            ))}
+                <PencilIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="arrow"
+                title={gt`Draw an arrow (A)`}
+                aria-label={gt`Draw an arrow (A)`}
+              >
+                <MoveUpRightIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="text"
+                title={gt`Add a text label (T)`}
+                aria-label={gt`Add a text label (T)`}
+              >
+                <TypeIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="erase"
+                title={gt`Erase a stroke (E)`}
+                aria-label={gt`Erase a stroke (E)`}
+              >
+                <EraserIcon />
+              </ToggleGroupItem>
+            </ToggleGroup>
+          )}
+          {tool !== "comment" && (
+            <div
+              role="radiogroup"
+              aria-label={gt`Stroke color`}
+              className="flex items-center border-s border-border ps-1.5"
+            >
+              {STROKE_COLORS.map((swatch) => (
+                <button
+                  key={swatch}
+                  type="button"
+                  role="radio"
+                  aria-checked={color === swatch}
+                  aria-label={colorLabels[swatch]}
+                  onClick={() => {
+                    setColor(swatch);
+                    if (tool === "erase") setTool("draw");
+                    setLabelDraft((current) => {
+                      if (!current) return null;
+                      const colors = labelColors(swatch);
+                      return {
+                        ...current,
+                        ...colors,
+                        mark: current.mark ? { ...current.mark, ...colors } : null,
+                      };
+                    });
+                  }}
+                  className={cn(
+                    "flex size-6 items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    color === swatch &&
+                      "ring-1 ring-foreground/75 ring-inset forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+                  )}
+                >
+                  <span
+                    className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset forced-color-adjust-none"
+                    style={{ background: swatch }}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex items-center gap-1 border-s border-border ps-1.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title={gt`Undo`}
+              onClick={undo}
+              disabled={(!labelDraft && history.length === 0) || saving || commentOpen}
+              aria-label={gt`Undo`}
+            >
+              <Undo2Icon />
+            </Button>
+            <Button
+              ref={doneButtonRef}
+              size="sm"
+              onClick={() => void done()}
+              disabled={saving || commentOpen}
+            >
+              {!target.save && marks.length > 0 ? gt`Add to chat` : gt`Done`}
+            </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={undo}
-            disabled={(!labelDraft && history.length === 0) || saving}
-            aria-label={gt`Undo`}
-          >
-            <Undo2Icon />
-            <span className="max-sm:sr-only">{gt`Undo`}</span>
-          </Button>
-          <Button ref={doneButtonRef} size="sm" onClick={() => void done()} disabled={saving}>
-            {gt`Done`}
-          </Button>
         </div>
         {failed ? (
           <p role="alert" className="px-2 pb-1 text-xs text-destructive">
