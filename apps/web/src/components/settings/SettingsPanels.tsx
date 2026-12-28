@@ -130,7 +130,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -920,6 +920,7 @@ const supportsAgentFeedback = (environment: EnvironmentPresentation) =>
   environment.serverConfig?.environment.capabilities.agentFeedback === true;
 
 export function GeneralSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const mode = useScopedSettings((settings) => settings.notificationMode);
   return (
@@ -928,7 +929,7 @@ export function GeneralSettingsPanel() {
         mode === "off" ? { "notifications-only-when-needed": "thread-notifications" } : {}
       }
     >
-      <SettingsSection id="display" title={gt`Language & time`}>
+      <SettingsSection {...subsection("display")}>
         <DeviceSelectRow
           id="language"
           settingKey="language"
@@ -944,7 +945,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <NotificationRows />
-      <SettingsSection id="confirmations" title={gt`Ask before`}>
+      <SettingsSection {...subsection("confirmations")}>
         <DeviceSwitchRow
           id="delete-confirmation"
           settingKey="confirmThreadDelete"
@@ -984,7 +985,7 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="privacy" title={gt`Privacy`}>
+      <SettingsSection {...subsection("privacy")}>
         <TelemetrySettings />
         <EmbeddedEnvironmentScope includes={supportsAgentFeedback}>
           <AgentFeedbackRow />
@@ -1098,6 +1099,7 @@ const SCREEN_READER_ANNOUNCEMENTS_DESCRIPTIONS: Record<ScreenReaderAnnouncements
 };
 
 export function ChatSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const m = useMessages();
   const modifier = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
@@ -1112,7 +1114,7 @@ export function ChatSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="composer" title={gt`Composer`}>
+      <SettingsSection {...subsection("composer")}>
         <DeviceSelectRow
           id="send-shortcut"
           settingKey="sendShortcut"
@@ -1180,7 +1182,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="activity" title={gt`Messages`}>
+      <SettingsSection {...subsection("activity")}>
         <DeviceSelectRow
           id="tool-call-visibility"
           settingKey="toolCallVisibility"
@@ -1214,7 +1216,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="opens-in" title={gt`Where things open`}>
+      <SettingsSection {...subsection("opens-in")}>
         <DeviceSelectRow
           id="side-thread-open-target"
           settingKey="sideThreadOpenTarget"
@@ -1245,7 +1247,7 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="screen-reader" title={gt`Accessibility`}>
+      <SettingsSection {...subsection("screen-reader")}>
         <DeviceSelectRow
           id="screen-reader-announcements"
           settingKey="screenReaderAnnouncements"
@@ -1475,6 +1477,7 @@ function CompactIdleThreadsRow() {
 }
 
 export function ThreadsSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const messages = useMessages();
   const gt = useGT();
@@ -1544,7 +1547,7 @@ export function ThreadsSettingsPanel() {
     <SettingsPageContainer>
       <ProjectDefaultsSettings category="general" />
 
-      <SettingsSection id="usage-limits" title={gt`Limits & restarts`}>
+      <SettingsSection {...subsection("usage-limits")}>
         <SettingsRow
           serverScoped
           {...setting("auto-resume-limited-threads")}
@@ -1617,7 +1620,7 @@ export function ThreadsSettingsPanel() {
         <CompactIdleThreadsRow />
       </SettingsSection>
 
-      <SettingsSection id="auto-settle" title={gt`Settling & snoozing`}>
+      <SettingsSection {...subsection("auto-settle")}>
         {hasServerTargets ? (
           <>
             <SettingsRow
@@ -1721,7 +1724,7 @@ export function ThreadsSettingsPanel() {
         {!isProjectScope ? <SnoozePresetsRow /> : null}
       </SettingsSection>
 
-      <SettingsSection id="text-generation" title={gt`Generated text`}>
+      <SettingsSection {...subsection("text-generation")}>
         <SettingsRow
           serverScoped
           settingKeys={["textGenerationModelSelection"]}
@@ -1839,8 +1842,7 @@ export function ThreadsSettingsPanel() {
       <MachineTextGenerators />
 
       <SettingsSection
-        id="threads-advanced"
-        title={gt`Advanced`}
+        {...subsection("threads-advanced")}
         collapsible
         summary={changedAdvanced === 0 ? undefined : gt`${{ count: changedAdvanced }} changed`}
       >
@@ -1962,6 +1964,7 @@ function AgentFeedbackRow() {
 }
 
 export function MaintenanceSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const settings = useScopedSettings();
@@ -1970,7 +1973,7 @@ export function MaintenanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="background" title={gt`Background work`}>
+      <SettingsSection {...subsection("background")}>
         <BackgroundActivitySettingsRow />
         <SettingsRow
           serverScoped
@@ -2024,6 +2027,7 @@ export function MaintenanceSettingsPanel() {
 }
 
 export function AboutSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
   const gt = useGT();
   const messages = useMessages();
@@ -2081,7 +2085,7 @@ export function AboutSettingsPanel() {
         )}
       </SettingsSection>
 
-      <SettingsSection id="legal" title={gt`Legal`}>
+      <SettingsSection {...subsection("legal")}>
         <SettingsRow
           {...setting("privacy-policy")}
           description={
