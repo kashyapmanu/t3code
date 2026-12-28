@@ -1,5 +1,5 @@
 /** One step of indentation, as the starter files and the formatter write it. */
-export const JAVA_INDENT = 4;
+const JAVA_INDENT = 4;
 
 const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}" };
 const OPENERS: Readonly<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
