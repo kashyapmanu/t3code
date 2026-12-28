@@ -438,7 +438,7 @@ export function ThemeSearchSection({
                     )}`}
                   </p>
                   {extension.description ? (
-                    <p dir="auto" className="truncate text-xs text-muted-foreground">
+                    <p dir="auto" className="line-clamp-2 text-xs text-muted-foreground">
                       {extension.description}
                     </p>
                   ) : null}

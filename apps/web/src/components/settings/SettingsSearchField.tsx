@@ -6,7 +6,6 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "rea
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import {
-  SidebarContent,
   SidebarGroup,
   SidebarInput,
   SidebarMenu,
@@ -227,9 +226,10 @@ export function SettingsSearch({
     </div>
   ) : (
     <div onKeyDown={handleEscape} className="flex min-h-0 flex-1 flex-col">
-      <SidebarContent fixedHeader={<SidebarGroup>{field}</SidebarGroup>}>
+      <SidebarGroup className="shrink-0">{field}</SidebarGroup>
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]">
         <SidebarGroup>{content}</SidebarGroup>
-      </SidebarContent>
+      </div>
     </div>
   );
 }

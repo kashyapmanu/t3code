@@ -495,12 +495,6 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "settings-overview",
-    title: msg("Settings overview"),
-    to: "/settings/sidebar",
-    searchTerms: [msg("settings navigation layout sidebar threads")],
-  },
-  {
     id: "sidebar-row-layout",
     title: msg("Sidebar thread rows"),
     to: "/settings/sidebar",
@@ -605,19 +599,19 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "project-grouping",
-    title: msg("Project grouping"),
+    title: msg("Group by repository"),
     to: "/settings/sidebar",
     searchTerms: [msg("combine matching repositories environments sidebar")],
   },
   {
     id: "navigation-entries",
-    title: msg("Navigation entries"),
+    title: msg("Show in sidebar"),
     to: "/settings/sidebar",
     searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
   },
   {
     id: "project-order",
-    title: msg("Project order"),
+    title: msg("Sort projects by"),
     to: "/settings/sidebar",
     searchTerms: [msg("sort projects sidebar manual created recent")],
   },
@@ -1906,7 +1900,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "linked-environments",
     peerLinksOnly: true,
-    title: msg("Linked environments"),
+    title: msg("Linked environments for agents"),
     to: "/settings/connections",
     targetId: "linked-environments",
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
