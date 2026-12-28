@@ -1038,6 +1038,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("usage limits bars direction used remaining quota percent")],
   },
   {
+    id: "greeting-name",
+    title: msg("What should we call you?"),
+    to: "/settings/general",
+    searchTerms: [msg("name greeting welcome good morning new thread")],
+  },
+  {
     id: "time-format",
     title: msg("Time format"),
     to: "/settings/general",
@@ -1957,7 +1963,7 @@ const SETTINGS_SUBSECTIONS = {
       "host-request-notifications",
     ],
   },
-  display: { title: msg("Language & time"), rows: ["language", "time-format"] },
+  display: { title: msg("Language & time"), rows: ["language", "time-format", "greeting-name"] },
   confirmations: {
     title: msg("Confirmations"),
     rows: [

@@ -381,7 +381,9 @@ import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
 } from "./chat/composerPromptHistory";
+import { DraftDots } from "./chat/DraftDots";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { DraftProjectControl } from "./chat/DraftProjectControl";
 import { ImageComparisonProvider } from "./chat/ImageComparisonContext";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import { pendingDraftWork } from "./chat/pendingDraftWork";
@@ -4238,6 +4240,50 @@ export default function ChatView(props: ChatViewProps) {
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
+  const composerContextToolbar = showComposerContextStrip ? (
+    <BranchToolbar
+      layout={isDraftHeroState ? "setup" : "composer"}
+      forceNewWorktree={multipleModelSelections !== null}
+      ref={branchToolbarRef}
+      environmentId={activeThread.environmentId}
+      threadId={activeThread.id}
+      projectId={activeThread.projectId}
+      worktreePath={activeThread.worktreePath}
+      isServerThread={isServerThread}
+      isScratchProject={activeProjectIsScratch}
+      showGitControls={workspaceModesOffered}
+      showBranchControls={isGitRepo}
+      {...(routeKind === "draft" && draftId ? { draftId } : {})}
+      onEnvModeChange={onEnvModeChangeStable}
+      startFromOrigin={startFromOrigin}
+      onStartFromOriginChange={onStartFromOriginChange}
+      envMode={envMode}
+      {...(canOverrideServerThreadEnvMode
+        ? {
+            activeThreadBranchOverride: activeThreadBranch,
+            onActiveThreadBranchOverrideChange: setPendingServerThreadBranch,
+          }
+        : {})}
+      envLocked={workspaceLocked}
+      machineLocked={machineLocked}
+      onComposerFocusRequest={scheduleComposerFocusStable}
+      {...(canCheckoutPullRequestIntoThread
+        ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
+        : {})}
+      {...(canChangeEnvironment ? { onEnvironmentChange: onEnvironmentChangeStable } : {})}
+      autoEnvironmentLabel={autoEnvironmentLabel}
+      onAutoEnvironment={
+        draftId &&
+        !machineLocked &&
+        canAutoBalanceEnvironments &&
+        loadBalancingSettings.loadBalancingEnabled
+          ? onAutoEnvironmentStable
+          : undefined
+      }
+      availableEnvironments={logicalProjectEnvironments}
+    />
+  ) : null;
+
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4369,6 +4415,7 @@ export default function ChatView(props: ChatViewProps) {
               }}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
+              <DraftDots active={isDraftHeroState} draftId={draftId} />
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
                   turnNavigationRef={turnNavigationRef}
@@ -4520,18 +4567,14 @@ export default function ChatView(props: ChatViewProps) {
                     <div className="pointer-events-auto absolute inset-x-0 bottom-full">
                       <div
                         // The dictation level pill floats in the same spot, so the headline steps up for it.
-                        className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0 group-has-data-[chat-composer-dictation-pill]/composer-stack:pb-14"
+                        className="pb-7 group-has-data-[composer-shoulder-tab]/composer-stack:pb-3 group-has-data-[chat-composer-dictation-pill]/composer-stack:pb-14"
                         style={
                           forceExpandedMobileComposer
                             ? { viewTransitionName: MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME }
                             : undefined
                         }
                       >
-                        <DraftHeroHeadline
-                          draftId={draftId}
-                          activeProjectRef={activeProjectRef}
-                          activeProjectTitle={activeProject?.title ?? null}
-                        />
+                        <DraftHeroHeadline draftId={draftId} activeProjectRef={activeProjectRef} />
                       </div>
                     </div>
                   ) : null}
@@ -4779,55 +4822,21 @@ export default function ChatView(props: ChatViewProps) {
                             )}
                           </div>
                         </ComposerSurface.Host>
-                        {showComposerContextStrip && composerContextHost
+                        {composerContextHost && isDraftHeroState
                           ? createPortal(
-                              <BranchToolbar
-                                layout={isDraftHeroState ? "setup" : "composer"}
-                                forceNewWorktree={multipleModelSelections !== null}
-                                ref={branchToolbarRef}
-                                environmentId={activeThread.environmentId}
-                                threadId={activeThread.id}
-                                projectId={activeThread.projectId}
-                                worktreePath={activeThread.worktreePath}
-                                isServerThread={isServerThread}
-                                isScratchProject={activeProjectIsScratch}
-                                showGitControls={workspaceModesOffered}
-                                showBranchControls={isGitRepo}
-                                {...(routeKind === "draft" && draftId ? { draftId } : {})}
-                                onEnvModeChange={onEnvModeChangeStable}
-                                startFromOrigin={startFromOrigin}
-                                onStartFromOriginChange={onStartFromOriginChange}
-                                envMode={envMode}
-                                {...(canOverrideServerThreadEnvMode
-                                  ? {
-                                      activeThreadBranchOverride: activeThreadBranch,
-                                      onActiveThreadBranchOverrideChange:
-                                        setPendingServerThreadBranch,
-                                    }
-                                  : {})}
-                                envLocked={workspaceLocked}
-                                machineLocked={machineLocked}
-                                onComposerFocusRequest={scheduleComposerFocusStable}
-                                {...(canCheckoutPullRequestIntoThread
-                                  ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
-                                  : {})}
-                                {...(canChangeEnvironment
-                                  ? { onEnvironmentChange: onEnvironmentChangeStable }
-                                  : {})}
-                                autoEnvironmentLabel={autoEnvironmentLabel}
-                                onAutoEnvironment={
-                                  draftId &&
-                                  !machineLocked &&
-                                  canAutoBalanceEnvironments &&
-                                  loadBalancingSettings.loadBalancingEnabled
-                                    ? onAutoEnvironmentStable
-                                    : undefined
-                                }
-                                availableEnvironments={logicalProjectEnvironments}
-                              />,
+                              <ComposerSurface.ContextStrip className="flex-wrap gap-x-0.5 gap-y-1 text-sm">
+                                <DraftProjectControl
+                                  draftId={draftId}
+                                  activeProjectRef={activeProjectRef}
+                                  activeProjectTitle={activeProject?.title ?? null}
+                                />
+                                {composerContextToolbar}
+                              </ComposerSurface.ContextStrip>,
                               composerContextHost,
                             )
-                          : null}
+                          : composerContextHost && composerContextToolbar
+                            ? createPortal(composerContextToolbar, composerContextHost)
+                            : null}
                       </ComposerSurface.Shell>
                       {isDraftHeroState && composerBannerItems.length > 0 ? (
                         // Out of flow, like the headline, so a notice never moves the centered composer.

@@ -79,7 +79,6 @@ import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
 } from "./chat/threadDetailsPanelStyles";
 import { ComposerControl } from "./chat/ComposerControl";
-import { BranchToolbarWorkspaceToggle } from "./BranchToolbarWorkspaceToggle";
 import { ComposerSettingRow } from "./chat/ComposerSettingRow";
 import {
   Menu,
@@ -821,29 +820,31 @@ export const BranchToolbar = memo(function BranchToolbar({
       />
     ) : null;
 
+  // The rest of a new thread's path; the composer puts the project in front of it.
   if (layout === "setup") {
-    // The headline already names the project, so a folder without worktrees needs no row.
-    if (!showGitControls && !environmentControl) return null;
     return (
-      <ComposerSurface.ContextStrip className="flex-wrap justify-between gap-x-2 gap-y-1 text-sm font-normal text-foreground/70 dark:text-muted-foreground">
-        {!showGitControls ? null : envModeLocked || forceNewWorktree ? (
-          workspaceSelect
-        ) : (
-          <BranchToolbarWorkspaceToggle
-            effectiveEnvMode={effectiveEnvMode}
-            activeWorktreePath={activeWorktreePath}
-            onEnvModeChange={onEnvModeChange}
-            previousWorktreeLabel={previousWorktreeLabel}
-            onUsePreviousWorktree={onUsePreviousWorktree}
-          />
-        )}
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-          {environmentControl}
-          {repositoriesControl}
-          {plainProjectNote}
-          {branchControl}
-        </div>
-      </ComposerSurface.ContextStrip>
+      <>
+        {environmentControl ? (
+          <>
+            <ComposerSurface.PathSeparator />
+            {environmentControl}
+          </>
+        ) : null}
+        {showGitControls ? (
+          <>
+            <ComposerSurface.PathSeparator />
+            {workspaceSelect}
+          </>
+        ) : null}
+        {branchControl ? (
+          <>
+            <ComposerSurface.PathSeparator />
+            {branchControl}
+          </>
+        ) : null}
+        {repositoriesControl}
+        {plainProjectNote}
+      </>
     );
   }
 

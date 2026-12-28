@@ -6,6 +6,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { TelemetrySettings } from "./TelemetrySettings";
+import { useGreetingName } from "../../draftGreeting";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import {
   DEFAULT_NAVIGATION_POSITION,
@@ -108,6 +109,7 @@ import {
 } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { Button } from "../ui/button";
+import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -1006,6 +1008,30 @@ const LANGUAGE_OPTIONS = [
 const supportsAgentFeedback = (environment: EnvironmentPresentation) =>
   environment.serverConfig?.environment.capabilities.agentFeedback === true;
 
+function GreetingNameRow() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const [name, setName] = useGreetingName();
+  return (
+    <SettingsRow
+      {...setting("greeting-name")}
+      description={gt`New threads greet you by this name. Leave it empty for no name.`}
+      control={
+        <DraftInput
+          size="sm"
+          className="w-full sm:w-52"
+          value={name}
+          onCommit={(next) => setName(next.trim())}
+          maxLength={40}
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={gt`What should we call you?`}
+        />
+      }
+    />
+  );
+}
+
 export function GeneralSettingsPanel() {
   const subsection = useSettingsSubsection();
   const gt = useGT();
@@ -1026,6 +1052,7 @@ export function GeneralSettingsPanel() {
           settingKey="timestampFormat"
           options={TIME_FORMAT_OPTIONS}
         />
+        <GreetingNameRow />
       </SettingsSection>
 
       <NotificationRows />

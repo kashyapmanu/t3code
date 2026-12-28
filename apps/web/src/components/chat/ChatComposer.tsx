@@ -5318,6 +5318,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
             ) : null}
 
+            {setupInView ? (
+              <div
+                ref={onContextHostChange}
+                data-chat-composer-context="true"
+                className="min-w-0 px-2 py-1 empty:hidden"
+              />
+            ) : null}
             <div
               data-chat-composer-input-row="true"
               className={cn(
@@ -5702,13 +5709,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
 
-            {isComposerCollapsedMobile ? null : setupInView ? (
-              <div
-                ref={onContextHostChange}
-                data-chat-composer-context="true"
-                className="min-w-0 px-2 py-1 empty:hidden"
-              />
-            ) : (
+            {isComposerCollapsedMobile || setupInView ? null : (
               <div
                 ref={settingsPanelRef}
                 id={settingsPanelId}

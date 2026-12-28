@@ -54,7 +54,7 @@ export function composerMainSurfaceClassName(className?: string) {
   );
 }
 
-/** The left half of the composer's tray: environment, worktree and branch. */
+/** Where a thread works: environment, worktree and branch. */
 function ContextStrip({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
@@ -68,4 +68,13 @@ function ContextStrip({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-export const ComposerSurface = { Shell, Host, ContextStrip };
+/** Between two steps of a new thread's path: project, machine, workspace, branch. */
+function PathSeparator() {
+  return (
+    <span aria-hidden="true" className="shrink-0 select-none text-muted-foreground/50">
+      /
+    </span>
+  );
+}
+
+export const ComposerSurface = { Shell, Host, ContextStrip, PathSeparator };

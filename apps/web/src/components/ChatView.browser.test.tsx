@@ -1986,7 +1986,7 @@ it("the model's logo opens the chat settings; Escape closes them before it stops
   await expect.element(logo).toHaveAttribute("aria-expanded", "false");
 });
 
-it("a new thread picks its workspace under the prompt, with the model in view", async () => {
+it("a new thread picks its workspace above the prompt, with the model in view", async () => {
   await page.viewport(1000, 800);
   using _environment = installFakeEnvironment([]);
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
@@ -2008,9 +2008,8 @@ it("a new thread picks its workspace under the prompt, with the model in view", 
     });
   await using _app = await openApp(`/draft/${draftId}`);
   const envMode = () => useComposerDraftStore.getState().getDraftSession(draftId)?.envMode;
-  const workspace = page.getByRole("group", { name: "Workspace" });
-  const newWorktree = workspace.getByRole("button", { name: "New worktree" });
-  await expect.element(newWorktree).toHaveAttribute("aria-pressed", "false");
+  const workspace = page.getByRole("combobox", { name: "Workspace" });
+  await expect.element(workspace).toHaveTextContent("Current checkout");
   await expect.element(page.getByRole("button", { name: /GPT-5.4/ })).toBeVisible();
   await expect.element(page.getByRole("button", { name: /^Permissions/ })).toBeVisible();
   await expect
@@ -2020,14 +2019,14 @@ it("a new thread picks its workspace under the prompt, with the model in view", 
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
   await insertText("Keep this");
-  await userEvent.click(newWorktree);
-  await expect.element(newWorktree).toHaveAttribute("aria-pressed", "true");
-  expect(envMode()).toBe("worktree");
-  await userEvent.click(newWorktree);
+  await userEvent.click(workspace);
+  await userEvent.click(page.getByRole("option", { name: "New worktree" }));
+  await expect.element(workspace).toHaveTextContent("New worktree");
   expect(envMode()).toBe("worktree");
 
   await userEvent.click(editor);
   await userEvent.keyboard("{ControlOrMeta>}{Shift>}x{/Shift}{/ControlOrMeta}");
+  await userEvent.click(page.getByRole("option", { name: "Current checkout" }));
   await vi.waitFor(() => expect(envMode()).toBe("local"));
   await expect.element(editor).toHaveTextContent("Keep this");
 });
