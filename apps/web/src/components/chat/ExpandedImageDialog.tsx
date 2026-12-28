@@ -1,3 +1,4 @@
+import { AddToChatIcon, RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { formatShortcutLabel } from "~/keybindings";
 import { useRegionShortcut } from "../files/regionShortcut";
@@ -5,16 +6,7 @@ import { MediaAnnotationContext } from "./MediaAnnotationContext";
 import { memo, use, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
-import {
-  ScanIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ImageIcon,
-  MessageSquarePlusIcon,
-  PencilIcon,
-  TextIcon,
-  XIcon,
-} from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, ImageIcon, TextIcon, XIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -98,7 +90,7 @@ function AttachPreviewFileButton(props: {
       }
       label={label}
     >
-      <MessageSquarePlusIcon aria-hidden="true" />
+      <AddToChatIcon aria-hidden="true" />
     </SharedTooltipTrigger>
   );
 }
@@ -470,7 +462,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   }
                   label={gt`Comment on a region (${{ key: formatShortcutLabel(shortcut) }})`}
                 >
-                  <ScanIcon aria-hidden="true" />
+                  <RegionCommentIcon aria-hidden="true" />
                 </SharedTooltipTrigger>
               ) : null}
               {(item.edit || canAnnotate) && !isVideo ? (
@@ -490,7 +482,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   }
                   label={gt`Draw on image`}
                 >
-                  <PencilIcon aria-hidden="true" />
+                  <DrawOnMediaIcon aria-hidden="true" />
                 </SharedTooltipTrigger>
               ) : null}
               {isVideo && <span className="contents" ref={setVideoActions} />}

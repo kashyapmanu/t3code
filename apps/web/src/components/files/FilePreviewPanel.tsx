@@ -1,3 +1,4 @@
+import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { MediaAnnotationDialog } from "../chat/MediaAnnotationDialog";
 import { capturePreviewMarkup, type PreviewMarkup } from "./previewMarkup";
 import { DocumentMarkup } from "./DocumentMarkup";
@@ -68,7 +69,7 @@ import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { formatShortcutLabel } from "~/keybindings";
 import { useRegionShortcut } from "./regionShortcut";
 import { RegionComment, type SendAnnotation } from "./RegionComment";
-import { MessageSquarePlusIcon, FolderTree, Globe2, WrapTextIcon, PencilIcon } from "lucide-react";
+import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
   lazy,
@@ -2135,12 +2136,12 @@ function FilePreviewPanelContent({
               pressed={commentPath === previewPath}
               onPress={toggleComment}
             >
-              <MessageSquarePlusIcon className="size-3.5" />
+              <RegionCommentIcon className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
           {canAnnotate ? (
             <FileSurfaceAction label={gt`Annotate`} onPress={() => onAnnotate?.()}>
-              <PencilIcon className="size-3.5" />
+              <DrawOnMediaIcon className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
           {showsRawText ? (
@@ -2426,6 +2427,7 @@ function FilePreviewPanelContent({
               htmlRender={attachment.htmlRender === true}
               onAttachFile={onAttachFile}
               threadRef={threadRef}
+              onRegionComment={!showsHeader && canComment ? toggleComment : undefined}
               onAnnotate={showsHeader ? undefined : onAnnotate}
             />
           ) : relativePath && isVideo && absolutePath ? (

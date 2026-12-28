@@ -297,6 +297,24 @@ describe("PreviewView", () => {
       </ComposerHandleContext>,
     );
 
+  it("opens the shared region editor on a desktop browser capture", async () => {
+    setup();
+    savedCapture("screenshot");
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 300;
+    const bytes = new Uint8Array(await (await fetch(canvas.toDataURL())).arrayBuffer());
+    mocks.readArtifact.mockResolvedValueOnce(bytes);
+    await using _screen = await renderWithComposer({});
+    await userEvent.click(page.getByRole("button", { name: "Comment on a region" }));
+    await expect
+      .element(page.getByRole("application", { name: "Select a region to comment on" }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Draw", exact: true }));
+    await expect.element(page.getByRole("button", { name: "Draw freehand (D)" })).toBeVisible();
+    expect(mocks.pickElement).not.toHaveBeenCalled();
+  });
+
   it.each([
     { kind: "screenshot", capture: "Capture screenshot", saved: "Screenshot saved" },
   ] as const)("stages a saved $kind in its chat from Attach to chat", async (capture) => {

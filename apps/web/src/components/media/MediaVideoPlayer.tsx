@@ -1,9 +1,10 @@
+import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { createPortal } from "react-dom";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
-import { MessageSquarePlusIcon, PlayIcon, RotateCwIcon } from "lucide-react";
+import { PlayIcon, RotateCwIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { use, useRef, useState, type CSSProperties } from "react";
 
@@ -77,6 +78,7 @@ export function MediaVideoPlayer({
   const [annotationCapture, setAnnotationCapture] = useState<{
     readonly file: File;
     readonly timeSeconds: number;
+    readonly comment: boolean;
   } | null>(null);
   const [frameReady, setFrameReady] = useState(false);
   const [captureError, setCaptureError] = useState(false);
@@ -154,7 +156,7 @@ export function MediaVideoPlayer({
     };
   };
 
-  const annotateFrame = async () => {
+  const annotateFrame = async (comment = true) => {
     const video = videoRef.current;
     if (
       !video ||
@@ -200,7 +202,7 @@ export function MediaVideoPlayer({
       type: "image/png",
     });
     if (videoRef.current !== video) return;
-    if (annotationDestination) setAnnotationCapture({ file, timeSeconds });
+    if (annotationDestination) setAnnotationCapture({ file, timeSeconds, comment });
     setCaptureError(false);
   };
 
@@ -240,24 +242,34 @@ export function MediaVideoPlayer({
     !playing &&
     corsAttempt &&
     frameReady ? (
-      <SharedTooltipTrigger
-        label={gt`Annotate this frame`}
-        render={
-          <Button
-            type="button"
-            size={actionsTarget ? "icon" : "icon-sm-pill"}
-            variant={actionsTarget ? "media-action" : "media-close"}
-            aria-label={gt`Annotate this frame`}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              void annotateFrame();
-            }}
-          />
-        }
-      >
-        <MessageSquarePlusIcon aria-hidden />
-      </SharedTooltipTrigger>
+      <span className="flex items-center gap-1">
+        {(
+          [
+            [true, gt`Comment on a region`, RegionCommentIcon],
+            [false, gt`Annotate this frame`, DrawOnMediaIcon],
+          ] as const
+        ).map(([comment, label, Icon]) => (
+          <SharedTooltipTrigger
+            key={label}
+            label={label}
+            render={
+              <Button
+                type="button"
+                size={actionsTarget ? "icon" : "icon-sm-pill"}
+                variant={actionsTarget ? "media-action" : "media-close"}
+                aria-label={label}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void annotateFrame(comment);
+                }}
+              />
+            }
+          >
+            <Icon aria-hidden />
+          </SharedTooltipTrigger>
+        ))}
+      </span>
     ) : null;
   const player = (
     <span
@@ -400,7 +412,7 @@ export function MediaVideoPlayer({
           sourceName={label}
           timeSeconds={annotationCapture.timeSeconds}
           onClose={() => setAnnotationCapture(null)}
-          startInComment
+          startInComment={annotationCapture.comment}
         />
       ) : null}
     </>

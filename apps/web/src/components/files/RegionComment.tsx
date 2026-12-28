@@ -1,4 +1,5 @@
-import { Scan, XIcon } from "lucide-react";
+import { RegionCommentIcon } from "../media/annotationIcons";
+import { XIcon } from "lucide-react";
 import { nextFileCommentId } from "./fileCommentAnnotations";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -201,6 +202,7 @@ export function RegionComment({
   const gt = useGT();
   const instructionsId = useId();
   const dragStart = useRef<(Point & { pointerId: number; pointerType: string }) | null>(null);
+  const previousBox = useRef<PreviewAnnotationRect | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -227,7 +229,7 @@ export function RegionComment({
     media.onOpen();
     const { width, height } = root.getBoundingClientRect();
     setPick({
-      id: nextFileCommentId(),
+      id: pick?.id ?? nextFileCommentId(),
       rect: {
         x: box.x / width,
         y: box.y / height,
@@ -260,7 +262,7 @@ export function RegionComment({
   }
   function cancelDrag() {
     dragStart.current = null;
-    setBox(null);
+    setBox(previousBox.current);
   }
   function onSurfaceKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (busy || e.altKey || e.metaKey || e.ctrlKey) return;
@@ -324,7 +326,7 @@ export function RegionComment({
     const annotation: PreviewAnnotationPayload = {
       id,
       pageUrl: path,
-      pageTitle: path.split("/").pop() ?? path,
+      pageTitle: path.split("/").pop() || path,
       comment: text.trim() + "\n[" + location + "]",
       regions: [{ id, rect }],
       elements: [],
@@ -372,7 +374,7 @@ export function RegionComment({
         className="absolute inset-0 touch-pinch-zoom cursor-crosshair outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         onKeyDown={onSurfaceKeyDown}
         onPointerDown={(e) => {
-          if (busy || (media && pick)) return;
+          if (busy) return;
           // A second finger means a pinch or a slip, never a selection.
           if (!e.isPrimary) {
             if (dragStart.current) cancelDrag();
@@ -382,9 +384,9 @@ export function RegionComment({
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
           dragStart.current = { ...point(e), pointerId: e.pointerId, pointerType: e.pointerType };
-          setBox({ ...point(e), width: 0, height: 0 });
+          previousBox.current = pick ? box : null;
+          if (!pick) setBox({ ...point(e), width: 0, height: 0 });
           setKeyboardBox(false);
-          setPick(null);
           setError(false);
         }}
         onLostPointerCapture={(event) => {
@@ -399,10 +401,11 @@ export function RegionComment({
           const minimum = MIN_DRAG_PX[dragStart.current?.pointerType ?? "mouse"] ?? 5;
           dragStart.current = null;
           if (b.width < minimum || b.height < minimum) {
-            setBox(null);
+            setBox(previousBox.current);
             return;
           }
           select(e.currentTarget.parentElement!, b);
+          inputRef.current?.focus({ preventScroll: true });
         }}
       />
       <span id={instructionsId} className="sr-only">
@@ -440,7 +443,6 @@ export function RegionComment({
             aria-label={gt`Region comment`}
           >
             <AssistantCitationCommentEditor
-              key={pick.id}
               onVoiceSetupOpenChange={setSetup}
               citation={{ regionId: pick.id, environmentId, projectId, comment: "" }}
               inputRef={inputRef}
@@ -470,7 +472,7 @@ export function RegionComment({
         (!media || selectingByKeyboard) &&
         (!box || selectingByKeyboard) && (
           <div className="absolute top-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-border/60 bg-popover py-1 ps-3 pe-1 text-xs text-popover-foreground shadow-sm">
-            <Scan aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <RegionCommentIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             <span aria-hidden className="min-w-0 truncate">
               {selectingByKeyboard ? gt`Enter to comment` : gt`Drag to select`}
             </span>

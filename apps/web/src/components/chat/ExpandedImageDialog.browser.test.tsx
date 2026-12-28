@@ -58,10 +58,12 @@ describe("ExpandedImageDialog", () => {
     };
     await drag(60, 80, 120, 0);
     await userEvent.click(screen.getByRole("button", { name: "Region comment" }));
-    await drag(40, 40, 180, 80);
+    await drag(70, 55, 120, 60);
     const input = screen.getByRole("textbox", { name: "Region comment" });
     await expect.element(input).toBeVisible();
     await userEvent.fill(input, "Move this line");
+    await drag(40, 40, 180, 80);
+    await expect.element(input).toHaveValue("Move this line");
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
     const draft = useComposerDraftStore.getState().getComposerDraft(target);
