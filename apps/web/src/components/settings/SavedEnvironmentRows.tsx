@@ -630,9 +630,11 @@ export function SavedEnvironmentDetail({
           <SettingsRow
             title={gt`Version`}
             description={
-              versionMismatch
-                ? gt`${{ serverVersion: versionMismatch.serverVersion }} is installed. This app is ${{ clientVersion: versionMismatch.clientVersion }}.`
-                : (version ?? undefined)
+              !state.isConnected && version !== null
+                ? gt`Last known host version ${{ version }}`
+                : versionMismatch
+                  ? gt`${{ serverVersion: versionMismatch.serverVersion }} is installed. This app is ${{ clientVersion: versionMismatch.clientVersion }}.`
+                  : (version ?? undefined)
             }
             status={
               updateState.status === "idle" ? null : <ServerUpdateProgress state={updateState} />

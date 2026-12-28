@@ -56,7 +56,7 @@ import type { ScopedSettingsTarget } from "./scopedSettings";
 import { SaveMark, useSaveFeedback } from "./SaveFeedback";
 import { SETTINGS_TARGET_SUPPORT } from "./settingsTargetSupport";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import {
   useClearScopedSettings,
   useScopedSettings,
@@ -740,6 +740,7 @@ function StorageCleanupScopeNotice() {
 }
 
 export function WorktreeCleanupSection() {
+  const subsection = useSettingsSubsection();
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -785,7 +786,7 @@ export function WorktreeCleanupSection() {
     )
   ) {
     return (
-      <SettingsSection id="storage-worktrees" title={gt`Cleanup`} variant="plain">
+      <SettingsSection {...subsection("storage-worktrees")} variant="plain">
         <SettingsScopeNotice inline target="all">
           {gt`Update the selected machines to configure project worktree cleanup.`}
         </SettingsScopeNotice>
@@ -794,14 +795,14 @@ export function WorktreeCleanupSection() {
   }
   if (!supportsStorageCleanup(connectedEnvironments)) {
     return (
-      <SettingsSection id="storage-worktrees" title={gt`Cleanup`} variant="plain">
+      <SettingsSection {...subsection("storage-worktrees")} variant="plain">
         <StorageCleanupScopeNotice />
       </SettingsSection>
     );
   }
 
   return (
-    <SettingsSection id="storage-worktrees" title={gt`Cleanup`}>
+    <SettingsSection {...subsection("storage-worktrees")}>
       <>
         {isProjectScope && (
           <SettingsRow
@@ -1143,6 +1144,7 @@ function LastCleanupRow({ environments }: { environments: ConnectedEnvironments 
 
 /** Files that expire, then the database: its size, what trims it, and what it can give back. */
 export function StorageCleanupSections() {
+  const subsection = useSettingsSubsection();
   const gt = useGT();
   const { scope, connectedEnvironments, targets } = useSettingsScope();
   const scopedSettings = useScopedSettings();
@@ -1186,8 +1188,7 @@ export function StorageCleanupSections() {
     <>
       {databases.length > 0 || canDeleteToolCalls ? (
         <SettingsSection
-          id="storage-database-usage"
-          title={gt`Database`}
+          {...subsection("storage-database-usage")}
           description={gt`Every thread, with its messages, tool calls and reasoning.`}
         >
           {databases.length > 0 ? <DatabaseUsageRows environments={databases} /> : null}
