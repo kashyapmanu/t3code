@@ -24,7 +24,10 @@ export interface NavigationDestination {
 
 /** The app's full pages, for the navigation rail and the sidebar's footer. */
 export function useNavigationDestinations(): {
-  readonly pages: ReadonlyArray<NavigationDestination>;
+  readonly work: ReadonlyArray<NavigationDestination>;
+  /** Opens a popup instead of a page, between the two groups. */
+  readonly showsScheduledTasks: boolean;
+  readonly reports: ReadonlyArray<NavigationDestination>;
   readonly settings: NavigationDestination;
 } {
   const navigate = useNavigate();
@@ -53,16 +56,17 @@ export function useNavigationDestinations(): {
     },
   });
 
-  const pages: Array<NavigationDestination> = [];
+  const work: Array<NavigationDestination> = [];
+  const reports: Array<NavigationDestination> = [];
   if (pullRequestsSupported && !hiddenEntries.includes("pullRequests")) {
-    pages.push(
+    work.push(
       destination("pull-requests", gt`Pull requests`, <PullRequestGlyph.pullRequest />, () =>
         navigate({ to: "/pull-requests", search: readPullRequestListPreferences() }),
       ),
     );
   }
   if (issuesSupported && !hiddenEntries.includes("issues")) {
-    pages.push(
+    work.push(
       destination(
         "issues",
         gt({ context: "sidebar link to the list of issues" })`Issues`,
@@ -72,11 +76,11 @@ export function useNavigationDestinations(): {
     );
   }
   if (!hiddenEntries.includes("usage")) {
-    pages.push(
+    reports.push(
       destination("usage", gt`Usage`, <ChartNoAxesColumnIcon />, () => navigate({ to: "/usage" })),
     );
   }
-  pages.push(
+  reports.push(
     destination(
       "wrapped",
       gt`Wrapped 2026`,
@@ -94,7 +98,9 @@ export function useNavigationDestinations(): {
   );
 
   return {
-    pages,
+    work,
+    showsScheduledTasks: !hiddenEntries.includes("scheduledTasks"),
+    reports,
     settings: destination(
       "settings",
       gt`Settings`,

@@ -1,10 +1,10 @@
-import {
-  NAVIGATION_ENTRY_LABELS,
-  OPTIONAL_NAVIGATION_ENTRIES,
-} from "@t3tools/client-runtime/navigation-entries";
 import { useGT, useMessages } from "gt-react";
-import { ChartNoAxesColumnIcon } from "lucide-react";
-import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { CalendarClockIcon, ChartNoAxesColumnIcon } from "lucide-react";
+import {
+  SIDEBAR_NAVIGATION_ENTRIES,
+  SIDEBAR_NAVIGATION_ENTRY_LABELS,
+  useHiddenNavigationEntries,
+} from "../../hooks/useHiddenNavigationEntries";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { SettingsCheckboxMenu } from "./SettingsCheckboxMenu";
@@ -14,6 +14,7 @@ import { useSearchableSetting } from "./settingsSearch";
 const NAVIGATION_ENTRY_ICONS = {
   pullRequests: PullRequestGlyph.pullRequest,
   issues: IssueGlyph.issue,
+  scheduledTasks: CalendarClockIcon,
   usage: ChartNoAxesColumnIcon,
 } as const;
 
@@ -37,11 +38,11 @@ export function SidebarNavigationSettings() {
       control={
         <SettingsCheckboxMenu
           label={setting.title}
-          options={OPTIONAL_NAVIGATION_ENTRIES.map((key) => {
+          options={SIDEBAR_NAVIGATION_ENTRIES.map((key) => {
             const Icon = NAVIGATION_ENTRY_ICONS[key];
             return {
               key,
-              label: m(NAVIGATION_ENTRY_LABELS[key]),
+              label: m(SIDEBAR_NAVIGATION_ENTRY_LABELS[key]),
               checked: !hidden.includes(key),
               icon: <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />,
             };

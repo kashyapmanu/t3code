@@ -27,6 +27,8 @@ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarRebuildPill } from "./SidebarRebuildPill";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+import { SidebarRunningServers } from "./SidebarRunningServers";
+import { SidebarScheduledTasks } from "./SidebarScheduledTasks";
 import { useNavigationDestinations, type NavigationDestination } from "./useNavigationDestinations";
 
 function RailDestination({ destination }: { readonly destination: NavigationDestination }) {
@@ -107,7 +109,7 @@ export const NavigationRail = memo(function NavigationRail(props: {
 function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: boolean }) {
   const gt = useGT();
   const { open } = useSidebar();
-  const { pages, settings } = useNavigationDestinations();
+  const { work, showsScheduledTasks, reports, settings } = useNavigationDestinations();
   const backdropVariant = useSidebarStageBackdropVariant(useEnvironmentIdentificationMode());
   return (
     <div
@@ -156,7 +158,11 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
         )}
       >
         <RailThreads threadsHidden={threadsHidden} />
-        {pages.map((page) => (
+        {work.map((page) => (
+          <RailDestination key={page.path} destination={page} />
+        ))}
+        {showsScheduledTasks ? <SidebarScheduledTasks /> : null}
+        {reports.map((page) => (
           <RailDestination key={page.path} destination={page} />
         ))}
       </SidebarMenu>
@@ -167,6 +173,7 @@ function NavigationRailContent({ threadsHidden }: { readonly threadsHidden: bool
           <SidebarProviderUpdatePill />
           <SidebarUpdateArchitectureWarning />
           <SidebarHostPressureWarning />
+          <SidebarRunningServers />
           <SidebarRebuildPill />
           <SidebarUpdatePill />
         </SidebarMenu>

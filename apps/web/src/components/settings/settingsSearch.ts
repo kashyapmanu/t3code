@@ -606,7 +606,7 @@ const SETTINGS_ROWS = [
     id: "navigation-entries",
     title: msg("Show in sidebar"),
     to: "/settings/sidebar",
-    searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
+    searchTerms: [msg("hide show sidebar tabs pull requests issues scheduled tasks usage")],
   },
   {
     id: "project-order",
