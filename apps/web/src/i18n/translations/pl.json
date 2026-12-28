@@ -5962,7 +5962,7 @@
   "72c2bd3bc227aba3": "Normalny",
   "75cdbffdefbbae3a": "Tryb ultraszybki włączony",
   "79c3a186139f8c86": "Tryb szybki włączony",
-  "75b83f2e72610e07": ["Ostatnia znana wersja hosta: ", ["version"]],
+  "64c7c30a3ac0e5ef": ["Ostatnio widziano z ", ["version"]],
   "a772b49a38a3db40": "Co poszło nie tak?",
   "0cb5a221e9e13a4e": "Agent czyta tutaj logi i kod T3 Code i pyta, zanim zastosuje poprawkę albo coś opublikuje.",
   "b29e1856c4aab31f": "Ten komputer",

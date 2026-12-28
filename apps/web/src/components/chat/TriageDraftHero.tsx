@@ -46,7 +46,7 @@ export function TriageDraftHero(props: {
             <span className="ml-1.5 font-normal text-muted-foreground">
               {props.connected
                 ? `v${props.serverVersion}`
-                : gt`Last known host version ${{ version: props.serverVersion }}`}
+                : gt`Last seen on ${{ version: props.serverVersion }}`}
             </span>
           )}
         </SharedTooltipTrigger>

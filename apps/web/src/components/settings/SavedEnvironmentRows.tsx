@@ -628,7 +628,7 @@ export function SavedEnvironmentDetail({
             title={gt`Version`}
             description={
               !state.isConnected && version !== null
-                ? gt`Last known host version ${{ version }}`
+                ? gt`Last seen on ${{ version }}`
                 : versionMismatch
                   ? gt`${{ serverVersion: versionMismatch.serverVersion }} is installed. This app is ${{ clientVersion: versionMismatch.clientVersion }}.`
                   : (version ?? undefined)

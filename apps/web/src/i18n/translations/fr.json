@@ -5484,7 +5484,7 @@
   "72c2bd3bc227aba3": "Normale",
   "75cdbffdefbbae3a": "Mode Ultrafast activé",
   "79c3a186139f8c86": "Mode Fast activé",
-  "75b83f2e72610e07": ["Dernière version connue de l’hôte : ", ["version"]],
+  "64c7c30a3ac0e5ef": ["Vu pour la dernière fois avec ", ["version"]],
   "a772b49a38a3db40": "Qu’est-ce qui n’a pas marché ?",
   "0cb5a221e9e13a4e": "L’agent lit ici les journaux et le code source de T3 Code, et demande avant d’appliquer un correctif ou de publier quoi que ce soit.",
   "b29e1856c4aab31f": "Cette machine",

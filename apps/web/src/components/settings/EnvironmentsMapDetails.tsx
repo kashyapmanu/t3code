@@ -805,7 +805,7 @@ function NodeDetails({
                   ? `, ${
                       environment.connection.phase === "connected"
                         ? environment.serverConfig.environment.serverVersion
-                        : gt`Last known host version ${{ version: environment.serverConfig.environment.serverVersion }}`
+                        : gt`Last seen on ${{ version: environment.serverConfig.environment.serverVersion }}`
                     }`
                   : ""}
               </>

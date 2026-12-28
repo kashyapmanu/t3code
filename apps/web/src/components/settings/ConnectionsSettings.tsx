@@ -1294,7 +1294,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                         ? null
                         : primaryEnvironment?.connection.phase === "connected"
                           ? primaryServerConfig.environment.serverVersion
-                          : gt`Last known host version ${{ version: primaryServerConfig.environment.serverVersion }}`,
+                          : gt`Last seen on ${{ version: primaryServerConfig.environment.serverVersion }}`,
                       primaryEnvironment?.displayUrl ?? null,
                     ]
                       .filter((value): value is string => value !== null)

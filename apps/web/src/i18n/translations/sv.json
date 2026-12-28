@@ -5211,7 +5211,7 @@
   "72c2bd3bc227aba3": "Normal",
   "75cdbffdefbbae3a": "Ultrasnabbt läge på",
   "79c3a186139f8c86": "Snabbläge på",
-  "75b83f2e72610e07": ["Senast kända värdversion ", ["version"]],
+  "64c7c30a3ac0e5ef": ["Senast sedd med ", ["version"]],
   "a772b49a38a3db40": "Vad gick fel?",
   "0cb5a221e9e13a4e": "Agenten läser T3 Codes loggar och källkod här och frågar innan den tillämpar en åtgärd eller publicerar något.",
   "b29e1856c4aab31f": "Den här datorn",
