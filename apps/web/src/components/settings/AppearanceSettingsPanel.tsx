@@ -236,7 +236,7 @@ export function AppearanceSettingsPanel() {
         />
         <SettingsRow
           {...searchableSetting("dithering")}
-          description={gt`Draw charts, meters, loading images and the Planet theme in fine dots. Off, they are smooth.`}
+          description={gt`Draw charts, meters and loading images in fine dots. Off, they are smooth.`}
           resetAction={
             settings.usageDither !== DEFAULT_UNIFIED_SETTINGS.usageDither ? (
               <SettingResetButton
