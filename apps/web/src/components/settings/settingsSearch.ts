@@ -613,7 +613,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "navigation-entries",
     title: msg("Navigation entries"),
     to: "/settings/sidebar",
-    searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
+    searchTerms: [msg("hide show sidebar tabs pull requests issues scheduled tasks usage")],
   },
   {
     id: "project-order",

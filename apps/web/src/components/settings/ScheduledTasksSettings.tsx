@@ -532,6 +532,8 @@ function statusVariant(status: ScheduledTask["lastRunStatus"]) {
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId | undefined;
   readonly taskId?: ScheduledTaskId | undefined;
+  /** Opens the editor for a new task once a machine can take it. */
+  readonly create?: true;
 }) {
   const setting = useSearchableSetting();
   const section = setting("scheduled-tasks");
@@ -594,10 +596,10 @@ export function ScheduledTasksSettings(target: {
   }
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = async () => {
-    if (target.taskId !== undefined) {
+    if (target.taskId !== undefined || target.create) {
       await navigate({
         to: "/settings/scheduled-tasks",
-        search: ({ taskId: _closed, ...rest }) => rest,
+        search: ({ taskId: _closed, create: _created, ...rest }) => rest,
         replace: true,
       });
     }
@@ -615,6 +617,15 @@ export function ScheduledTasksSettings(target: {
     permittedEnvironments.find(
       (entry) => entry.environmentId === defaultEnvironment?.environmentId,
     ) ?? permittedEnvironments[0];
+  // Like a task link: opens once, and a click on New task before that wins.
+  const [openedCreateLink, setOpenedCreateLink] = useState(false);
+  if (!target.create && openedCreateLink) setOpenedCreateLink(false);
+  if (target.create && !openedCreateLink && creationEnvironment) {
+    setOpenedCreateLink(true);
+    if (editor === null) {
+      setEditor({ environmentId: creationEnvironment.environmentId, task: null });
+    }
+  }
   const openCreationTemplate = creationEnvironment
     ? (template: Partial<DraftState>) =>
         setEditor({ environmentId: creationEnvironment.environmentId, task: null, template })

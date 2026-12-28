@@ -34,7 +34,9 @@ import { SidebarRebuildPill } from "./SidebarRebuildPill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useNavigationDestinations } from "./useNavigationDestinations";
+import { SidebarRunningServers } from "./SidebarRunningServers";
+import { SidebarScheduledTasks } from "./SidebarScheduledTasks";
+import { type NavigationDestination, useNavigationDestinations } from "./useNavigationDestinations";
 
 // After the buttons beside the macOS ones, else over the text column below. The sidebar starts after the rail.
 const BRAND_INSET_CLASS =
@@ -165,6 +167,22 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
+function FooterDestination({ destination }: { readonly destination: NavigationDestination }) {
+  return (
+    // Shrinks only when the footer row runs out of room.
+    <SidebarMenuItem className="min-w-0 *:max-w-full">
+      <SharedTooltipTrigger
+        render={
+          <SidebarMenuButton aria-label={destination.label} onClick={destination.open} size="icon">
+            {destination.icon}
+          </SidebarMenuButton>
+        }
+        label={destination.label}
+      />
+    </SidebarMenuItem>
+  );
+}
+
 /** The row of pages at the sidebar's bottom: on phones, and wherever the navigation rail is off. */
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigateToMainApp = useNavigateToMainApp();
@@ -172,7 +190,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
-  const { pages, settings } = useNavigationDestinations();
+  const { work, showsScheduledTasks, reports, settings } = useNavigationDestinations();
 
   const handleBackClick = (event: MouseEvent) => {
     setOpenMobile(false);
@@ -192,26 +210,19 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : (
-        [settings, ...pages].map((destination) => (
-          // Shrinks only when the footer row runs out of room.
-          <SidebarMenuItem key={destination.path} className="min-w-0 *:max-w-full">
-            <SharedTooltipTrigger
-              render={
-                <SidebarMenuButton
-                  aria-label={destination.label}
-                  onClick={destination.open}
-                  size="icon"
-                >
-                  {destination.icon}
-                </SidebarMenuButton>
-              }
-              label={destination.label}
-            />
-          </SidebarMenuItem>
-        ))
+        <>
+          {[settings, ...work].map((destination) => (
+            <FooterDestination key={destination.path} destination={destination} />
+          ))}
+          {showsScheduledTasks ? <SidebarScheduledTasks /> : null}
+          {reports.map((destination) => (
+            <FooterDestination key={destination.path} destination={destination} />
+          ))}
+        </>
       )}
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
+      <SidebarRunningServers />
       <SidebarRebuildPill />
       <SidebarUpdatePill />
     </SidebarMenu>
