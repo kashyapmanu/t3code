@@ -26,7 +26,8 @@ export function RightPanelResizeHandle({ handlers, className, label, ...separato
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-0 w-px -translate-x-1/2 bg-transparent transition-colors duration-150 group-hover:bg-border group-focus-visible:bg-primary/60 group-active:bg-primary/60"
+        // Beside a page card the line starts with the card, below the header strip.
+        className="pointer-events-none absolute inset-y-0 left-0 w-px -translate-x-1/2 bg-transparent transition-colors duration-150 group-hover:bg-border group-focus-visible:bg-primary/60 group-active:bg-primary/60 md:[[data-title-strip]_[data-page-panel]>*>&]:top-(--workspace-topbar-height)"
       />
     </div>
   );
