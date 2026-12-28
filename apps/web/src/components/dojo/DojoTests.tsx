@@ -274,6 +274,8 @@ export function DojoTests({
   readonly onRemove: (index: number) => void;
 }) {
   const gt = useGT();
+  const [expanded, setExpanded] = useState(true);
+  const bodyId = useId();
   const [adding, setAdding] = useState(false);
   const params = dojoParams(problem, tests);
   const results = resultsByTest(tests, result);
@@ -285,29 +287,58 @@ export function DojoTests({
       aria-label={gt`Tests`}
       className="flex max-h-1/2 min-h-0 shrink-0 flex-col border-t border-border/60 text-xs"
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-border/60 py-1 ps-3 pe-1.5">
-        <span role="status" className="min-w-0 truncate font-medium">
-          {total === 0 ? gt`No tests` : ran ? gt`${{ passed }} of ${{ total }} passed` : gt`Tests`}
-        </span>
-        {stale && result !== null ? (
-          <span className="min-w-0 truncate text-muted-foreground">
-            <T>Code changed since this run</T>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-2 pe-1.5",
+          expanded && "border-b border-border/60",
+        )}
+      >
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          className="flex min-w-0 flex-1 items-center gap-2 self-stretch px-3 text-start outline-none hover:bg-accent focus-visible:bg-accent"
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronRightIcon
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
+          />
+          <span role="status" className="flex min-w-0 items-center gap-2 font-medium">
+            {result?.status === "compile" || result?.status === "error" ? (
+              <StatusIcon status="error" />
+            ) : null}
+            <span className="truncate">
+              {total === 0
+                ? gt`No tests`
+                : ran
+                  ? gt`${{ passed }} of ${{ total }} passed`
+                  : gt`Tests`}
+            </span>
           </span>
-        ) : null}
-        <div className="ms-auto">
+          {stale && result !== null ? (
+            <span className="min-w-0 truncate text-muted-foreground">
+              <T>Code changed since this run</T>
+            </span>
+          ) : null}
+        </button>
+        <div className="shrink-0 py-1">
           <Button
             type="button"
             size="xs"
             variant="ghost-muted"
             disabled={!canEdit || adding}
-            onClick={() => setAdding(true)}
+            onClick={() => {
+              setExpanded(true);
+              setAdding(true);
+            }}
           >
             <PlusIcon className="size-3.5" />
             <T>Add test</T>
           </Button>
         </div>
       </div>
-      <div className="min-h-0 overflow-auto">
+      <div id={bodyId} hidden={!expanded} className="min-h-0 overflow-auto">
         {adding ? <AddTest params={params} onAdd={onAdd} onClose={() => setAdding(false)} /> : null}
         {result?.status === "compile" ? (
           <ul role="alert" className="space-y-1 border-b border-border/60 px-3 py-2">
