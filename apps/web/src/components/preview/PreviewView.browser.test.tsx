@@ -306,6 +306,7 @@ describe("PreviewView", () => {
     const bytes = new Uint8Array(await (await fetch(canvas.toDataURL())).arrayBuffer());
     mocks.readArtifact.mockResolvedValueOnce(bytes);
     await using _screen = await renderWithComposer({});
+    await expect.element(page.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Comment on a region" }));
     await expect
       .element(page.getByRole("application", { name: "Select a region to comment on" }))

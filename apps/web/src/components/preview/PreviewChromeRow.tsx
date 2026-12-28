@@ -1,4 +1,4 @@
-import { AddToChatIcon, RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
+import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { SURFACE_SUBHEADER_CLASS } from "~/components/surfaceSubheader";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { ArrowLeft, ArrowRight, Camera, ExternalLink, PictureInPicture2 } from "lucide-react";
@@ -39,7 +39,7 @@ interface Props {
   onPictureInPicture?: (() => void) | undefined;
   pictureInPicture?: boolean | undefined;
   pictureInPictureDisabled?: boolean | undefined;
-  onMarkup?: ((action: "attach" | "comment" | "draw") => void) | undefined;
+  onMarkup?: ((action: "comment" | "draw") => void) | undefined;
 
   pickDisabled?: boolean | undefined;
   pickDisabledReason?: string | undefined;
@@ -218,7 +218,6 @@ export function PreviewChromeRow({
         {onMarkup &&
           (
             [
-              ["attach", gt`Add to chat`, AddToChatIcon],
               ["comment", gt`Comment on a region`, RegionCommentIcon],
               ["draw", gt`Annotate`, DrawOnMediaIcon],
             ] as const

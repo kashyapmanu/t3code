@@ -848,7 +848,7 @@ export function PreviewView({
     currentTab.current = runtimeTabId;
   }, [runtimeTabId]);
   if (frame && frame.tabId !== runtimeTabId) setFrame(null);
-  const handleMarkup = async (action: "attach" | "comment" | "draw") => {
+  const handleMarkup = async (action: "comment" | "draw") => {
     if (!runtimeTabId || capturePending.current || frame) return;
     capturePending.current = true;
     try {
@@ -862,11 +862,6 @@ export function PreviewView({
       } else {
         if (!previewBridge) return;
         const artifact = await previewBridge.captureScreenshot(runtimeTabId);
-        if (action === "attach") {
-          const error = await attachArtifactToChat(previewBridge, threadRef, artifact);
-          if (error) toastManager.add({ type: "error", title: error });
-          return;
-        }
         const bytes = await previewBridge.readArtifact(
           artifact.id,
           PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -874,14 +869,6 @@ export function PreviewView({
         file = new File([bytes as Uint8Array<ArrayBuffer>], "website.png", {
           type: artifact.mimeType,
         });
-      }
-      if (action === "attach") {
-        if (!(await composerRef?.current?.attachFilesToThread(threadRef, [file])))
-          toastManager.add({
-            type: "error",
-            title: gt`The chat isn't ready to accept input right now.`,
-          });
-        return;
       }
       if (currentTab.current !== runtimeTabId) return;
       setFrame({ tabId: runtimeTabId, url, file, comment: action === "comment" });
