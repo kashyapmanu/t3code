@@ -1500,12 +1500,14 @@ export function AnnotationSurface({
       if (busy || !page.zoom) return;
       event.preventDefault();
       setHovered(null);
+      setPointed(null);
       return page.zoom(event);
     }
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.height : 1;
     page.scroll(toView(event), event.deltaX * unit * scale, event.deltaY * unit * scale);
     setHovered(null);
+    setPointed(null);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- React's wheel listener is passive, and the page underneath has to scroll instead of this app
   useEffect(() => {

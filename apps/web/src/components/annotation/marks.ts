@@ -689,7 +689,10 @@ export function layoutPins(
     const size = PIN_TEXT * scale;
     const text = measure(size)?.measureText(String(number)).width ?? size;
     const half = Math.max(PIN_HALF * scale, text / 2 + 4 * scale);
-    const corner = pinCenter(box, scale, half);
+    const right = rightOf(frame);
+    const above = pinCenter(box, scale, half);
+    // A narrow box at the right edge has its number beside the edge, unless it is scrolled past it.
+    const corner = box.x < right ? { ...above, x: Math.min(above.x, right - half) } : above;
     let center = corner;
     for (let moved = true; moved;) {
       const other = pins.find(
@@ -700,10 +703,7 @@ export function layoutPins(
       );
       if (other) {
         const x = other.center.x + other.half + half + 3 * scale;
-        center =
-          x + half > rightOf(frame)
-            ? { x: corner.x, y: center.y + 21 * scale }
-            : { x, y: center.y };
+        center = x + half > right ? { x: corner.x, y: center.y + 21 * scale } : { x, y: center.y };
       }
       moved = other !== undefined;
     }
@@ -718,14 +718,15 @@ export const hitsPin = ({ center, half }: Pin, point: Point, scale: number) =>
 
 /** How a commented region shows: `faint` ones make room for the one that is `pointed` at. */
 const REGION_LOOKS = {
-  quiet: { tint: 0.05, line: 0.65, width: 1 },
-  faint: { tint: 0.02, line: 0.25, width: 1 },
-  pointed: { tint: 0.12, line: 1, width: 1.5 },
+  quiet: { tint: 0.05, halo: 0.08, line: 0.65, width: 1 },
+  faint: { tint: 0.02, halo: 0.03, line: 0.25, width: 1 },
+  pointed: { tint: 0.12, halo: 0.2, line: 1, width: 1.5 },
 } as const;
 
 /**
  * A commented region. In a `picture` it has to stand out on any content, so a light line goes around
- * it. On the screen it has none, since the two blend into a thick grey line on dark content.
+ * it. On the screen that is only a trace, enough for gray content: on dark content more of it blends
+ * with the line into a thick one.
  */
 export function regionSpecs(
   { frame, box }: Region,
@@ -740,9 +741,16 @@ export function regionSpecs(
       { ...base, id: `${id}-halo`, color: COMMENT_HALO, opacity: 1, width: 4 * scale },
       { ...base, id: `${id}-line`, opacity: 1, width: 2 * scale },
     ];
-  const { tint, line, width } = REGION_LOOKS[look];
+  const { tint, halo, line, width } = REGION_LOOKS[look];
   return [
     { ...base, id: `${id}-tint`, fill: true, opacity: tint, width: 0 },
+    {
+      ...base,
+      id: `${id}-halo`,
+      color: COMMENT_HALO,
+      opacity: halo,
+      width: (width + 1) * scale,
+    },
     { ...base, id: `${id}-line`, opacity: line, width: width * scale },
   ];
 }
