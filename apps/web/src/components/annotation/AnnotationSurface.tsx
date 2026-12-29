@@ -22,7 +22,7 @@ import { observeResize } from "~/lib/observeResize";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { isPressMove } from "~/lib/pressPointer";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
-import { isMacPlatform } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { AssistantCitationCommentEditor } from "../chat/AssistantCitationCommentEditor";
 import type { MediaAnnotationDestination } from "../chat/MediaAnnotationContext";
 import { ZoomableImageNaturalSize, ZoomMarkupToolbar } from "../chat/ZoomableImage";
@@ -41,12 +41,13 @@ import {
   type AnnotationTool,
 } from "./AnnotationToolbar";
 import { flattenImage, paintOnImage } from "./exportMarks";
-import type { GuestPage, PageState } from "./guestPage";
+import type { AnnotationPage, PageState } from "./annotationPage";
 import {
   boxBetween,
   constrain,
   eraseMarks,
   hitsMark,
+  layoutText,
   markBounds,
   markBox,
   markHandles,
@@ -118,7 +119,7 @@ type Gesture =
   | { readonly kind: "ink"; mark: InkMark; readonly start: Point }
   | { readonly kind: "shape"; readonly shape: ShapeKind; readonly start: Point; mark: Mark | null }
   | { readonly kind: "move"; readonly mark: Mark; readonly start: Point; moved: boolean }
-  | { readonly kind: "resize"; readonly mark: Mark; readonly handle: Handle }
+  | { readonly kind: "resize"; readonly mark: Mark; readonly handle: Handle; readonly grab: Point }
   | { readonly kind: "erase"; last: Point }
   | { readonly kind: "place-text" }
   | {
@@ -166,6 +167,35 @@ const SpecShape = memo(function SpecShape({ spec }: { readonly spec: MarkSpec })
   );
 });
 
+function SpecLayer({
+  specs,
+  viewBox,
+  className,
+  style,
+}: {
+  readonly specs: ReadonlyArray<MarkSpec>;
+  readonly viewBox: string;
+  readonly className: string;
+  readonly style?: CSSProperties;
+}) {
+  return (
+    <svg
+      viewBox={viewBox}
+      preserveAspectRatio="none"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={cn("pointer-events-none absolute", className)}
+      style={style}
+    >
+      {specs.map((spec) => (
+        <SpecShape key={spec.id} spec={spec} />
+      ))}
+    </svg>
+  );
+}
+
 const subscribeNothing = () => () => {};
 const noPage = () => null;
 
@@ -190,8 +220,8 @@ const HANDLE_CURSORS: Readonly<Record<Handle, string>> = {
 
 /**
  * Draws and comments on something in place. The surface covers it exactly, so nothing around it
- * moves. Over an image the marks are drawn here, in the image's own pixels; over a browser tab they
- * are drawn inside the page, and this holds only the controls.
+ * moves. Over an image the marks are drawn here, in the image's own pixels; over content that scrolls
+ * they are drawn inside that content, and this holds only the controls.
  */
 export function AnnotationSurface({
   target,
@@ -208,7 +238,7 @@ export function AnnotationSurface({
   onExit,
 }: {
   readonly target: AnnotationTarget;
-  readonly page?: GuestPage | undefined;
+  readonly page?: AnnotationPage | undefined;
   readonly destination: MediaAnnotationDestination | null;
   readonly sourceName: string;
   readonly location: string | undefined;
@@ -234,6 +264,7 @@ export function AnnotationSurface({
     page?.state ?? noPage,
   );
   const view = pageState ?? imageSize;
+  const layer = page?.layer?.element() ?? null;
   // An edited attachment has no address, so its bytes tell it from others of the same name.
   const bytes =
     target.save && typeof target.file !== "function"
@@ -241,7 +272,8 @@ export function AnnotationSurface({
       : null;
   const draftKey = JSON.stringify([
     destination?.target,
-    sourceName,
+    // Many pages rewrite their hash as you scroll.
+    /^https?:/.test(sourceName) ? sourceName.replace(/#.*$/, "") : sourceName,
     location,
     page ? null : imageSize,
     bytes,
@@ -263,7 +295,7 @@ export function AnnotationSurface({
   const [editing, setEditing] = useState<{ mark: TextMark; isNew: boolean } | null>(null);
   const [comment, setComment] = useState<CommentDraft | null>(null);
   const [comments, setComments] = useState<ReadonlyArray<Region>>([]);
-  const [sent, setSent] = useState<ReadonlyArray<Mark> | null>(null);
+  const [sent, setSent] = useState<ReadonlySet<Mark>>(() => new Set());
   const [hovered, setHovered] = useState<Region | null>(null);
   const [overMark, setOverMark] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -286,7 +318,7 @@ export function AnnotationSurface({
   const shown = (live ?? history.marks).filter((mark) => mark.id !== editing?.mark.id);
   const selected = shown.find((mark) => mark.id === selectedId) ?? null;
   const color = editing?.mark.color ?? selected?.color ?? style.color;
-  const adds = !target.save && !!destination && history.marks.length > 0 && history.marks !== sent;
+  const adds = !target.save && !!destination && history.marks.some((mark) => !sent.has(mark));
   const specs: ReadonlyArray<MarkSpec> = [
     ...shown.map(markSpec),
     ...comments.flatMap((region, index) => regionSpecs(region, `c${index}`, scale, index + 1)),
@@ -311,8 +343,13 @@ export function AnnotationSurface({
 
   const originOf = (frame: string): Point => {
     if (!page) return { x: 0, y: 0 };
-    const [x, y] = page.state().frames[frame] ?? [-1e6, -1e6];
-    return { x, y };
+    return page.state().frames[frame] ?? { x: -1e6, y: -1e6 };
+  };
+  /** Whether a frame shows at a point. What a scrolling area hides cannot be grabbed or erased. */
+  const showsAt = (frame: string, { x, y }: Point) => {
+    if (!page) return true;
+    const at = page.state().frames[frame];
+    return !!at && x >= at.left && x <= at.right && y >= at.top && y <= at.bottom;
   };
   const toFrame = (point: Point, frame: string): Point => {
     const origin = originOf(frame);
@@ -331,7 +368,7 @@ export function AnnotationSurface({
   };
   /** Places something in a frame over the content, wherever that is scrolled or zoomed to. */
   const placed = (frame: string, box: Rect): CSSProperties => {
-    const [x, y] = pageState ? (pageState.frames[frame] ?? [-1e6, -1e6]) : [0, 0];
+    const { x, y } = pageState ? (pageState.frames[frame] ?? { x: -1e6, y: -1e6 }) : { x: 0, y: 0 };
     return {
       left: `${((box.x + x) / view.width) * 100}%`,
       top: `${((box.y + y) / view.height) * 100}%`,
@@ -340,12 +377,16 @@ export function AnnotationSurface({
     };
   };
 
+  const keepUnsent = (marks: ReadonlyArray<Mark>, added: ReadonlySet<Mark>) => {
+    const unsent = marks.filter((mark) => !added.has(mark));
+    if (unsent.length > 0) unsentDrawings.set(draftKey, unsent);
+    else unsentDrawings.delete(draftKey);
+  };
   const write = (next: History) => {
     historyRef.current = next;
     setHistory(next);
     setFailed(null);
-    if (next.marks.length > 0) unsentDrawings.set(draftKey, next.marks);
-    else unsentDrawings.delete(draftKey);
+    keepUnsent(next.marks, sent);
   };
   const commit = (marks: ReadonlyArray<Mark>) => {
     restyling.current = null;
@@ -443,13 +484,23 @@ export function AnnotationSurface({
   };
 
   const markAt = (point: Point): Mark | null =>
-    historyRef.current.marks.findLast((mark) =>
-      hitsMark(mark, toFrame(point, mark.frame), HIT_MARGIN * scale),
+    historyRef.current.marks.findLast(
+      (mark) =>
+        showsAt(mark.frame, point) &&
+        hitsMark(mark, toFrame(point, mark.frame), HIT_MARGIN * scale),
     ) ?? null;
+
+  /** A label that grows past the bottom moves up, so what is typed stays in view. */
+  const withText = (mark: TextMark, text: string): TextMark => {
+    const next = { ...mark, text };
+    const { y } = originOf(mark.frame);
+    const lowest = view.height - layoutText(next).height - y;
+    return { ...next, at: { ...mark.at, y: Math.max(-y, Math.min(mark.at.y, lowest)) } };
+  };
 
   const startText = (point: Point, frame: string) => {
     const origin = originOf(frame);
-    const fontSize = TEXT_SIZES[size]! * scale;
+    const fontSize = Math.min(TEXT_SIZES[size]! * scale, view.height / 2);
     const height = fontSize * TEXT_LINE_HEIGHT;
     const x = Math.max(0, Math.min(point.x, view.width - MIN_TEXT_WIDTH * scale));
     const y = Math.max(0, Math.min(point.y - height / 2, view.height - height));
@@ -532,15 +583,18 @@ export function AnnotationSurface({
         );
         break;
       }
-      case "resize":
+      case "resize": {
+        const to = { x: at.x - gesture.grab.x, y: at.y - gesture.grab.y };
         press.marks = marks.map((mark) =>
-          mark.id === gesture.mark.id ? resizeMark(gesture.mark, gesture.handle, at, even) : mark,
+          mark.id === gesture.mark.id ? resizeMark(gesture.mark, gesture.handle, to, even) : mark,
         );
         break;
+      }
       case "erase": {
         let next = press.marks ?? marks;
         for (const point of points) {
           for (const frame of new Set(next.map((mark) => mark.frame))) {
+            if (!showsAt(frame, point)) continue;
             next = eraseMarks(
               next,
               frame,
@@ -710,7 +764,7 @@ export function AnnotationSurface({
     }
     setSelectedId(null);
     if (tool === "select") return;
-    const next = press(event, null, PAGE_FRAME);
+    const next = press(event, null, page?.home() ?? PAGE_FRAME);
     const even = event.shiftKey;
     if (!page) {
       begin(next, point, even, null);
@@ -718,7 +772,7 @@ export function AnnotationSurface({
     }
     void page.locate(point).then((spot) => {
       if (pressRef.current !== next && !next.released) return;
-      next.frame = spot?.frame ?? PAGE_FRAME;
+      if (spot) next.frame = spot.frame;
       begin(next, point, even, spot?.element ?? null);
     });
   };
@@ -782,19 +836,30 @@ export function AnnotationSurface({
     finish(current, point, cancelled);
   };
 
-  /** Everything the chat needs to know about the drawing, or about one region of it. */
-  const deliver = async (region: CommentDraft | null, text: string, send: boolean) => {
-    if (!destination) return false;
+  /**
+   * Adds a comment, or the marks that are not in `added` yet, to the chat with a picture. Returns the
+   * marks the picture shows, or `null` when it could not be added.
+   */
+  const deliver = async (
+    region: CommentDraft | null,
+    text: string,
+    send: boolean,
+    added: ReadonlySet<Mark>,
+  ): Promise<ReadonlyArray<Mark> | null> => {
+    if (!destination) return null;
     const { marks } = historyRef.current;
+    let shown = marks;
     const id = region?.id ?? nextFileCommentId();
     let canvas: HTMLCanvasElement | OffscreenCanvas;
     let rect: Rect;
     let where: string;
     if (page) {
       const outlined = region ? regionSpecs(region, "comment", scale) : [];
+      const boxes = marks.map((mark) => ({ mark, frame: mark.frame, box: markBounds(mark) }));
       const shot = await page.capture(
         [...marks.map(markSpec), ...outlined],
-        region ? [region] : marks.map((mark) => ({ frame: mark.frame, box: markBounds(mark) })),
+        region ? [region] : boxes.filter(({ mark }) => !added.has(mark)),
+        boxes,
         region,
         (still) =>
           setCover((current) => {
@@ -803,12 +868,13 @@ export function AnnotationSurface({
           }),
       );
       canvas = shot.canvas;
+      shown = boxes.filter((box) => shot.shown.has(box)).map(({ mark }) => mark);
       rect = shot.region ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
       where = region?.label ? `${region.label}, ${shot.note}` : shot.note;
     } else {
       const file = typeof target.file === "function" ? await target.file() : target.file;
       const surface = await paintOnImage(file, marks, view);
-      if (!surface) return false;
+      if (!surface) return null;
       canvas = surface.canvas;
       const ratio = { x: canvas.width / view.width, y: canvas.height / view.height };
       rect = region
@@ -830,12 +896,12 @@ export function AnnotationSurface({
     };
     // The page outlines the region itself, so its picture needs no second outline.
     const screenshot = crop(canvas, { width, height }, rect, region && !page ? "full" : "drawing");
-    if (!screenshot) return false;
+    if (!screenshot) return null;
     const pictured = !target.marksOnly || marks.length > 0;
     const place = region
       ? `top-left (${rect.x}, ${rect.y}), size ${rect.width}×${rect.height} in ${width}×${height} ${target.marksOnly ? "viewport" : "original"}${pictured ? `, outlined in the attached ${screenshot.width}×${screenshot.height} image` : ""}`
       : `user drawing over the full image, top-left (0, 0), size ${width}×${height}`;
-    return storeRegionAnnotation(
+    const stored = await storeRegionAnnotation(
       destination.target,
       {
         id,
@@ -851,20 +917,20 @@ export function AnnotationSurface({
       },
       { onSend: send ? destination.onSend : undefined, keepFocus: region !== null },
     );
+    return stored ? shown : null;
   };
 
-  const settle = (marks: ReadonlyArray<Mark>) => {
-    setSent(marks);
-    unsentDrawings.delete(draftKey);
+  const settle = (added: ReadonlySet<Mark>) => {
+    setSent(added);
+    keepUnsent(historyRef.current.marks, added);
   };
 
   const saveComment = async (text: string, send: boolean) => {
     if (!comment || busy) return;
     setBusy(true);
     setFailed(null);
-    const { marks } = historyRef.current;
     onSavingChange?.(true);
-    const stored = await deliver(comment, text, send).catch(() => false);
+    const stored = await deliver(comment, text, send, sent).catch(() => null);
     setBusy(false);
     onSavingChange?.(false);
     if (!stored) {
@@ -873,7 +939,7 @@ export function AnnotationSurface({
     }
     setComments((current) => [...current, { frame: comment.frame, box: comment.box }]);
     setComment(null);
-    if (!target.save) settle(marks);
+    if (!target.save) settle(new Set([...sent, ...stored]));
     focusSurface();
   };
 
@@ -881,7 +947,8 @@ export function AnnotationSurface({
     if (busy || pressRef.current) return;
     finishText();
     const { marks } = historyRef.current;
-    if (marks.length === 0 || (!target.save && (marks === sent || !destination))) return onExit();
+    const waiting = marks.some((mark) => !sent.has(mark));
+    if (marks.length === 0 || (!target.save && (!waiting || !destination))) return onExit();
     setSelectedId(null);
     setBusy(true);
     setFailed(null);
@@ -902,9 +969,16 @@ export function AnnotationSurface({
         unsentDrawings.delete(draftKey);
         return onSaved?.(edited);
       }
-    } else if (await deliver(null, "", false).catch(() => false)) {
-      settle(marks);
-      return onAdded();
+    } else {
+      // One picture holds only so much of a long page, so the rest goes in the next.
+      let added = sent;
+      while (marks.some((mark) => !added.has(mark))) {
+        const shown = await deliver(null, "", false, added).catch(() => null);
+        if (!shown?.some((mark) => !added.has(mark))) break;
+        added = new Set([...added, ...shown]);
+        settle(added);
+      }
+      if (marks.every((mark) => added.has(mark))) return onAdded();
     }
     setBusy(false);
     setFailed("drawing");
@@ -917,6 +991,7 @@ export function AnnotationSurface({
       const inside =
         surfaceRef.current?.contains(event.target) ||
         toolbarParent?.contains(event.target) ||
+        page?.owns?.(event.target) ||
         (!inPanel && surfaceRef.current?.closest("[role=dialog]")?.contains(event.target));
       if (!inside || event.target.matches("input, textarea")) return;
     }
@@ -975,7 +1050,8 @@ export function AnnotationSurface({
     }
     if (arrow && tool === "comment") {
       handled();
-      const origin = originOf(comment?.frame ?? PAGE_FRAME);
+      const frame = comment?.frame ?? page?.home() ?? PAGE_FRAME;
+      const origin = originOf(frame);
       const width = view.width / 3;
       const height = view.height / 3;
       const box = comment
@@ -992,7 +1068,7 @@ export function AnnotationSurface({
         id: comment?.id ?? nextFileCommentId(),
         open: false,
         label: null,
-        frame: comment?.frame ?? PAGE_FRAME,
+        frame,
         box: { ...box, x: box.x - origin.x, y: box.y - origin.y },
       });
       return;
@@ -1057,7 +1133,13 @@ export function AnnotationSurface({
   }, [ownerDocument]);
 
   const handleWheel = useEffectEvent((event: WheelEvent) => {
-    if (!page || event.ctrlKey) return;
+    if (!page) return;
+    if (event.ctrlKey) {
+      if (busy || !page.zoom) return;
+      event.preventDefault();
+      setHovered(null);
+      return page.zoom(event);
+    }
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.height : 1;
     page.scroll(toView(event), event.deltaX * unit * scale, event.deltaY * unit * scale);
@@ -1124,7 +1206,7 @@ export function AnnotationSurface({
         tabIndex={0}
         role="application"
         aria-label={gt`Draw on ${{ name: shortName }}`}
-        className="absolute inset-0 touch-none overflow-hidden outline-none select-none"
+        className="absolute inset-0 touch-none overflow-clip outline-none select-none"
         style={{ cursor }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -1148,20 +1230,34 @@ export function AnnotationSurface({
           <img src={cover} alt="" className="absolute inset-0 size-full" draggable={false} />
         ) : null}
         {page ? null : (
-          <svg
+          <SpecLayer
+            specs={specs}
             viewBox={`0 0 ${view.width} ${view.height}`}
-            preserveAspectRatio="none"
-            fill="none"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-            className="pointer-events-none absolute inset-0 size-full"
-          >
-            {specs.map((spec) => (
-              <SpecShape key={spec.id} spec={spec} />
-            ))}
-          </svg>
+            className="inset-0 size-full"
+          />
         )}
+        {layer && page?.layer
+          ? createPortal(
+              [...new Set(specs.map((spec) => spec.frame))].map((frame) => {
+                const place = page.layer!.place(frame);
+                return place ? (
+                  <SpecLayer
+                    key={frame}
+                    specs={specs.filter((spec) => spec.frame === frame)}
+                    viewBox={place.viewBox}
+                    className="overflow-visible"
+                    style={{
+                      left: place.box.x,
+                      top: place.box.y,
+                      width: place.box.width,
+                      height: place.box.height,
+                    }}
+                  />
+                ) : null;
+              }),
+              layer,
+            )
+          : null}
         {hovered && !comment ? (
           <div
             className="pointer-events-none absolute rounded-sm"
@@ -1210,7 +1306,10 @@ export function AnnotationSurface({
                     if (busy || event.button !== 0 || pressRef.current) return;
                     event.stopPropagation();
                     focusSurface();
-                    press(event, { kind: "resize", mark: selected, handle }, selected.frame);
+                    const at = toFrame(toView(event), selected.frame);
+                    // The handle sits a little off the corner it moves.
+                    const grab = { x: at.x - x, y: at.y - y };
+                    press(event, { kind: "resize", mark: selected, handle, grab }, selected.frame);
                   }}
                 >
                   <span className="size-2.5 rounded-full border-2 border-ring bg-background shadow-sm" />
@@ -1248,7 +1347,7 @@ export function AnnotationSurface({
             }}
             onPointerDown={(event) => event.stopPropagation()}
             onChange={(event) =>
-              setEditing({ ...editing, mark: { ...editing.mark, text: event.target.value } })
+              setEditing({ ...editing, mark: withText(editing.mark, event.target.value) })
             }
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;

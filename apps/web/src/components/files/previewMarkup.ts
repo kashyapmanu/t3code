@@ -1,7 +1,11 @@
-import { readableImage } from "~/lib/readableImage";
-import { canvasFile } from "../chat/InlineMarkup";
+import { canvasFile, imageMarkupFile } from "../chat/InlineMarkup";
+import { pdfPages, type PdfPage } from "./pdfPage";
 
 export interface PanelMarkup {
+  readonly host: HTMLElement;
+  readonly page?: PdfPage | undefined;
+  /** A video, whose picture leaves bars around it inside `host`. */
+  readonly over?: HTMLVideoElement | undefined;
   readonly size: { readonly width: number; readonly height: number };
   readonly file: () => Promise<File>;
   /** What the panel showed: a page, a moment, or a scroll position. */
@@ -10,106 +14,82 @@ export interface PanelMarkup {
   readonly marksOnly: boolean;
 }
 
-type Source = HTMLCanvasElement | HTMLImageElement | HTMLVideoElement;
+const isShown = (node: Element, panel: HTMLElement) => {
+  const hidden = node.closest("[inert]");
+  return !(hidden && panel.contains(hidden)) && node.checkVisibility();
+};
 
-/** The part of an element that its scrolling ancestors leave visible inside the panel. */
-function visibleBox(node: Element, panel: HTMLElement) {
-  const box = node.getBoundingClientRect();
-  let { left, top, right, bottom } = box;
-  for (let at = node.parentElement; at; at = at === panel ? null : at.parentElement) {
-    if (at !== panel && getComputedStyle(at).overflow === "visible") continue;
-    const clip = at.getBoundingClientRect();
-    left = Math.max(left, clip.left);
-    top = Math.max(top, clip.top);
-    right = Math.min(right, clip.right);
-    bottom = Math.min(bottom, clip.bottom);
-  }
-  return right > left && bottom > top ? { box, left, top, right, bottom } : null;
+/** One frame of a video, at its own size. */
+function videoMarkup(video: HTMLVideoElement, host: HTMLElement): PanelMarkup {
+  video.pause();
+  const canvas = video.ownerDocument.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  // Painted now, since a video seeks.
+  canvas.getContext("2d")?.drawImage(video, 0, 0);
+  return {
+    host,
+    over: video,
+    size: { width: canvas.width, height: canvas.height },
+    location: `${video.currentTime.toFixed(3)}s`,
+    marksOnly: false,
+    file: () => canvasFile(canvas),
+  };
 }
 
-/** Freezes what a file panel shows, so it can be annotated where it is. */
-export function panelMarkup(panel: HTMLElement): PanelMarkup {
-  const bounds = panel.getBoundingClientRect();
-  const size = { width: Math.round(bounds.width), height: Math.round(bounds.height) };
-  const shown = Array.from(
-    panel.querySelectorAll<Source | HTMLIFrameElement>("canvas, img, video, iframe"),
-  ).flatMap((node) => {
-    // Hidden documents the panel keeps mounted sit under the shown one, inside an inert wrapper.
-    const hidden = node.closest("[inert]");
-    if ((hidden && panel.contains(hidden)) || !node.checkVisibility()) return [];
-    const visible = visibleBox(node, panel);
-    return visible ? [{ node, visible }] : [];
-  });
-  const frame = shown.find(({ node }) => node instanceof HTMLIFrameElement)?.node;
-  const sources = shown.filter(
-    (entry): entry is typeof entry & { node: Source } => !(entry.node instanceof HTMLIFrameElement),
+/** What a file panel shows, ready to annotate where it is; `null` while it is still loading. */
+export function panelMarkup(panel: HTMLElement): PanelMarkup | null {
+  const imageHost = panel.querySelector<HTMLElement>("[data-image-markup-host]");
+  if (imageHost) {
+    const image = imageHost.querySelector("img");
+    if (!image?.naturalWidth) return null;
+    return {
+      host: imageHost,
+      size: { width: image.naturalWidth, height: image.naturalHeight },
+      file: () => imageMarkupFile(image),
+      location: undefined,
+      marksOnly: false,
+    };
+  }
+  const viewer = Array.from(panel.querySelectorAll("[data-pdf-viewer]")).find((node) =>
+    isShown(node, panel),
   );
-  const marksOnly = frame !== undefined || sources.length === 0;
-  const canvas = panel.ownerDocument.createElement("canvas");
-  const ratio = marksOnly ? 1 : Math.min(2, 4096 / Math.max(size.width, size.height, 1));
-  canvas.width = Math.max(1, Math.round(size.width * ratio));
-  canvas.height = Math.max(1, Math.round(size.height * ratio));
-  const context = canvas.getContext("2d");
-  const labels: string[] = [];
-  const pending: Promise<void>[] = [];
-  if (context && !marksOnly) {
-    context.scale(ratio, ratio);
-    context.fillStyle = "#f4f4f5";
-    context.fillRect(0, 0, size.width, size.height);
-    for (const { node, visible } of sources) {
-      const paint = (pixels: Source | null) => {
-        if (!pixels) return;
-        const { box, left, top, right, bottom } = visible;
-        context.save();
-        context.beginPath();
-        context.rect(left - bounds.left, top - bounds.top, right - left, bottom - top);
-        context.clip();
-        let { width, height } = box;
-        if (pixels instanceof HTMLVideoElement && pixels.videoWidth) {
-          // A video keeps its shape inside its element, with bars around it.
-          const fit = Math.min(width / pixels.videoWidth, height / pixels.videoHeight);
-          width = pixels.videoWidth * fit;
-          height = pixels.videoHeight * fit;
-        }
-        context.drawImage(
-          pixels,
-          box.left - bounds.left + (box.width - width) / 2,
-          box.top - bounds.top + (box.height - height) / 2,
-          width,
-          height,
-        );
-        context.restore();
-      };
-      if (node instanceof HTMLImageElement) {
-        pending.push(readableImage(node).then(paint));
-        continue;
-      }
-      if (node instanceof HTMLVideoElement) {
-        node.pause();
-        labels.push(`${node.currentTime.toFixed(3)}s`);
-      } else {
-        const label = node.getAttribute("aria-label");
-        if (label) labels.push(label);
-      }
-      // Painted now, since a video seeks and a page scrolls on.
-      paint(node);
-    }
+  if (viewer) {
+    const pdf = pdfPages.get(viewer);
+    if (!pdf?.layout) return null;
+    return {
+      host: pdf.layout.host,
+      page: pdf,
+      size: pdf.layout.viewport,
+      file: () => Promise.reject(new Error("A document paints its own pages")),
+      location: undefined,
+      marksOnly: false,
+    };
   }
-  if (marksOnly) {
-    const scroll =
-      frame?.dataset.scrollY === undefined
-        ? ""
-        : `, scroll ${frame.dataset.scrollX}, ${frame.dataset.scrollY}`;
-    labels.push(
-      `Transparent markup over the file viewport${scroll}. The underlying document is not embedded`,
-    );
-  }
+  const video = panel.querySelector("video");
+  if (video) return video.videoWidth ? videoMarkup(video, video.parentElement ?? panel) : null;
+  return marksOnly(panel);
+}
+
+/** Documents the app cannot photograph: the marks are sent with the place they were made. */
+function marksOnly(panel: HTMLElement): PanelMarkup {
+  const { width, height } = panel.getBoundingClientRect();
+  const size = { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
+  // Hidden documents the panel keeps mounted sit under the shown one, inside an inert wrapper.
+  const frame = Array.from(panel.querySelectorAll("iframe")).find((node) => isShown(node, panel));
+  const scroll =
+    frame?.dataset.scrollY === undefined
+      ? ""
+      : `, scroll ${frame.dataset.scrollX}, ${frame.dataset.scrollY}`;
   return {
+    host: panel,
     size,
-    location: labels.join(", ") || undefined,
-    marksOnly,
-    file: async () => {
-      await Promise.all(pending);
+    location: `Transparent markup over the file viewport${scroll}. The underlying document is not embedded`,
+    marksOnly: true,
+    file: () => {
+      const canvas = panel.ownerDocument.createElement("canvas");
+      canvas.width = size.width;
+      canvas.height = size.height;
       return canvasFile(canvas);
     },
   };

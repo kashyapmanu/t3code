@@ -419,29 +419,27 @@ export function restyleMark(
 
 type Paint = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-export function paintMarks(context: Paint, marks: ReadonlyArray<Mark>) {
+export function paintSpecs(context: Paint, specs: ReadonlyArray<MarkSpec>) {
   context.lineCap = "round";
   context.lineJoin = "round";
-  for (const mark of marks) {
-    if (mark.kind === "text") {
-      const layout = layoutText(mark);
-      context.font = textFont(mark.size);
-      context.textAlign = "left";
-      context.lineWidth = textOutlineWidth(mark.size);
-      context.strokeStyle = textOutline(mark.color);
-      context.fillStyle = mark.color;
-      layout.lines.forEach((line, index) => {
-        const y = mark.at.y + layout.baseline + index * mark.size * TEXT_LINE_HEIGHT;
-        context.strokeText(line, mark.at.x, y);
-        context.fillText(line, mark.at.x, y);
-      });
+  for (const spec of specs) {
+    if ("path" in spec) {
+      context.globalAlpha = spec.opacity;
+      context.strokeStyle = spec.color;
+      context.lineWidth = spec.width;
+      context.stroke(new Path2D(spec.path));
+      context.globalAlpha = 1;
       continue;
     }
-    context.globalAlpha = mark.kind === "highlight" ? HIGHLIGHT_OPACITY : 1;
-    context.strokeStyle = mark.color;
-    context.lineWidth = mark.width;
-    context.stroke(new Path2D(markPath(mark)));
-    context.globalAlpha = 1;
+    context.font = spec.font;
+    context.textAlign = "left";
+    context.lineWidth = spec.outlineWidth;
+    context.strokeStyle = spec.outline;
+    context.fillStyle = spec.color;
+    for (const { text, x, y } of spec.lines) {
+      if (spec.outlineWidth > 0) context.strokeText(text, x, y);
+      context.fillText(text, x, y);
+    }
   }
 }
 
@@ -521,8 +519,11 @@ export function regionSpecs(
     9 * scale,
     (measure(size)?.measureText(text).width ?? size) / 2 + 5 * scale,
   );
-  // Inside the corner, so a region at the edge of the content keeps its number.
-  const center = { x: box.x + half + 5 * scale, y: box.y + 14 * scale };
+  // On the corner, clear of what is inside, unless the content ends there.
+  const center = {
+    x: Math.max(half + 2 * scale, box.x),
+    y: Math.max(11 * scale, box.y),
+  };
   const pill = `M${round(center.x - half + 9 * scale)} ${round(center.y)}H${round(center.x + half - 9 * scale + 0.01)}`;
   return [
     ...outline,

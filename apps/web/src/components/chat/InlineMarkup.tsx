@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useLayoutEffect, useState, type CSSProperties, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { observeResize } from "~/lib/observeResize";
 import { isHTMLElementOfAnyWindow } from "~/lib/ownerWindow";
 import { readableImage } from "~/lib/readableImage";
 import { AnnotationSurface } from "../annotation/AnnotationSurface";
-import type { GuestPage } from "../annotation/guestPage";
+import type { AnnotationPage } from "../annotation/annotationPage";
 import { SURFACE_SUBHEADER_CLASS } from "../surfaceSubheader";
 import { ZoomableImageNaturalSize } from "./ZoomableImage";
 import type { MediaAnnotationDestination } from "./MediaAnnotationContext";
@@ -25,9 +26,52 @@ export async function canvasFile(canvas: HTMLCanvasElement) {
   return new File([blob], "preview.png", { type: "image/png" });
 }
 
+function hideControls(video: HTMLVideoElement) {
+  const { controls } = video;
+  video.controls = false;
+  return () => {
+    video.controls = controls;
+  };
+}
+
+/** Covers a video's picture, without the bars around it, at whatever size the panel gives it. */
+function PictureLayer({
+  video,
+  size,
+  ref,
+}: {
+  video: HTMLVideoElement;
+  size: { width: number; height: number };
+  ref: Ref<HTMLDivElement>;
+}) {
+  const [box, setBox] = useState<CSSProperties>({ inset: 0 });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the video, which only layout knows
+  useLayoutEffect(() => {
+    const parent = video.offsetParent;
+    if (!parent) return;
+    return observeResize([video, parent], () => {
+      const outer = parent.getBoundingClientRect();
+      const inner = video.getBoundingClientRect();
+      const fit = Math.min(inner.width / size.width, inner.height / size.height);
+      const width = size.width * fit;
+      const height = size.height * fit;
+      setBox({
+        left: inner.left - outer.left + (inner.width - width) / 2,
+        top: inner.top - outer.top + (inner.height - height) / 2,
+        width,
+        height,
+      });
+    });
+  }, [video, size]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the player's bar would hide part of the frame, and cannot be reached under the marks
+  useLayoutEffect(() => hideControls(video), [video]);
+  return <div ref={ref} className="absolute z-10" style={box} />;
+}
+
 /** Annotates what `host` shows, with the tools in place of the panel's own header row. */
 export function InlineMarkup({
   host,
+  over,
   page,
   size,
   file,
@@ -39,7 +83,9 @@ export function InlineMarkup({
   marksOnly = false,
 }: {
   host: HTMLElement;
-  page?: GuestPage | undefined;
+  /** A video inside `host`, which it need not fill: the marks go on its picture alone. */
+  over?: HTMLVideoElement | undefined;
+  page?: AnnotationPage | undefined;
   size: { width: number; height: number };
   file: () => Promise<File>;
   name: string;
@@ -50,11 +96,17 @@ export function InlineMarkup({
   marksOnly?: boolean;
 }) {
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [picture, setPicture] = useState<HTMLDivElement | null>(null);
+  const surfaceHost = over ? picture : host;
   const [opener] = useState(() => host.ownerDocument.activeElement);
   return (
     <>
       <div ref={setToolbar} className={SURFACE_SUBHEADER_CLASS} data-surface-subheader />
+      {over
+        ? createPortal(<PictureLayer key={name} video={over} size={size} ref={setPicture} />, host)
+        : null}
       {toolbar &&
+        surfaceHost &&
         createPortal(
           <ZoomableImageNaturalSize value={size}>
             <AnnotationSurface
@@ -74,7 +126,7 @@ export function InlineMarkup({
               onAdded={close}
             />
           </ZoomableImageNaturalSize>,
-          host,
+          surfaceHost,
         )}
     </>
   );

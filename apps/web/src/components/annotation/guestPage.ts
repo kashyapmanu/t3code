@@ -1,32 +1,17 @@
-import type { MarkSpec, Point, Rect, Region } from "./marks";
+import {
+  pictureGrid,
+  union,
+  type AnnotationPage,
+  type PageCapture,
+  type PageSpot,
+  type PageState,
+  type Target,
+} from "./annotationPage";
+import { PAGE_FRAME, type MarkSpec, type Point, type Rect, type Region } from "./marks";
 
 type Guest = HTMLElementTagNameMap["webview"] & {
   readonly capturePage?: () => Promise<{ toDataURL: () => string }>;
 };
-
-/** Where a frame's content starts in the viewport, and the part of the viewport it shows in. */
-type Frame = readonly [
-  x: number,
-  y: number,
-  left: number,
-  top: number,
-  right: number,
-  bottom: number,
-];
-
-export interface PageState {
-  readonly version: number;
-  readonly width: number;
-  readonly height: number;
-  readonly frames: Readonly<Record<string, Frame>>;
-}
-
-export interface PageSpot {
-  readonly frame: string;
-  readonly state: PageState;
-  /** The element under the pointer, in viewport coordinates, and how to find it in the page. */
-  readonly element: { readonly rect: Rect; readonly label: string } | null;
-}
 
 /**
  * Runs inside the page. The marks live in the page itself, so they scroll in the same frame as what
@@ -64,35 +49,40 @@ const GUEST_SCRIPT = `(() => {
   let count = 0;
   let version = 0;
   let waiting = [];
-  const idOf = (el) => {
-    for (const [id, area] of areas) if (area === el) return id;
+  // "@" marks an element that sticks to the screen: marks on it follow its box, not a scroll offset.
+  const idOf = (el, kind) => {
+    for (const [id, area] of areas) if (area === el && id.startsWith("@") === (kind === "@")) return id;
     const steps = [];
     let node = el;
     for (; node.parentElement; node = node.parentElement)
       steps.unshift(":nth-child(" + ([...node.parentElement.children].indexOf(node) + 1) + ")");
-    const id = node === document.documentElement ? ":root>" + steps.join(">") : "shadow-" + ++count;
+    const id = kind + (node === document.documentElement ? ":root>" + steps.join(">") : "shadow-" + ++count);
     areas.set(id, el);
     return id;
   };
   const areaOf = (id) => {
     let el = areas.get(id);
-    if (el?.isConnected || id.startsWith("shadow-")) return el;
-    el = document.querySelector(id);
+    if (el?.isConnected || id.includes("shadow-")) return el;
+    el = document.querySelector(id.replace("@", ""));
     areas.set(id, el);
     return el;
   };
   const frameOf = (id) => {
-    if (id === "page") return [-scrollX, -scrollY, 0, 0, innerWidth, innerHeight];
-    if (id === "view") return [0, 0, 0, 0, innerWidth, innerHeight];
+    const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight, width: innerWidth, height: innerHeight };
+    if (id === "page") return { x: -scrollX, y: -scrollY, ...screen, scrollX, scrollY };
     const el = areaOf(id);
-    if (!el || !el.isConnected) return [0, 0, 0, 0, 0, 0];
+    if (!el || !el.isConnected)
+      return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, scrollX: 0, scrollY: 0 };
     const box = el.getBoundingClientRect();
+    if (id.startsWith("@")) return { x: box.left, y: box.top, ...screen, scrollX: 0, scrollY: 0 };
     const left = box.left + el.clientLeft, top = box.top + el.clientTop;
-    return [left - el.scrollLeft, top - el.scrollTop, Math.max(0, left), Math.max(0, top),
-      Math.min(innerWidth, left + el.clientWidth), Math.min(innerHeight, top + el.clientHeight)];
+    return { x: left - el.scrollLeft, y: top - el.scrollTop, left: Math.max(0, left), top: Math.max(0, top),
+      right: Math.min(innerWidth, left + el.clientWidth), bottom: Math.min(innerHeight, top + el.clientHeight),
+      width: Math.min(innerWidth, el.clientWidth), height: Math.min(innerHeight, el.clientHeight),
+      scrollX: el.scrollLeft, scrollY: el.scrollTop };
   };
   const state = () => {
-    const frames = { page: frameOf("page"), view: frameOf("view") };
+    const frames = { page: frameOf("page") };
     for (const id of areas.keys()) frames[id] = frameOf(id);
     return { version, width: innerWidth, height: innerHeight, frames };
   };
@@ -111,7 +101,7 @@ const GUEST_SCRIPT = `(() => {
   };
   const place = () => {
     for (const [id, { inner, rect }] of groups) {
-      const [x, y, left, top, right, bottom] = frameOf(id);
+      const { x, y, left, top, right, bottom } = frameOf(id);
       inner.setAttribute("transform", "translate(" + x + " " + y + ")");
       rect.setAttribute("x", left);
       rect.setAttribute("y", top);
@@ -165,8 +155,8 @@ const GUEST_SCRIPT = `(() => {
       const target = under(x, y);
       let frame = "page";
       for (let el = target; el; el = parent(el)) {
-        if (scrolls(el, "y") || scrolls(el, "x")) { frame = idOf(el); break; }
-        if (getComputedStyle(el).position === "fixed") { frame = "view"; break; }
+        if (scrolls(el, "y") || scrolls(el, "x")) { frame = idOf(el, ""); break; }
+        if (/fixed|sticky/.test(getComputedStyle(el).position)) { frame = idOf(el, "@"); break; }
       }
       let element = null;
       if (target && target !== document.documentElement && target !== document.body) {
@@ -179,7 +169,7 @@ const GUEST_SCRIPT = `(() => {
       show();
       const known = areas.size;
       for (const spec of changed) {
-        if (spec.frame !== "page" && spec.frame !== "view") areaOf(spec.frame);
+        if (spec.frame !== "page") areaOf(spec.frame);
         const text = "lines" in spec;
         let node = marks.get(spec.id);
         if (!node || (node.tagName === "path") === text) {
@@ -239,7 +229,7 @@ const GUEST_SCRIPT = `(() => {
     async reveal(frame, x, y) {
       const el = frame === "page" ? root() : areaOf(frame);
       if (frame !== "page") el?.scrollIntoView({ block: "nearest", behavior: "instant" });
-      el?.scrollTo({ left: x, top: y, behavior: "instant" });
+      if (!frame.startsWith("@")) el?.scrollTo({ left: x, top: y, behavior: "instant" });
       moved();
       await this.painted();
       return state();
@@ -265,72 +255,68 @@ const isState = (value: unknown): value is PageState =>
   typeof value === "object" && value !== null && "frames" in value && "version" in value;
 
 const MAX_VIEWS = 9;
-const VIEW_GAP = 16;
 const VIEW_MARGIN = 24;
 
-export interface PageCapture {
-  readonly canvas: HTMLCanvasElement;
-  /** Where the region ended up in the picture. */
-  readonly region: Rect | null;
-  readonly note: string;
+interface View {
+  readonly frame: string;
+  readonly x: number;
+  readonly y: number;
 }
 
-type Target = { readonly frame: string; readonly box: Rect };
+const isShown = ({ frame, box }: Target, state: PageState) => {
+  const at = state.frames[frame];
+  return (
+    !!at &&
+    box.x + at.x >= at.left - 1 &&
+    box.x + box.width + at.x <= at.right + 1 &&
+    box.y + at.y >= at.top - 1 &&
+    box.y + box.height + at.y <= at.bottom + 1
+  );
+};
 
-/** The scroll positions that together show every target, or none when the page already does. */
+/** Scroll offsets that show all of `from`–`to`, staying at `now` when that already does. */
+function stops(from: number, to: number, size: number, now: number): ReadonlyArray<number> {
+  if (from >= now && to <= now + size) return [now];
+  if (to - from <= size) return [(from + to - size) / 2];
+  const count = Math.ceil((to - from + 2 * VIEW_MARGIN) / size);
+  return Array.from({ length: count }, (_, index) => from - VIEW_MARGIN + index * size);
+}
+
+/** The scroll positions that together show the targets, as many of them as one picture can hold. */
 function viewsFor(targets: ReadonlyArray<Target>, state: PageState) {
-  const visible = targets.every(({ frame, box }) => {
-    const [x, y, left, top, right, bottom] = state.frames[frame] ?? [0, 0, 0, 0, 0, 0];
-    return (
-      box.x + box.width / 2 + x >= left &&
-      box.x + box.width / 2 + x <= right &&
-      box.y + y >= top - 1 &&
-      box.y + box.height + y <= bottom + 1
-    );
-  });
-  if (visible) return [];
-  const views: Array<{ frame: string; x: number; y: number }> = [];
-  for (const frame of new Set(targets.map((target) => target.frame))) {
-    const [originX, , left, top, right, bottom] = state.frames[frame] ?? [0, 0, 0, 0, 0, 0];
-    const height = bottom - top;
-    if (frame === "view" || height <= 0) continue;
-    const boxes = targets
-      .filter((target) => target.frame === frame)
-      .map(({ box }) => box)
-      .sort((a, b) => a.y - b.y);
-    const scrollX = left - originX;
-    const add = (from: number, to: number, box: Rect) => {
-      const middle = box.x + box.width / 2;
-      const x =
-        middle < scrollX || middle > scrollX + right - left ? middle - (right - left) / 2 : scrollX;
-      const span = to - from;
-      if (span <= height) {
-        views.push({ frame, x: Math.max(0, x), y: Math.max(0, from - (height - span) / 2) });
-        return;
-      }
-      for (let y = from - VIEW_MARGIN; y < to; y += height)
-        views.push({ frame, x: Math.max(0, x), y: Math.max(0, y) });
-    };
-    let from = boxes[0]!.y;
-    let to = from + boxes[0]!.height;
-    let first = boxes[0]!;
-    for (const box of boxes.slice(1)) {
-      if (Math.max(to, box.y + box.height) - from <= height - VIEW_MARGIN) {
-        to = Math.max(to, box.y + box.height);
-        continue;
-      }
-      add(from, to, first);
-      from = box.y;
-      to = box.y + box.height;
-      first = box;
-    }
-    add(from, to, first);
+  const shown = new Set<Target>();
+  const views: View[] = [];
+  if (targets.every((target) => isShown(target, state))) return { views, shown };
+  const groups: Array<{ frame: string; box: Rect; targets: Target[] }> = [];
+  for (const target of targets.toSorted((a, b) => a.box.y - b.box.y || a.box.x - b.box.x)) {
+    const at = state.frames[target.frame];
+    if (!at) continue;
+    const { box } = target;
+    const near = groups.find((group) => {
+      if (group.frame !== target.frame) return false;
+      const both = union(group.box, box);
+      return both.width <= at.width - VIEW_MARGIN && both.height <= at.height - VIEW_MARGIN;
+    });
+    if (near) {
+      near.box = union(near.box, box);
+      near.targets.push(target);
+    } else groups.push({ frame: target.frame, box, targets: [target] });
   }
-  return views.slice(0, MAX_VIEWS);
+  for (const { frame, box, targets } of groups) {
+    const at = state.frames[frame]!;
+    const sticks = frame.startsWith("@");
+    const xs = sticks ? [0] : stops(box.x, box.x + box.width, at.width, at.scrollX);
+    const ys = sticks ? [0] : stops(box.y, box.y + box.height, at.height, at.scrollY);
+    const needed = ys.flatMap((y) => xs.map((x) => ({ frame, x, y })));
+    if (views.length > 0 && views.length + needed.length > MAX_VIEWS) break;
+    views.push(...needed.slice(0, MAX_VIEWS));
+    for (const target of targets) shown.add(target);
+  }
+  return { views, shown };
 }
 
 /** The live page of a desktop browser tab, as a surface to annotate. */
-export class GuestPage {
+export class GuestPage implements AnnotationPage {
   private current: PageState;
   private readonly listeners = new Set<() => void>();
   private sent = new Map<string, MarkSpec>();
@@ -357,6 +343,7 @@ export class GuestPage {
   }
 
   readonly state = () => this.current;
+  readonly home = () => PAGE_FRAME;
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
@@ -416,7 +403,9 @@ export class GuestPage {
   }
 
   async locate({ x, y }: Point): Promise<PageSpot | null> {
-    const spot = (await this.call(`locate(${x}, ${y})`).catch(() => null)) as PageSpot | null;
+    const spot = (await this.call(`locate(${x}, ${y})`).catch(() => null)) as
+      | (PageSpot & { readonly state: PageState })
+      | null;
     if (spot) this.accept(spot.state);
     return spot ?? null;
   }
@@ -437,13 +426,11 @@ export class GuestPage {
     })();
   }
 
-  /**
-   * Photographs the page with its marks. Marks further away than one screen take several views, so
-   * the page scrolls to each and back; `cover` gets a still to show meanwhile.
-   */
+  /** Targets further away than one screen take several views, so the page scrolls to each and back. */
   async capture(
     specs: ReadonlyArray<MarkSpec>,
     targets: ReadonlyArray<Target>,
+    marks: ReadonlyArray<Target>,
     region: Region | null,
     cover: (still: Blob | null) => void,
   ): Promise<PageCapture> {
@@ -454,24 +441,24 @@ export class GuestPage {
     try {
       await this.send(specs);
       await this.call("painted()");
-      const views = viewsFor(targets, start);
+      const { views, shown } = viewsFor(targets, start);
       const shots: Array<{ bitmap: ImageBitmap; state: PageState }> = [];
       const shoot = async () => createImageBitmap(await this.shoot());
       if (views.length === 0) shots.push({ bitmap: await shoot(), state: start });
       else cover(await this.shoot());
       for (const { frame, x, y } of views) {
-        moved.add("page").add(frame);
+        moved.add(frame).add("page");
         const state = await this.call(`reveal(${JSON.stringify(frame)}, ${x}, ${y})`);
         if (!isState(state)) throw new Error("The page went away");
         shots.push({ bitmap: await shoot(), state });
       }
-      return compose(shots, region);
+      for (const mark of marks)
+        if (shots.some(({ state }) => isShown(mark, state))) shown.add(mark);
+      return { ...compose(shots, region), shown };
     } finally {
       for (const frame of moved) {
-        const [x, y, left, top] = start.frames[frame]!;
-        await this.call(`reveal(${JSON.stringify(frame)}, ${left - x}, ${top - y})`).catch(
-          () => {},
-        );
+        const { scrollX, scrollY } = start.frames[frame]!;
+        await this.call(`reveal(${JSON.stringify(frame)}, ${scrollX}, ${scrollY})`).catch(() => {});
       }
       if (moved.size > 0) cover(null);
       this.capturing = false;
@@ -490,36 +477,21 @@ export class GuestPage {
   }
 }
 
-/** Lays several views out in a grid close to a square, which stays readable when it is scaled down. */
 function compose(
   shots: ReadonlyArray<{ readonly bitmap: ImageBitmap; readonly state: PageState }>,
   region: Region | null,
-): PageCapture {
+): Omit<PageCapture, "shown"> {
   const { width, height } = shots[0]!.bitmap;
-  let columns = 1;
-  while (columns < shots.length) {
-    const ratio = (count: number) => (count * width) / (Math.ceil(shots.length / count) * height);
-    if (Math.abs(Math.log(ratio(columns + 1))) >= Math.abs(Math.log(ratio(columns)))) break;
-    columns += 1;
-  }
-  const rows = Math.ceil(shots.length / columns);
-  const canvas = document.createElement("canvas");
-  canvas.width = columns * width + (columns - 1) * VIEW_GAP;
-  canvas.height = rows * height + (rows - 1) * VIEW_GAP;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Missing context");
-  context.fillStyle = "#808080";
-  context.fillRect(0, 0, canvas.width, canvas.height);
+  const { canvas, context, columns, cells } = pictureGrid(shots.map(({ bitmap }) => bitmap));
   let place: Rect | null = null;
   shots.forEach(({ bitmap, state }, index) => {
-    const x = (index % columns) * (width + VIEW_GAP);
-    const y = Math.floor(index / columns) * (height + VIEW_GAP);
+    const { x, y } = cells[index]!;
     context.drawImage(bitmap, x, y, width, height);
     bitmap.close();
     const frame = region && state.frames[region.frame];
     if (!region || !frame || place) return;
     const scale = width / state.width;
-    const [originX, originY, left, top, right, bottom] = frame;
+    const { x: originX, y: originY, left, top, right, bottom } = frame;
     const box = {
       left: Math.max(left, region.box.x + originX),
       top: Math.max(top, region.box.y + originY),
@@ -534,7 +506,7 @@ function compose(
       height: (box.bottom - box.top) * scale,
     };
   });
-  const offsets = shots.map(({ state }) => Math.round(-state.frames["page"]![1]));
+  const offsets = shots.map(({ state }) => Math.round(state.frames["page"]!.scrollY));
   const { width: viewWidth, height: viewHeight } = shots[0]!.state;
   const viewport = `${Math.round(viewWidth)}×${Math.round(viewHeight)} viewport`;
   return {

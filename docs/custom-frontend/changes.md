@@ -15,7 +15,8 @@ Updates that only keep up with T3 Code don't need an entry.
 
 - Draw and comment right on a web page, and your marks stay in place as it scrolls
 - Add arrows, lines, rectangles, ellipses and highlights, then move, resize or recolor them
-- Click anything on a web page to comment on it
+- Scroll and zoom a PDF while you draw on it
+- Click anything on a web page, or a line in a PDF, to comment on it
 - Write several comments in a row without losing your drawing
 - Choose any color for your marks
 - Text can be edited and moved after you write it

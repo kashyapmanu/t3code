@@ -351,7 +351,8 @@ export function AnnotationToolbar({
         "@container relative flex items-center text-popover-foreground",
         floating
           ? "pointer-events-auto w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-border/70 bg-popover p-1 shadow-lg"
-          : "w-full",
+          : // Above the content, which a failure message hangs over.
+            "z-40 w-full",
       )}
     >
       <SharedTooltipTrigger

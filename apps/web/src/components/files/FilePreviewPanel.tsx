@@ -1,4 +1,4 @@
-import { InlineMarkup, imageMarkupFile } from "../chat/InlineMarkup";
+import { InlineMarkup } from "../chat/InlineMarkup";
 import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { panelMarkup, type PanelMarkup } from "./previewMarkup";
 import { SURFACE_SUBHEADER_CLASS } from "~/components/surfaceSubheader";
@@ -2039,31 +2039,19 @@ function FilePreviewPanelContent({
   const sourceName = attachment?.name ?? absolutePath ?? previewPath ?? "";
   const [annotating, setAnnotating] = useState<{
     path: string;
-    host: HTMLElement;
     markup: PanelMarkup;
     comment: boolean;
   } | null>(null);
+  // What was on screen is gone once another file shows; its marks wait for the next time.
+  if (annotating && annotating.path !== previewPath) setAnnotating(null);
   const annotated = annotating?.path === previewPath ? annotating : null;
   const annotate = (comment: boolean) => {
     const panel = panelRef.current;
     if (!panel || !previewPath || annotated) return;
-    const host = panel.querySelector<HTMLElement>("[data-image-markup-host]");
-    const image = host?.querySelector("img");
-    if (host && !image?.naturalWidth) return;
-    setAnnotating({
-      path: previewPath,
-      comment,
-      host: host ?? panel,
-      markup:
-        host && image
-          ? {
-              size: { width: image.naturalWidth, height: image.naturalHeight },
-              file: () => imageMarkupFile(image),
-              location: undefined,
-              marksOnly: false,
-            }
-          : panelMarkup(panel),
-    });
+    const markup = panelMarkup(panel);
+    if (!markup) return;
+    if (markup.page) markup.page.onGone = () => setAnnotating(null);
+    setAnnotating({ path: previewPath, comment, markup });
   };
   const canAnnotate = canComment && !isAudio && !showsRawText;
   const onAnnotate = canAnnotate ? () => annotate(false) : undefined;
@@ -2114,7 +2102,9 @@ function FilePreviewPanelContent({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {annotated ? (
         <InlineMarkup
-          host={annotated.host}
+          host={annotated.markup.host}
+          over={annotated.markup.over}
+          page={annotated.markup.page}
           size={annotated.markup.size}
           file={annotated.markup.file}
           location={annotated.markup.location}

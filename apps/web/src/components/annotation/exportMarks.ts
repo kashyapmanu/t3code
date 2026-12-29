@@ -1,6 +1,6 @@
 import { createCanvas, readImageColorSpace } from "~/lib/imageCanvas";
 import { encodeCanvas } from "~/lib/imageCompression";
-import { paintMarks, type Mark } from "./marks";
+import { markSpec, paintSpecs, type Mark } from "./marks";
 
 type Size = { readonly width: number; readonly height: number };
 
@@ -17,7 +17,7 @@ export async function paintOnImage(file: File, marks: ReadonlyArray<Mark>, size:
     const { context } = surface;
     context.drawImage(bitmap, 0, 0);
     context.scale(bitmap.width / size.width, bitmap.height / size.height);
-    paintMarks(context, marks);
+    paintSpecs(context, marks.map(markSpec));
     return { ...surface, colorSpace };
   } finally {
     bitmap.close();
