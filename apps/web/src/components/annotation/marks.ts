@@ -675,8 +675,8 @@ export interface Pin {
 }
 
 /**
- * The numbers of the comments, side by side where they would cover each other, and in a new row
- * where the content ends.
+ * The numbers of the comments, side by side where they would cover each other: to the right, then to
+ * the left where the content ends, and in a new row once that is full too.
  */
 export function layoutPins(
   regions: ReadonlyArray<Region>,
@@ -694,6 +694,7 @@ export function layoutPins(
     // A narrow box at the right edge has its number beside the edge, unless it is scrolled past it.
     const corner = box.x < right ? { ...above, x: Math.min(above.x, right - half) } : above;
     let center = corner;
+    let side = 1;
     for (let moved = true; moved;) {
       const other = pins.find(
         (pin) =>
@@ -702,8 +703,14 @@ export function layoutPins(
           Math.abs(pin.center.x - center.x) < pin.half + half,
       );
       if (other) {
-        const x = other.center.x + other.half + half + 3 * scale;
-        center = x + half > right ? { x: corner.x, y: center.y + 21 * scale } : { x, y: center.y };
+        const apart = other.half + half + 3 * scale;
+        if (side > 0 && other.center.x + apart + half > right) side = -1;
+        const x = other.center.x + side * apart;
+        if (x - half >= 0) center = { x, y: center.y };
+        else {
+          center = { x: corner.x, y: center.y + 21 * scale };
+          side = 1;
+        }
       }
       moved = other !== undefined;
     }
