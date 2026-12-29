@@ -65,12 +65,12 @@ import {
   regionSpecs,
   resizeMark,
   restyleMark,
+  TEXT_FLOW,
   TEXT_FONT,
   TEXT_LINE_HEIGHT,
   TEXT_WEIGHT,
   textOutline,
   textOutlineWidth,
-  textSpacing,
   type Handle,
   type InkMark,
   type BoxMark,
@@ -189,8 +189,6 @@ const SpecShape = memo(function SpecShape({ spec }: { readonly spec: MarkSpec })
       fill={spec.color}
       stroke={spec.outline}
       strokeWidth={spec.outlineWidth}
-      // Without it a small view spaces the letters wider than they are measured and sent.
-      textRendering="geometricPrecision"
       style={{ font: spec.font }}
     >
       {spec.lines.map((line) => (
@@ -1610,9 +1608,10 @@ export function AnnotationSurface({
             rows={1}
             spellCheck={false}
             value={editing.mark.text}
-            className="absolute m-0 block max-h-full resize-none overflow-x-hidden overflow-y-auto scrollbar-none border-0 bg-transparent p-0 text-start whitespace-pre-wrap outline-none field-sizing-content [overflow-wrap:anywhere] [paint-order:stroke_fill] select-text"
+            className="absolute m-0 block max-h-full resize-none overflow-x-hidden overflow-y-auto scrollbar-none border-0 bg-transparent p-0 text-start outline-none field-sizing-content [paint-order:stroke_fill] select-text"
             style={{
               ...placed(editing.mark.frame, { ...editing.mark.at, width: 0, height: 0 }),
+              ...TEXT_FLOW,
               // Not squeezed by the edge it is about to move away from.
               width: "max-content",
               height: undefined,
@@ -1621,8 +1620,6 @@ export function AnnotationSurface({
               fontFamily: TEXT_FONT,
               fontWeight: TEXT_WEIGHT,
               fontSize: editing.mark.size / scale,
-              letterSpacing: `${textSpacing(editing.mark, scale)}px`,
-              lineHeight: TEXT_LINE_HEIGHT,
               color: editing.mark.color,
               caretColor: editing.mark.color,
               WebkitTextStroke: `${textOutlineWidth(editing.mark.size / scale)}px ${textOutline(editing.mark.color)}`,

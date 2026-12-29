@@ -228,7 +228,6 @@ const GUEST_SCRIPT = `(() => {
           node.style.whiteSpace = "pre";
           node.style.direction = "ltr";
           node.style.paintOrder = "stroke";
-          node.style.textRendering = "geometricPrecision";
           node.setAttribute("fill", spec.color);
           node.setAttribute("stroke", spec.outline);
           node.setAttribute("stroke-width", spec.outlineWidth);

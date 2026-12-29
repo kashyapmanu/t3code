@@ -36,7 +36,8 @@ export type TextMark = MarkStyle & {
 export type Mark = InkMark | LineMark | BoxMark | TextMark;
 export type ShapeKind = LineMark["kind"] | BoxMark["kind"];
 
-export const TEXT_FONT = "system-ui, sans-serif";
+/** Not the system font: Apple's spaces its letters by size, so lines would break anew at each zoom. */
+export const TEXT_FONT = '"Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif';
 export const TEXT_WEIGHT = 600;
 export const TEXT_LINE_HEIGHT = 1.25;
 export const HIGHLIGHT_OPACITY = 0.4;
@@ -62,17 +63,6 @@ function measure(size: number) {
   return measuring;
 }
 
-/**
- * What to add between letters `scale` times smaller than the mark's. Fonts space small letters
- * wider, and a label that is typed has to break and end where the finished one does.
- */
-export function textSpacing({ text, size }: TextMark, scale: number): number {
-  const line = text.replace(/\n/g, "");
-  if (!line) return 0;
-  const width = (measure(size)?.measureText(line).width ?? 0) / scale;
-  return (width - (measure(size / scale)?.measureText(line).width ?? width)) / line.length;
-}
-
 export interface TextLayout {
   readonly lines: ReadonlyArray<string>;
   readonly width: number;
@@ -81,43 +71,79 @@ export interface TextLayout {
   readonly baseline: number;
 }
 
+/** The look of a label where it breaks into lines, both in the box it is typed in and to measure it. */
+export const TEXT_FLOW = {
+  direction: "ltr",
+  whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
+  letterSpacing: "normal",
+  lineHeight: TEXT_LINE_HEIGHT,
+  textSpacingTrim: "space-all",
+} as const;
+
+let flow: HTMLElement | null = null;
+
+/** Lets the browser break the lines, so a finished label has the ones it had while it was typed. */
+function breakLines(text: string, { size, maxWidth }: TextMark) {
+  if (!flow) {
+    flow = document.createElement("div");
+    flow.ariaHidden = "true";
+    Object.assign(flow.style, TEXT_FLOW, {
+      position: "fixed",
+      left: "0",
+      top: "0",
+      width: "max-content",
+      visibility: "hidden",
+      contain: "layout style paint",
+    });
+  }
+  flow.style.font = textFont(size);
+  flow.style.lineHeight = `${TEXT_LINE_HEIGHT}`;
+  flow.style.maxWidth = `${maxWidth}px`;
+  flow.textContent = text;
+  document.body.append(flow);
+  const range = document.createRange();
+  const node = flow.firstChild;
+  const lines: string[] = [];
+  let top = -Infinity;
+  let width = 0;
+  if (node) {
+    for (const { segment, index } of graphemes.segment(text)) {
+      range.setStart(node, index);
+      range.setEnd(node, index + segment.length);
+      const rect = range.getBoundingClientRect();
+      // Spaces hang at the end of the line before them.
+      if (segment.trim() && rect.top > top + size / 2) {
+        top = rect.top;
+        lines.push("");
+      }
+      if (lines.length === 0) lines.push("");
+      lines[lines.length - 1] += segment;
+      if (segment.trim()) width = Math.max(width, rect.right);
+    }
+  }
+  flow.remove();
+  return { lines: lines.map((line) => line.trimEnd()), width };
+}
+const graphemes = new Intl.Segmenter();
+
 const layouts = new WeakMap<TextMark, TextLayout>();
 
 export function layoutText(mark: TextMark): TextLayout {
   const known = layouts.get(mark);
   if (known) return known;
   const context = measure(mark.size);
-  const widthOf = (text: string) =>
-    context?.measureText(text).width ?? text.length * mark.size * 0.6;
-  const lines: string[] = [];
-  for (const paragraph of mark.text.split("\n")) {
-    let line = "";
-    for (const word of paragraph.split(/(?<=\s)/)) {
-      if (line && widthOf((line + word).trimEnd()) > mark.maxWidth) {
-        lines.push(line.trimEnd());
-        line = "";
-      }
-      if (widthOf(word.trimEnd()) <= mark.maxWidth) {
-        line += word;
-        continue;
-      }
-      for (const { segment } of new Intl.Segmenter().segment(word)) {
-        if (line && widthOf(line + segment) > mark.maxWidth) {
-          lines.push(line);
-          line = "";
-        }
-        line += segment;
-      }
-    }
-    lines.push(line.trimEnd());
-  }
+  const paragraphs = mark.text
+    .split("\n")
+    .map((text) => (text.trim() ? breakLines(text, mark) : { lines: [""], width: 0 }));
+  const lines = paragraphs.flatMap((paragraph) => paragraph.lines);
   const metrics = context?.measureText("");
   const ascent = metrics?.fontBoundingBoxAscent ?? mark.size * 0.95;
   const descent = metrics?.fontBoundingBoxDescent ?? mark.size * 0.25;
   const lineHeight = mark.size * TEXT_LINE_HEIGHT;
   const layout = {
     lines,
-    width: Math.max(mark.size / 2, ...lines.map(widthOf)),
+    width: Math.max(mark.size / 2, ...paragraphs.map(({ width }) => width)),
     height: lines.length * lineHeight,
     baseline: (lineHeight - ascent - descent) / 2 + ascent,
   };
