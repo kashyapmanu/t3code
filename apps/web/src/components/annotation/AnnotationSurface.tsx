@@ -470,9 +470,29 @@ export function AnnotationSurface({
   };
   const focusSurface = () => surfaceRef.current?.focus({ preventScroll: true });
 
+  /** A label that grows past an edge moves back, and one taller than the view gets smaller. */
+  const fitted = (mark: TextMark): TextMark => {
+    const sized = (size: number): TextMark => ({ ...mark, size });
+    let next = sized(mark.size);
+    // Smaller letters also wrap less, so a step at a time finds the largest that fit.
+    while (layoutText(next).height > view.height && next.size > MIN_TEXT_SIZE)
+      next = sized(Math.max(MIN_TEXT_SIZE, next.size * 0.95));
+    const { x, y } = originOf(mark.frame);
+    const typed = layoutText(next);
+    const lowest = view.height - typed.height - y;
+    const rightmost = view.width - typed.width - TEXT_MARGIN * scale - x;
+    return {
+      ...next,
+      at: {
+        x: Math.max(-x, Math.min(mark.at.x, rightmost)),
+        y: Math.max(-y, Math.min(mark.at.y, lowest)),
+      },
+    };
+  };
+
   const finishText = (keepSelected = false) => {
     if (!editing) return false;
-    const { mark, isNew } = editing;
+    const { mark, base, isNew } = editing;
     setEditing(null);
     const { marks } = historyRef.current;
     const text = mark.text.replace(/\s+$/, "");
@@ -482,9 +502,10 @@ export function AnnotationSurface({
       setSelectedId(null);
       return false;
     }
-    const next = { ...mark, text };
+    const next = text === mark.text ? mark : fitted({ ...base, text });
     if (isNew) commit([...marks, next]);
-    else if (markSpec(next) !== markSpec(marks.find(({ id }) => id === mark.id) ?? next))
+    // Opening a label and leaving it as it was is nothing to undo.
+    else if (JSON.stringify(next) !== JSON.stringify(marks.find(({ id }) => id === mark.id)))
       commit(marks.map((candidate) => (candidate.id === mark.id ? next : candidate)));
     setSelectedId(keepSelected ? mark.id : null);
     return true;
@@ -608,26 +629,6 @@ export function AnnotationSurface({
       x + mark.box.width > 0 &&
       y + mark.box.height > 0
     );
-  };
-
-  /** A label that grows past an edge moves back, and one taller than the view gets smaller. */
-  const fitted = (mark: TextMark): TextMark => {
-    const sized = (size: number): TextMark => ({ ...mark, size });
-    let next = sized(mark.size);
-    // Smaller letters also wrap less, so a step at a time finds the largest that fit.
-    while (layoutText(next).height > view.height && next.size > MIN_TEXT_SIZE)
-      next = sized(Math.max(MIN_TEXT_SIZE, next.size * 0.95));
-    const { x, y } = originOf(mark.frame);
-    const typed = layoutText(next);
-    const lowest = view.height - typed.height - y;
-    const rightmost = view.width - typed.width - TEXT_MARGIN * scale - x;
-    return {
-      ...next,
-      at: {
-        x: Math.max(-x, Math.min(mark.at.x, rightmost)),
-        y: Math.max(-y, Math.min(mark.at.y, lowest)),
-      },
-    };
   };
 
   /** A narrower label has more lines: it moves up to keep them in view, and stops once it is full. */
