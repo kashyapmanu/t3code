@@ -1683,10 +1683,12 @@ it.each(["chart.png", "page.html", "report.pdf"])(
     await vi.waitFor(() => expect(surface()?.getBoundingClientRect().width).toBeGreaterThan(100), {
       timeout: 10000,
     });
+    let expectedWidth = 80;
     for (let attempt = 0; attempt < (pdf ? 5 : 1); attempt++) {
       if (pdf) await userEvent.keyboard("{ControlOrMeta>}{Alt>}c{/Alt}{/ControlOrMeta}");
       else await userEvent.click(screen.getByRole("button", { name: /Comment on a region/ }));
       const r = surface()!.getBoundingClientRect();
+      if (!pdf && !html) expectedWidth = Math.round((80 * 300) / r.width);
       const frame = window.frameElement?.getBoundingClientRect();
       const client = cdp();
       expect(document.elementFromPoint(r.left + 10, r.top + 10)?.className).toContain(
@@ -1723,7 +1725,7 @@ it.each(["chart.png", "page.html", "report.pdf"])(
       const note = draft?.previewAnnotations.at(-1);
       expect(note?.comment).toContain("Change this label");
       expect(note?.pageUrl).toContain(path);
-      expect(note?.regions[0]?.rect.width).toBeCloseTo(80);
+      expect(note?.regions[0]?.rect.width).toBeCloseTo(expectedWidth);
       if (pdf) expect(note?.comment).toContain("Page 1");
       if (html) {
         expect(note?.screenshot).toBeNull();

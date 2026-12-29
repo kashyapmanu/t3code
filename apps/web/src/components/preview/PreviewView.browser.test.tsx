@@ -297,23 +297,44 @@ describe("PreviewView", () => {
       </ComposerHandleContext>,
     );
 
-  it("opens the shared region editor on a desktop browser capture", async () => {
+  it("edits the browser in place without capturing on entry", async () => {
     setup();
-    savedCapture("screenshot");
-    const canvas = document.createElement("canvas");
-    canvas.width = 480;
-    canvas.height = 300;
-    const bytes = new Uint8Array(await (await fetch(canvas.toDataURL())).arrayBuffer());
-    mocks.readArtifact.mockResolvedValueOnce(bytes);
     await using _screen = await renderWithComposer({});
+    mocks.captureScreenshot.mockClear();
+    const panel = document.querySelector<HTMLElement>("[data-preview-view]")!;
+    panel.style.height = "540px";
+    panel.style.width = "390px";
+    const host = document.createElement("div");
+    host.style.cssText = "position:relative;width:390px;height:500px;flex:none";
+    const guest = document.createElement("webview");
+    guest.dataset.previewTab = TEST_RUNTIME_TAB_ID;
+    let scrollY = 120;
+    guest.executeJavaScript = vi.fn(async (script: string) => {
+      const offset = script.match(/top:(\d+)/);
+      if (offset) scrollY = Number(offset[1]);
+      return [390, 2000, 500, scrollY];
+    });
+    host.append(guest);
+    panel.append(host);
     await expect.element(page.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Comment on a region" }));
     await expect
       .element(page.getByRole("application", { name: "Select a region to comment on" }))
       .toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Draw", exact: true }));
+    const surface = host.querySelector<HTMLElement>('[role="application"]')!;
+    const scroller = host.querySelector<HTMLElement>(".overflow-auto")!;
+    expect(scroller.scrollTop).toBe(120);
+    const before = surface.getBoundingClientRect().top;
+    scroller.scrollTop = 770;
+    await vi.waitFor(() => expect(scrollY).toBe(770));
+    expect(surface.getBoundingClientRect().top).toBeCloseTo(before - 650);
+    await userEvent.click(page.getByRole("button", { name: "Draw freehand (D)" }));
     await expect.element(page.getByRole("button", { name: "Draw freehand (D)" })).toBeVisible();
     expect(mocks.pickElement).not.toHaveBeenCalled();
+    await expect
+      .element(page.getByRole("dialog", { name: "Expanded image preview" }))
+      .not.toBeInTheDocument();
+    expect(mocks.captureScreenshot).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -186,7 +186,11 @@ export function RegionComment({
 }: {
   media?: {
     location: string | undefined;
-    render: () => Promise<HTMLCanvasElement | OffscreenCanvas | null>;
+    render: () => Promise<{
+      canvas: HTMLCanvasElement | OffscreenCanvas;
+      range: { top: number; height: number } | undefined;
+      fullHeight: number;
+    } | null>;
     onSaved: () => void;
     onOpen: () => void;
     onBusy: (busy: boolean) => void;
@@ -305,8 +309,17 @@ export function RegionComment({
     let { rect, location } = pick;
     let screenshot = await pick.screenshot;
     if (media) {
-      const canvas = await media.render().catch(() => null);
-      if (!canvas) return rejected();
+      const rendered = await media.render().catch(() => null);
+      if (!rendered) return rejected();
+      const { canvas, range, fullHeight } = rendered;
+      if (range) {
+        location = `page offset ${range.top}px, captured height ${range.height}px`;
+        rect = {
+          ...rect,
+          y: (rect.y * fullHeight - range.top) / range.height,
+          height: (rect.height * fullHeight) / range.height,
+        };
+      }
       const { width, height } = canvas;
       rect = {
         x: Math.round(rect.x * width),

@@ -1,3 +1,6 @@
+import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
+import { RegionCommentIcon } from "../media/annotationIcons";
+import { createPortal } from "react-dom";
 import { RegionComment, storeDrawing } from "../files/RegionComment";
 import type { MediaAnnotationDestination } from "./MediaAnnotationContext";
 import { useRegionShortcut } from "../files/regionShortcut";
@@ -25,7 +28,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useCloseOnBack } from "../ui/open-popups";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
-import { ZoomableImageNaturalSize } from "./ZoomableImage";
+import { ZoomableImageNaturalSize, ZoomMarkupToolbar } from "./ZoomableImage";
 import { isPressMove } from "~/lib/pressPointer";
 import { textDirection } from "~/textDirection";
 
@@ -40,6 +43,7 @@ export interface EditedImage {
 
 export interface ImageAnnotationTarget {
   readonly file: File | (() => Promise<File>);
+  readonly pageRange?: (() => { top: number; height: number }) | undefined;
   readonly name: string;
   readonly mimeType: string;
   /** Stores the flattened file; `null` when it could not be stored. */
@@ -246,7 +250,12 @@ async function renderAnnotatedImage(
     if (!surface) return null;
     const { context } = surface;
     context.drawImage(bitmap, 0, 0);
-    context.scale(bitmap.width / viewSize.width, bitmap.height / viewSize.height);
+    const range = target.pageRange?.();
+    context.scale(
+      bitmap.width / viewSize.width,
+      bitmap.height / (range?.height ?? viewSize.height),
+    );
+    if (range) context.translate(0, -range.top);
     context.lineCap = "round";
     context.lineJoin = "round";
     for (const mark of marks) {
@@ -265,7 +274,7 @@ async function renderAnnotatedImage(
         context.stroke(new Path2D(mark.path));
       }
     }
-    return { ...surface, colorSpace };
+    return { ...surface, colorSpace, range };
   } finally {
     bitmap.close();
   }
@@ -303,6 +312,7 @@ export function ImageAnnotationOverlay({
   startInComment,
   onCommentSaved,
   inPanel = false,
+  toolbarHost,
   onStatusChange,
   onSaved,
   onExit,
@@ -314,18 +324,22 @@ export function ImageAnnotationOverlay({
   readonly startInComment: boolean;
   readonly onCommentSaved: () => void;
   readonly inPanel?: boolean;
+  readonly toolbarHost?: HTMLElement | null;
   readonly onStatusChange: (status: ImageAnnotationStatus) => void;
   readonly onSaved: (edited: EditedImage) => void;
   /** Leaves edit mode without changing the image. */
   readonly onExit: () => void;
 }) {
   const gt = useGT();
+  const zoomToolbar = use(ZoomMarkupToolbar);
+  toolbarHost ??= zoomToolbar;
   const ownerDocument = useOwnerWindow().document;
   const naturalSize = use(ZoomableImageNaturalSize);
   const { shortcut } = useRegionShortcut();
   const [tool, setTool] = useState<AnnotationTool>(
     startInComment && destination ? "comment" : "draw",
   );
+  const [palette, setPalette] = useState(false);
   const [color, setColor] = useState("#ef4444");
   const [marks, setMarks] = useState<ReadonlyArray<Mark>>([]);
   const [history, setHistory] = useState<ReadonlyArray<ReadonlyArray<Mark>>>([]);
@@ -333,6 +347,7 @@ export function ImageAnnotationOverlay({
   const [saving, setSaving] = useState(false);
   const [commentOpen, setCommentOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const inkRef = useRef<SVGSVGElement>(null);
   const liveLayerRef = useRef<SVGGElement>(null);
   const activeStrokeRef = useRef<ActiveStroke | null>(null);
   const nextMarkIdRef = useRef(0);
@@ -412,9 +427,12 @@ export function ImageAnnotationOverlay({
       const surface = await renderAnnotatedImage(target, next, naturalSize).catch(() => null);
       if (
         surface &&
-        (await storeDrawing(destination.target, sourceName, location, surface.canvas).catch(
-          () => false,
-        ))
+        (await storeDrawing(
+          destination.target,
+          sourceName,
+          surface.range ? `page offset ${surface.range.top}px` : location,
+          surface.canvas,
+        ).catch(() => false))
       )
         return onCommentSaved();
     }
@@ -425,10 +443,31 @@ export function ImageAnnotationOverlay({
 
   const handleKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (
+      inPanel &&
+      isElementOfAnyWindow(event.target) &&
+      !toolbarHost?.contains(event.target) &&
+      !inkRef.current?.parentElement?.contains(event.target) &&
+      !commentOpen
+    )
+      return;
     if (event.key === "Escape" && labelDraft && !isContextMenuOpen()) {
       event.preventDefault();
       event.stopPropagation();
       dismissLabel();
+      return;
+    }
+    if (
+      inPanel &&
+      event.key === "Escape" &&
+      !commentOpen &&
+      !saving &&
+      !palette &&
+      !isContextMenuOpen()
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      onExit();
       return;
     }
     const targetTag = isElementOfAnyWindow(event.target) ? event.target.tagName : null;
@@ -598,9 +637,186 @@ export function ImageAnnotationOverlay({
     "#000000": gt({ context: "stroke color" })`Black`,
   };
 
+  const compact = inPanel && !!toolbarHost;
+  const colors = (
+    <div
+      role="radiogroup"
+      aria-label={gt`Stroke color`}
+      className={cn("flex items-center", !compact && "border-s border-border ps-1.5")}
+    >
+      {STROKE_COLORS.map((swatch) => (
+        <button
+          key={swatch}
+          type="button"
+          role="radio"
+          aria-checked={color === swatch}
+          aria-label={colorLabels[swatch]}
+          onClick={() => {
+            setPalette(false);
+            setColor(swatch);
+            if (tool === "erase") setTool("draw");
+            setLabelDraft((current) => {
+              if (!current) return null;
+              const colors = labelColors(swatch);
+              return {
+                ...current,
+                ...colors,
+                mark: current.mark ? { ...current.mark, ...colors } : null,
+              };
+            });
+          }}
+          className={cn(
+            "flex size-6 items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            color === swatch &&
+              "ring-1 ring-foreground/75 ring-inset forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+          )}
+        >
+          <span
+            className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset forced-color-adjust-none"
+            style={{ background: swatch }}
+          />
+        </button>
+      ))}
+    </div>
+  );
+  const toolbar = (
+    <div
+      className={cn(
+        "z-[51] flex w-max flex-col items-center gap-1 text-popover-foreground",
+        !compact && "p-1",
+        (!toolbarHost || !inPanel) && "rounded-xl border border-border/70 bg-popover shadow-lg",
+        !toolbarHost && "absolute left-1/2 -translate-x-1/2",
+        toolbarHost
+          ? "static translate-x-0 max-w-full pointer-events-auto"
+          : inPanel
+            ? "top-2 max-w-[calc(100%-1rem)]"
+            : "bottom-full mb-2 max-w-[calc(100vw-3rem)]",
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1">
+        {destination && !compact && (
+          <ToggleGroup
+            variant="segmented"
+            size="toolbar"
+            aria-label={gt`Annotate`}
+            disabled={saving || commentOpen}
+            value={[tool === "comment" ? "comment" : "draw"]}
+            onValueChange={([next]) => {
+              if (next) selectTool(next === "comment" ? "comment" : "draw");
+            }}
+          >
+            <ToggleGroupItem value="comment" aria-label={gt`Region comment`}>
+              <span>{gt`Comment`}</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="draw">
+              <span>{gt({ context: "drawing tool, freehand pen" })`Draw`}</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        {tool === "comment" && !compact ? (
+          !commentOpen && (
+            <span className="hidden px-2 text-xs text-muted-foreground sm:inline">{gt`Drag to select`}</span>
+          )
+        ) : (
+          <ToggleGroup
+            disabled={saving || commentOpen}
+            variant="default"
+            size="sm"
+            aria-label={gt`Drawing tool`}
+            value={[tool]}
+            onValueChange={([next]) => {
+              if (next) selectTool(next as AnnotationTool);
+            }}
+          >
+            {compact && (
+              <ToggleGroupItem
+                value="comment"
+                title={gt`Region comment`}
+                aria-label={gt`Region comment`}
+              >
+                <RegionCommentIcon />
+              </ToggleGroupItem>
+            )}
+            <ToggleGroupItem
+              value="draw"
+              title={gt`Draw freehand (D)`}
+              aria-label={gt`Draw freehand (D)`}
+            >
+              <PencilIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="arrow"
+              title={gt`Draw an arrow (A)`}
+              aria-label={gt`Draw an arrow (A)`}
+            >
+              <MoveUpRightIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="text"
+              title={gt`Add a text label (T)`}
+              aria-label={gt`Add a text label (T)`}
+            >
+              <TypeIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="erase"
+              title={gt`Erase a stroke (E)`}
+              aria-label={gt`Erase a stroke (E)`}
+            >
+              <EraserIcon />
+            </ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        {tool !== "comment" &&
+          (compact ? (
+            <Popover open={palette} onOpenChange={setPalette}>
+              <PopoverTrigger
+                render={<Button size="icon-sm" variant="ghost" aria-label={gt`Stroke color`} />}
+              >
+                <span
+                  className="size-4 rounded-full ring-1 ring-foreground/20"
+                  style={{ background: color }}
+                />
+              </PopoverTrigger>
+              <PopoverPopup width="auto" padding="compact">
+                {colors}
+              </PopoverPopup>
+            </Popover>
+          ) : (
+            colors
+          ))}
+        <div className="flex items-center gap-1 border-s border-border ps-1.5">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={gt`Undo`}
+            onClick={undo}
+            disabled={(!labelDraft && history.length === 0) || saving || commentOpen}
+            aria-label={gt`Undo`}
+          >
+            <Undo2Icon />
+          </Button>
+          <Button
+            ref={doneButtonRef}
+            size="sm"
+            onClick={() => void done()}
+            disabled={saving || commentOpen}
+          >
+            {!target.save && marks.length > 0 ? gt`Add to chat` : gt`Done`}
+          </Button>
+        </div>
+      </div>
+      {failed ? (
+        <p role="alert" className="px-2 pb-1 text-xs text-destructive">
+          {gt`The drawing could not be saved. Try again or cancel.`}
+        </p>
+      ) : null}
+    </div>
+  );
   return (
     <>
       <svg
+        ref={inkRef}
         viewBox={`0 0 ${naturalSize.width} ${naturalSize.height}`}
         preserveAspectRatio="none"
         fill="none"
@@ -682,8 +898,12 @@ export function ImageAnnotationOverlay({
           {...destination}
           media={{
             location,
-            render: async () =>
-              (await renderAnnotatedImage(target, marks, naturalSize))?.canvas ?? null,
+            render: async () => {
+              const surface = await renderAnnotatedImage(target, marks, naturalSize);
+              return surface
+                ? { canvas: surface.canvas, range: surface.range, fullHeight: naturalSize.height }
+                : null;
+            },
             onSaved: onCommentSaved,
             onOpen: () => setCommentOpen(true),
             onBusy: (busy) => {
@@ -693,149 +913,12 @@ export function ImageAnnotationOverlay({
           }}
           close={() => {
             setCommentOpen(false);
-            selectTool("draw");
+            if (inPanel && !marks.length && !commentOpen) onExit();
+            else selectTool("draw");
           }}
         />
       ) : null}
-      {/* Floats above the image and takes no layout space, so entering edit mode moves nothing. */}
-      <div
-        className={cn(
-          "absolute left-1/2 z-[51] flex w-max -translate-x-1/2 flex-col items-center gap-1 rounded-xl border border-border/70 bg-popover p-1 text-popover-foreground shadow-lg",
-          inPanel ? "top-2 max-w-[calc(100%-1rem)]" : "bottom-full mb-2 max-w-[calc(100vw-3rem)]",
-        )}
-      >
-        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1">
-          {destination && (
-            <ToggleGroup
-              variant="segmented"
-              size="toolbar"
-              aria-label={gt`Annotate`}
-              disabled={saving || commentOpen}
-              value={[tool === "comment" ? "comment" : "draw"]}
-              onValueChange={([next]) => {
-                if (next) selectTool(next === "comment" ? "comment" : "draw");
-              }}
-            >
-              <ToggleGroupItem value="comment" aria-label={gt`Region comment`}>
-                <span>{gt`Comment`}</span>
-              </ToggleGroupItem>
-              <ToggleGroupItem value="draw">
-                <span>{gt({ context: "drawing tool, freehand pen" })`Draw`}</span>
-              </ToggleGroupItem>
-            </ToggleGroup>
-          )}
-          {tool === "comment" ? (
-            !commentOpen && (
-              <span className="hidden px-2 text-xs text-muted-foreground sm:inline">{gt`Drag to select`}</span>
-            )
-          ) : (
-            <ToggleGroup
-              disabled={saving}
-              variant="default"
-              size="sm"
-              aria-label={gt`Drawing tool`}
-              value={[tool]}
-              onValueChange={([next]) => {
-                if (next) selectTool(next as AnnotationTool);
-              }}
-            >
-              <ToggleGroupItem
-                value="draw"
-                title={gt`Draw freehand (D)`}
-                aria-label={gt`Draw freehand (D)`}
-              >
-                <PencilIcon />
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="arrow"
-                title={gt`Draw an arrow (A)`}
-                aria-label={gt`Draw an arrow (A)`}
-              >
-                <MoveUpRightIcon />
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="text"
-                title={gt`Add a text label (T)`}
-                aria-label={gt`Add a text label (T)`}
-              >
-                <TypeIcon />
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="erase"
-                title={gt`Erase a stroke (E)`}
-                aria-label={gt`Erase a stroke (E)`}
-              >
-                <EraserIcon />
-              </ToggleGroupItem>
-            </ToggleGroup>
-          )}
-          {tool !== "comment" && (
-            <div
-              role="radiogroup"
-              aria-label={gt`Stroke color`}
-              className="flex items-center border-s border-border ps-1.5"
-            >
-              {STROKE_COLORS.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  role="radio"
-                  aria-checked={color === swatch}
-                  aria-label={colorLabels[swatch]}
-                  onClick={() => {
-                    setColor(swatch);
-                    if (tool === "erase") setTool("draw");
-                    setLabelDraft((current) => {
-                      if (!current) return null;
-                      const colors = labelColors(swatch);
-                      return {
-                        ...current,
-                        ...colors,
-                        mark: current.mark ? { ...current.mark, ...colors } : null,
-                      };
-                    });
-                  }}
-                  className={cn(
-                    "flex size-6 items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                    color === swatch &&
-                      "ring-1 ring-foreground/75 ring-inset forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
-                  )}
-                >
-                  <span
-                    className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset forced-color-adjust-none"
-                    style={{ background: swatch }}
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex items-center gap-1 border-s border-border ps-1.5">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title={gt`Undo`}
-              onClick={undo}
-              disabled={(!labelDraft && history.length === 0) || saving || commentOpen}
-              aria-label={gt`Undo`}
-            >
-              <Undo2Icon />
-            </Button>
-            <Button
-              ref={doneButtonRef}
-              size="sm"
-              onClick={() => void done()}
-              disabled={saving || commentOpen}
-            >
-              {!target.save && marks.length > 0 ? gt`Add to chat` : gt`Done`}
-            </Button>
-          </div>
-        </div>
-        {failed ? (
-          <p role="alert" className="px-2 pb-1 text-xs text-destructive">
-            {gt`The drawing could not be saved. Try again or cancel.`}
-          </p>
-        ) : null}
-      </div>
+      {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
     </>
   );
 }

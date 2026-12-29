@@ -1,3 +1,4 @@
+import { InlineMarkup, imageMarkupFile } from "../chat/InlineMarkup";
 import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { MediaAnnotationDialog } from "../chat/MediaAnnotationDialog";
 import { capturePreviewMarkup, type PreviewMarkup } from "./previewMarkup";
@@ -2039,7 +2040,20 @@ function FilePreviewPanelContent({
     view: PreviewMarkup;
   } | null>(null);
   const sourceName = attachment?.name ?? absolutePath ?? previewPath ?? "";
+  const [inlineImage, setInlineImage] = useState<{
+    path: string;
+    image: HTMLImageElement;
+    comment: boolean;
+  } | null>(null);
+  const inline = inlineImage?.path === previewPath ? inlineImage : null;
+  const openImage = (comment: boolean) => {
+    const image = panelRef.current?.querySelector<HTMLImageElement>("[data-image-markup-host] img");
+    if (!previewPath || !image?.naturalWidth) return false;
+    setInlineImage(inline ? null : { path: previewPath, image, comment });
+    return true;
+  };
   const openMarkup = async () => {
+    if (openImage(false)) return;
     const panel = panelRef.current;
     if (!panel || !previewPath) return;
     if (markup?.path === previewPath) {
@@ -2059,6 +2073,7 @@ function FilePreviewPanelContent({
       }
     : undefined;
   const toggleComment = () => {
+    if (openImage(true)) return;
     setMarkup(null);
     setCommentPath(commentPath === previewPath ? null : previewPath);
   };
@@ -2067,6 +2082,7 @@ function FilePreviewPanelContent({
       event.defaultPrevented ||
       event.isComposing ||
       event.repeat ||
+      inline ||
       markup?.path === previewPath ||
       !panelRef.current?.checkVisibility() ||
       panelRef.current.closest("[inert]") ||
@@ -2107,8 +2123,23 @@ function FilePreviewPanelContent({
   const showsKeptDocument = previewPath !== null && keptDocuments.includes(previewPath);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      {inline && inline.image.closest<HTMLElement>("[data-image-markup-host]") && (
+        <InlineMarkup
+          host={inline.image.closest<HTMLElement>("[data-image-markup-host]")!}
+          size={{ width: inline.image.naturalWidth, height: inline.image.naturalHeight }}
+          file={() => imageMarkupFile(inline.image)}
+          name={sourceName}
+          comment={inline.comment}
+          destination={{
+            target: composerDraftTarget,
+            environmentId,
+            onSend: canSendAnnotation ? onSendAnnotation : undefined,
+          }}
+          close={() => setInlineImage(null)}
+        />
+      )}
       {showsHeader ? (
-        <div className={SURFACE_SUBHEADER_CLASS} data-surface-subheader>
+        <div className={inline ? "hidden" : SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea
             radius="none"
             ref={breadcrumbRef}

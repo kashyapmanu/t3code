@@ -1,4 +1,5 @@
-import { MediaAnnotationDialog } from "../chat/MediaAnnotationDialog";
+import { BrowserMarkup, pageSize, type PageSize } from "./BrowserMarkup";
+import { canvasFile } from "../chat/InlineMarkup";
 import { useRegionShortcut } from "../files/regionShortcut";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -217,7 +218,10 @@ export function PreviewView({
   const { shortcut: regionShortcut } = useRegionShortcut();
   const [frame, setFrame] = useState<{
     tabId: string;
-    file: File;
+    host: HTMLElement;
+    guest: HTMLElementTagNameMap["webview"] | null;
+    size: PageSize;
+    capture: () => Promise<File>;
     url: string;
     comment: boolean;
   } | null>(null);
@@ -847,31 +851,51 @@ export function PreviewView({
   useEffect(() => {
     currentTab.current = runtimeTabId;
   }, [runtimeTabId]);
-  if (frame && frame.tabId !== runtimeTabId) setFrame(null);
+  if (frame && (frame.tabId !== runtimeTabId || frame.url !== url)) setFrame(null);
   const handleMarkup = async (action: "comment" | "draw") => {
     if (!runtimeTabId || capturePending.current || frame) return;
     capturePending.current = true;
     try {
-      let file: File;
-      if (isServerTab) {
-        const canvas = serverSurfaceRef.current?.canvas();
-        if (!canvas) throw new Error();
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
-        if (!blob) throw new Error();
-        file = new File([blob], "website.png", { type: "image/png" });
-      } else {
-        if (!previewBridge) return;
+      const guest = isServerTab
+        ? null
+        : (view.document.querySelector(
+            `webview[data-preview-tab="${CSS.escape(runtimeTabId)}"]`,
+          ) as HTMLElementTagNameMap["webview"] | null);
+      const canvas = isServerTab ? serverSurfaceRef.current?.canvas() : null;
+      const host = guest?.parentElement ?? canvas?.parentElement ?? serverBodyRef.current;
+      if (!host) return;
+      const capture = async () => {
+        if (canvas) return canvasFile(canvas);
+        if (guest && "capturePage" in guest && typeof guest.capturePage === "function") {
+          const image = await (
+            guest as typeof guest & { capturePage: () => Promise<{ toPNG: () => Uint8Array }> }
+          ).capturePage();
+          return new File([new Uint8Array(image.toPNG())], "website.png", { type: "image/png" });
+        }
+        if (!previewBridge) throw new Error("Missing browser");
         const artifact = await previewBridge.captureScreenshot(runtimeTabId);
         const bytes = await previewBridge.readArtifact(
           artifact.id,
           PROVIDER_SEND_TURN_MAX_FILE_BYTES,
         );
-        file = new File([bytes as Uint8Array<ArrayBuffer>], "website.png", {
+        return new File([bytes as Uint8Array<ArrayBuffer>], "website.png", {
           type: artifact.mimeType,
         });
-      }
+      };
+      const height = canvas?.height || host.clientHeight || 1;
+      const size = guest
+        ? await pageSize(guest)
+        : { width: canvas?.width || host.clientWidth || 1, height, viewport: height, top: 0 };
       if (currentTab.current !== runtimeTabId) return;
-      setFrame({ tabId: runtimeTabId, url, file, comment: action === "comment" });
+      setFrame({
+        tabId: runtimeTabId,
+        url,
+        host,
+        guest,
+        size,
+        capture,
+        comment: action === "comment",
+      });
     } catch {
       toastManager.add({ type: "error", title: gt`Unable to capture screenshot` });
     } finally {
@@ -985,96 +1009,99 @@ export function PreviewView({
       }}
     >
       {frame && frame.tabId === runtimeTabId ? (
-        <MediaAnnotationDialog
-          threadRef={threadRef}
-          file={frame.file}
-          sourceName={frame.url}
-          startInComment={frame.comment}
-          onClose={() => setFrame(null)}
-          onSend={canSendAnnotation ? onSendAnnotation : undefined}
+        <BrowserMarkup
+          {...frame}
+          name={frame.url}
+          destination={{
+            target: threadRef,
+            environmentId: threadRef.environmentId,
+            onSend: canSendAnnotation ? onSendAnnotation : undefined,
+          }}
+          close={() => setFrame(null)}
         />
       ) : null}
-      <PreviewChromeRow
-        url={url}
-        loading={loading || serverStreamPending}
-        canGoBack={canGoBack && !serverInputDisabled}
-        canGoForward={canGoForward && !serverInputDisabled}
-        refreshDisabled={refreshDisabled || serverInputDisabled}
-        inputDisabled={serverInputDisabled}
-        urlInputRef={urlInputRef}
-        onBack={handleBack}
-        onForward={handleForward}
-        onRefresh={handleRefresh}
-        onStopLoading={handleStopLoading}
-        onSubmit={(next) => void handleSubmitUrl(next)}
-        onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
-        onCapture={previewBridge && tabId && !isServerTab ? handleCapture : undefined}
-        captureDisabled={recordingRuntimeTabId === null && (!desktopOverlay || isUnreachable)}
-        recording={recordingRuntimeTabId !== null}
-        onPictureInPicture={
-          tabId && (isServerTab || previewBridge) ? handlePictureInPicture : undefined
-        }
-        pictureInPictureDisabled={
-          showEmptyState || isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
-        }
-        onMarkup={tabId && (isServerTab || previewBridge) ? handleMarkup : undefined}
-        pickDisabled={
-          !tabId || isUnreachable || showEmptyState || (isServerTab && serverStreamPending)
-        }
-        pickDisabledReason={
-          isUnreachable
-            ? gt`Page didn't load. Pick is unavailable until the page renders`
-            : undefined
-        }
-        leadingActions={
-          activeProfileId !== browserDefaults.profileId || hasTabInOtherBrowser ? (
-            <SharedTooltipTrigger
-              render={<Badge variant="outline" className="max-w-28 shrink-0" />}
-              label={profileLabel}
-            >
-              <span className="truncate" dir={textDirection(activeProfileName)}>
-                {activeProfileName}
-              </span>
-              {isElectron && isServerTab ? (
-                <EnvironmentMachineIcon aria-hidden kind={environmentMachine} />
-              ) : null}
-              {profileLocation === null ? null : (
-                <span className="sr-only">, {profileLocation}</span>
-              )}
-            </SharedTooltipTrigger>
-          ) : null
-        }
-        trailingActions={
-          moreMenuActions ? (
-            <PreviewMoreMenu
-              enabled={
-                runtimeTabId !== null &&
-                (serverOwnsRendering || (desktopOverlay?.hasWebContents ?? false))
-              }
-              actions={moreMenuActions}
-              {...(moveTarget
-                ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
-                : {})}
-              profileLabel={profileLabel}
-              findShortcutLabel={shortcutLabelForCommand(keybindings, "preview.find", {
-                context: { previewFocus: true },
-              })}
-              zoomFactor={
-                serverOwnsRendering ? serverZoomFactor : (desktopOverlay?.zoomFactor ?? 1)
-              }
-              colorScheme={
-                serverOwnsRendering
-                  ? (snapshot?.colorScheme ?? "system")
-                  : (desktopOverlay?.colorScheme ?? "system")
-              }
-              deviceToolbarVisible={viewport._tag !== "fill"}
-              onToggleDeviceToolbar={handleToggleDeviceToolbar}
-              nativePictureInPicture={desktopOverlay?.pictureInPicture ?? false}
-            />
-          ) : null
-        }
-      />
-
+      <div className={frame ? "hidden" : "contents"}>
+        <PreviewChromeRow
+          url={url}
+          loading={loading || serverStreamPending}
+          canGoBack={canGoBack && !serverInputDisabled}
+          canGoForward={canGoForward && !serverInputDisabled}
+          refreshDisabled={refreshDisabled || serverInputDisabled}
+          inputDisabled={serverInputDisabled}
+          urlInputRef={urlInputRef}
+          onBack={handleBack}
+          onForward={handleForward}
+          onRefresh={handleRefresh}
+          onStopLoading={handleStopLoading}
+          onSubmit={(next) => void handleSubmitUrl(next)}
+          onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
+          onCapture={previewBridge && tabId && !isServerTab ? handleCapture : undefined}
+          captureDisabled={recordingRuntimeTabId === null && (!desktopOverlay || isUnreachable)}
+          recording={recordingRuntimeTabId !== null}
+          onPictureInPicture={
+            tabId && (isServerTab || previewBridge) ? handlePictureInPicture : undefined
+          }
+          pictureInPictureDisabled={
+            showEmptyState || isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
+          }
+          onMarkup={tabId && (isServerTab || previewBridge) ? handleMarkup : undefined}
+          pickDisabled={
+            !tabId || isUnreachable || showEmptyState || (isServerTab && serverStreamPending)
+          }
+          pickDisabledReason={
+            isUnreachable
+              ? gt`Page didn't load. Pick is unavailable until the page renders`
+              : undefined
+          }
+          leadingActions={
+            activeProfileId !== browserDefaults.profileId || hasTabInOtherBrowser ? (
+              <SharedTooltipTrigger
+                render={<Badge variant="outline" className="max-w-28 shrink-0" />}
+                label={profileLabel}
+              >
+                <span className="truncate" dir={textDirection(activeProfileName)}>
+                  {activeProfileName}
+                </span>
+                {isElectron && isServerTab ? (
+                  <EnvironmentMachineIcon aria-hidden kind={environmentMachine} />
+                ) : null}
+                {profileLocation === null ? null : (
+                  <span className="sr-only">, {profileLocation}</span>
+                )}
+              </SharedTooltipTrigger>
+            ) : null
+          }
+          trailingActions={
+            moreMenuActions ? (
+              <PreviewMoreMenu
+                enabled={
+                  runtimeTabId !== null &&
+                  (serverOwnsRendering || (desktopOverlay?.hasWebContents ?? false))
+                }
+                actions={moreMenuActions}
+                {...(moveTarget
+                  ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
+                  : {})}
+                profileLabel={profileLabel}
+                findShortcutLabel={shortcutLabelForCommand(keybindings, "preview.find", {
+                  context: { previewFocus: true },
+                })}
+                zoomFactor={
+                  serverOwnsRendering ? serverZoomFactor : (desktopOverlay?.zoomFactor ?? 1)
+                }
+                colorScheme={
+                  serverOwnsRendering
+                    ? (snapshot?.colorScheme ?? "system")
+                    : (desktopOverlay?.colorScheme ?? "system")
+                }
+                deviceToolbarVisible={viewport._tag !== "fill"}
+                onToggleDeviceToolbar={handleToggleDeviceToolbar}
+                nativePictureInPicture={desktopOverlay?.pictureInPicture ?? false}
+              />
+            ) : null
+          }
+        />
+      </div>
       <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
         {runtimeTabId && snapshot && isServerTab ? (
           <>
@@ -1130,7 +1157,7 @@ export function PreviewView({
             <BrowserSurfaceSlot
               key={runtimeTabId}
               tabId={runtimeTabId}
-              visible={visible && !isUnreachable && frame?.tabId !== runtimeTabId}
+              visible={visible && !isUnreachable}
               className="absolute inset-0 h-full w-full"
             >
               {pageOverlays}
