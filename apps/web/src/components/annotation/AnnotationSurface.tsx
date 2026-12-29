@@ -1625,6 +1625,17 @@ export function AnnotationSurface({
               WebkitTextStroke: `${textOutlineWidth(editing.mark.size / scale)}px ${textOutline(editing.mark.color)}`,
             }}
             onPointerDown={(event) => event.stopPropagation()}
+            onPaste={(event) => {
+              // A picture has no tab stops. Typed in, so undo still takes it back.
+              const pasted = event.clipboardData.getData("text/plain");
+              if (!pasted.includes("\t")) return;
+              event.preventDefault();
+              event.currentTarget.ownerDocument.execCommand(
+                "insertText",
+                false,
+                pasted.replaceAll("\t", "    "),
+              );
+            }}
             onChange={(event) =>
               editText(
                 withText(editing.mark, event.target.value, event.target.scrollHeight),

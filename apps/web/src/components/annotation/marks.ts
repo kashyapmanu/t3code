@@ -104,8 +104,8 @@ function breakLines(text: string, { size, maxWidth }: TextMark) {
   document.body.append(flow);
   const range = document.createRange();
   const node = flow.firstChild;
-  const lines: string[] = [];
-  let top = -Infinity;
+  const lines = [""];
+  let top: number | null = null;
   let width = 0;
   if (node) {
     for (const { segment, index } of graphemes.segment(text)) {
@@ -113,11 +113,13 @@ function breakLines(text: string, { size, maxWidth }: TextMark) {
       range.setEnd(node, index + segment.length);
       const rect = range.getBoundingClientRect();
       // Spaces hang at the end of the line before them.
-      if (segment.trim() && rect.top > top + size / 2) {
-        top = rect.top;
-        lines.push("");
+      if (segment.trim()) {
+        if (top !== null && rect.top > top + size / 2) {
+          top = null;
+          lines.push("");
+        }
+        top ??= rect.top;
       }
-      if (lines.length === 0) lines.push("");
       lines[lines.length - 1] += segment;
       if (segment.trim()) width = Math.max(width, rect.right);
     }
