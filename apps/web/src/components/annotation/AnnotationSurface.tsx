@@ -70,6 +70,7 @@ import {
   TEXT_WEIGHT,
   textOutline,
   textOutlineWidth,
+  textSpacing,
   type Handle,
   type InkMark,
   type BoxMark,
@@ -188,6 +189,8 @@ const SpecShape = memo(function SpecShape({ spec }: { readonly spec: MarkSpec })
       fill={spec.color}
       stroke={spec.outline}
       strokeWidth={spec.outlineWidth}
+      // Without it a small view spaces the letters wider than they are measured and sent.
+      textRendering="geometricPrecision"
       style={{ font: spec.font }}
     >
       {spec.lines.map((line) => (
@@ -1618,6 +1621,7 @@ export function AnnotationSurface({
               fontFamily: TEXT_FONT,
               fontWeight: TEXT_WEIGHT,
               fontSize: editing.mark.size / scale,
+              letterSpacing: `${textSpacing(editing.mark, scale)}px`,
               lineHeight: TEXT_LINE_HEIGHT,
               color: editing.mark.color,
               caretColor: editing.mark.color,

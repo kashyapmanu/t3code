@@ -62,6 +62,17 @@ function measure(size: number) {
   return measuring;
 }
 
+/**
+ * What to add between letters `scale` times smaller than the mark's. Fonts space small letters
+ * wider, and a label that is typed has to break and end where the finished one does.
+ */
+export function textSpacing({ text, size }: TextMark, scale: number): number {
+  const line = text.replace(/\n/g, "");
+  if (!line) return 0;
+  const width = (measure(size)?.measureText(line).width ?? 0) / scale;
+  return (width - (measure(size / scale)?.measureText(line).width ?? width)) / line.length;
+}
+
 export interface TextLayout {
   readonly lines: ReadonlyArray<string>;
   readonly width: number;
