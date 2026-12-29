@@ -113,6 +113,10 @@
     inset-inline-end: 0;
   }
 }
+/* A question's first row and body filled the whole card; the pill is new below them, not an old bar. */
+[data-dock-ghost]:has([data-activity="question-header"]) {
+  padding-bottom: 0;
+}
 /* Dictation takes the pill from what the thread is doing, never from what waits for an answer. */
 [data-activity="inner"]:has([data-dock-speech])
   > :is([data-dock-face]:has([data-thread-status]), [data-dock-notice-host]) {
@@ -261,9 +265,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-block: 11px 6px;
+  padding-block: 8px 2px;
   padding-inline: 14px 10px;
-  font-weight: 500;
 }
 [data-activity="question-label"] {
   flex: 1 1 auto;
@@ -281,6 +284,7 @@
   border-radius: 7px;
   color: var(--muted-foreground);
   font-size: 11px;
+  font-weight: 500;
   line-height: 16px;
   white-space: nowrap;
   cursor: pointer;

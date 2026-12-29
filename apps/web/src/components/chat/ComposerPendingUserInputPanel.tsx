@@ -265,6 +265,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
   const questionText = markdownPlainText(activeQuestion.question);
+  const questionHeader = activeQuestion.header?.trim() || gt`Question`;
   const position =
     prompt.questions.length > 1 ? `${questionIndex + 1}/${prompt.questions.length}` : null;
   const pillLabel = position
@@ -285,6 +286,8 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       position={position}
       toggleTitle={questionText}
       question={{
+        cardLabel: questionHeader,
+        cardLabelDir: textDirection(questionHeader),
         minimizeLabel: gt`Minimize`,
         pillLabel,
       }}
@@ -309,15 +312,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         {/* The options get their room first. A longer question shrinks to this height, at most half of the group, and scrolls; `basis-[content]` keeps a shorter one at its own. */}
         <div className="flex h-[min(5rem,20dvh)] shrink-999 basis-[content] flex-col">
           <ComposerBanner.Scroll className="flex flex-col">
-            <div className="px-4.5 pt-4 text-sm wrap-anywhere">
-              {activeQuestion.header ? (
-                <p
-                  className={cn("text-xs text-muted-foreground", questionTextAlign)}
-                  dir={textDirection(activeQuestion.header)}
-                >
-                  {activeQuestion.header}
-                </p>
-              ) : null}
+            <div className="px-4.5 pt-0.5 text-sm wrap-anywhere">
               <div id={questionTextId}>
                 <ChatMarkdown
                   text={activeQuestion.question}

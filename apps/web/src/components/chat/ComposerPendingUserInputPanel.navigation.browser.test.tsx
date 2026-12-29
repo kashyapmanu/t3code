@@ -253,16 +253,17 @@ it("keeps keyboard focus on the options when an answer moves to the next questio
   option.element().focus();
   await userEvent.keyboard("{Enter}");
   await act(() => vi.advanceTimersByTime(200));
-  const secondQuestion = screen.getByRole("group", { name: "Choose for question 2" });
-  await expect.element(secondQuestion).toBeVisible();
+  await expect.element(screen.getByText("Choose for question 2")).toBeVisible();
   await expect.element(option).toHaveFocus();
-  await expect.element(secondQuestion).toContainElement(option.element() as HTMLElement);
+  await expect
+    .element(screen.getByRole("group", { name: "Choose for question 2" }))
+    .toContainElement(option.element() as HTMLElement);
 
   const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
   elsewhere.element().focus();
   await userEvent.keyboard("1");
   await act(() => vi.advanceTimersByTime(200));
-  await expect.element(screen.getByRole("group", { name: "Choose for question 3" })).toBeVisible();
+  await expect.element(screen.getByText("Choose for question 3")).toBeVisible();
   await expect.element(elsewhere).toHaveFocus();
 });
 
@@ -283,7 +284,7 @@ it("stays on the question when an own answer is typed right after picking an opt
   screen.getByRole("textbox", { name: "Answer" }).element().focus();
   await userEvent.keyboard("s");
   await act(() => vi.advanceTimersByTime(200));
-  await expect.element(screen.getByRole("group", { name: "Choose for question 1" })).toBeVisible();
+  await expect.element(screen.getByText("Choose for question 1")).toBeVisible();
   await expect.element(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("s");
 });
 

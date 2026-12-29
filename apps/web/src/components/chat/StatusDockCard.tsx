@@ -118,7 +118,7 @@ export function useCloseOnEscape(ref: RefObject<HTMLElement | null>, active: boo
 
 /** What an open pill or card shows over its bar. */
 const DOCK_BODY =
-  '[data-activity="details"], [data-dock-behind], [data-dock-card] > [data-slot="collapsible-panel"], [data-dock-stop]';
+  '[data-activity="details"], [data-dock-behind], [data-dock-card] > [data-slot="collapsible-panel"], [data-dock-stop], [data-activity="question-header"]';
 // Fast first, like the frame, so the content is gone before the edges cut into it.
 const DOCK_LEAVE = { duration: 170, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" };
 
@@ -220,8 +220,11 @@ export function StatusDockCard({
   toggleTitle?: string;
   actions?: ReactNode;
   wide?: boolean;
-  /** Draws a question card, with its label in the header and in the minimized pill. */
+  /** Draws a question card, with its own header and Minimize control and its question in the pill. */
   question?: {
+    /** Short label of the open card's first row. */
+    cardLabel: ReactNode;
+    cardLabelDir?: "ltr" | "rtl" | undefined;
     /** Text of the open card's Minimize control. */
     minimizeLabel: string;
     /** Accessible name of the minimized pill. */
@@ -261,8 +264,12 @@ export function StatusDockCard({
         {open ? (
           <div data-activity="question-header">
             {icon}
-            <span data-activity="question-label" dir="auto">
-              {label}
+            <span
+              data-activity="question-label"
+              className="text-xs text-muted-foreground"
+              dir={question.cardLabelDir}
+            >
+              {question.cardLabel}
             </span>
             <CollapsibleTrigger
               type="button"

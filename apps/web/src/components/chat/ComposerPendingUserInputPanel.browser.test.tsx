@@ -228,7 +228,7 @@ it("shows the next question from the top after the previous one was scrolled", a
     </div>
   );
   await using screen = await render(tallPanel(0));
-  await expect.element(screen.getByRole("group", { name: "Question 1 text" })).toBeVisible();
+  await expect.element(screen.getByText("Question 1 text")).toBeVisible();
   const optionsViewport = () =>
     screen.getByRole("group").element().closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   const viewport = optionsViewport();
@@ -237,7 +237,7 @@ it("shows the next question from the top after the previous one was scrolled", a
   expect(viewport.scrollTop).toBeGreaterThan(0);
 
   await screen.rerender(tallPanel(1));
-  await expect.element(screen.getByRole("group", { name: "Question 2 text" })).toBeInTheDocument();
+  await expect.element(screen.getByText("Question 2 text")).toBeInTheDocument();
 
   expect(optionsViewport().scrollTop).toBe(0);
 });
@@ -275,7 +275,10 @@ it("minimizes the question to a pill that shows it and opens the card again", as
   await expect.element(minimize).toBeVisible();
   await expect.element(minimize).toContainElement(screen.getByText("Esc").element() as HTMLElement);
   await expect.element(screen.getByText("2/2")).toBeVisible();
-  await expect.element(screen.getByRole("group", { name: "Second question?" })).toBeVisible();
+  expect(screen.container.querySelector('[data-activity="question-label"]')?.textContent).toBe(
+    "Second",
+  );
+  await expect.element(screen.getByText("Second question?")).toBeVisible();
 
   minimize.element().focus();
   await userEvent.click(minimize);
@@ -288,7 +291,7 @@ it("minimizes the question to a pill that shows it and opens the card again", as
 
   await userEvent.click(pill);
   await expect.element(screen.getByRole("button", { name: "Minimize" })).toHaveFocus();
-  await expect.element(screen.getByRole("group", { name: "Second question?" })).toBeVisible();
+  await expect.element(screen.getByText("Second question?")).toBeVisible();
 
   await userEvent.keyboard("{Escape}");
   await expect.element(pill).toBeVisible();
