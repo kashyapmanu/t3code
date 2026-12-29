@@ -28,6 +28,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import { StatusDockCard } from "./StatusDockCard";
+import { markdownPlainText } from "./timelineMinimapItems";
 import ChatMarkdown from "../ChatMarkdown";
 
 /** What fits across the card beside each option's shortcut. */
@@ -263,6 +264,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     ]),
   );
   const questionTextAlign = promptDirection === "rtl" ? "text-right" : "text-left";
+  const questionText = markdownPlainText(activeQuestion.question);
+  const position =
+    prompt.questions.length > 1 ? `${questionIndex + 1}/${prompt.questions.length}` : null;
+  const pillLabel = position
+    ? gt`Question waiting: ${{ question: questionText }} (${{ position }})`
+    : gt`Question waiting: ${{ question: questionText }}`;
 
   return (
     <StatusDockCard
@@ -274,13 +281,13 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         setCollapsedQuestionId(open ? null : activeQuestion.id);
       }}
       icon={<MessageCircleQuestionMarkIcon aria-hidden className="text-warning" />}
-      label={gt`Question waiting`}
-      position={
-        prompt.questions.length > 1 ? `${questionIndex + 1}/${prompt.questions.length}` : null
-      }
-      toggleTitle={
-        isCollapsed ? gt`Show the question and its options` : gt`Hide the question and its options`
-      }
+      label={questionText}
+      position={position}
+      toggleTitle={questionText}
+      question={{
+        minimizeLabel: gt`Minimize`,
+        pillLabel,
+      }}
       actions={
         prompt.dismissible ? (
           <Button

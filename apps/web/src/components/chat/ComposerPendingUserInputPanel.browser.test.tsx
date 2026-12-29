@@ -192,7 +192,7 @@ it("lets active option digits answer the question before type-to-focus types int
   expect(onToggleOption.mock.calls).toEqual([["question", "Incremental"]]);
   expect(composerKeys).toEqual(["2", "a"]);
 
-  await userEvent.click(screen.getByTitle("Hide the question and its options"));
+  await userEvent.click(screen.getByRole("button", { name: "Minimize" }));
   await userEvent.click(screen.getByLabelText("Timeline"));
   await userEvent.keyboard("1");
 
@@ -228,7 +228,7 @@ it("shows the next question from the top after the previous one was scrolled", a
     </div>
   );
   await using screen = await render(tallPanel(0));
-  await expect.element(screen.getByText("Question 1 text")).toBeVisible();
+  await expect.element(screen.getByRole("group", { name: "Question 1 text" })).toBeVisible();
   const optionsViewport = () =>
     screen.getByRole("group").element().closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   const viewport = optionsViewport();
@@ -237,7 +237,60 @@ it("shows the next question from the top after the previous one was scrolled", a
   expect(viewport.scrollTop).toBeGreaterThan(0);
 
   await screen.rerender(tallPanel(1));
-  await expect.element(screen.getByText("Question 2 text")).toBeInTheDocument();
+  await expect.element(screen.getByRole("group", { name: "Question 2 text" })).toBeInTheDocument();
 
   expect(optionsViewport().scrollTop).toBe(0);
+});
+
+it("minimizes the question to a pill that shows it and opens the card again", async () => {
+  const multiQuestionPrompt: PendingUserInput = {
+    ...prompt,
+    questions: [
+      prompt.questions[0]!,
+      {
+        id: "second",
+        header: "Second",
+        question: "**Second** question?",
+        options: [{ label: "Only", description: "One answer" }],
+        multiSelect: false,
+      },
+    ],
+  };
+  const multiPanel = (
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[multiQuestionPrompt]}
+      cwd={undefined}
+      threadRef={threadRef}
+      respondingRequestIds={[]}
+      answers={{}}
+      questionIndex={1}
+      onToggleOption={vi.fn(() => true)}
+      onAdvance={vi.fn()}
+      onDismiss={vi.fn()}
+    />
+  );
+  await using screen = await render(multiPanel);
+
+  const minimize = screen.getByRole("button", { name: "Minimize" });
+  await expect.element(minimize).toBeVisible();
+  await expect.element(minimize).toContainElement(screen.getByText("Esc").element() as HTMLElement);
+  await expect.element(screen.getByText("2/2")).toBeVisible();
+  await expect.element(screen.getByRole("group", { name: "Second question?" })).toBeVisible();
+
+  minimize.element().focus();
+  await userEvent.click(minimize);
+  const pill = screen.getByRole("button", { name: "Question waiting: Second question? (2/2)" });
+  await expect.element(pill).toBeVisible();
+  await expect.element(pill).toHaveAttribute("aria-expanded", "false");
+  await expect.element(pill).toHaveAttribute("title", "Second question?");
+  await expect.element(pill).toHaveTextContent("Second question?2/2");
+  await expect.element(pill).toHaveFocus();
+
+  await userEvent.click(pill);
+  await expect.element(screen.getByRole("button", { name: "Minimize" })).toHaveFocus();
+  await expect.element(screen.getByRole("group", { name: "Second question?" })).toBeVisible();
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(pill).toBeVisible();
+  await expect.element(pill).toHaveFocus();
 });
