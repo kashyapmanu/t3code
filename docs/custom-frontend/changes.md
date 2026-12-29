@@ -11,21 +11,21 @@ top right part of the newest one.
 Don't reword a line once it is published: it would show up as new again. Add missing ones as text.
 Updates that only keep up with T3 Code don't need an entry.
 
-## December 29, 2026: Draw on anything
+## January 1, 2027: Draw on anything
 
-![A coffee shop page with its button circled, an arrow saying Make it orange, and two numbered comments that are also in the message](../../.github/readme/better-t3/draw-dark.webp)
+![The same drawing tools over a website, a photo of Earth, a rocket launch and a PDF, the color picker, and four comments in one message](../../.github/readme/better-t3/draw-dark.webp)
 
+- The same tools work on web pages, images, videos and PDFs
 - Draw and comment right on a web page, and your marks stay in place as it scrolls
 - Add arrows, lines, rectangles, ellipses and highlights, then move, resize or recolor them
-- Scroll and zoom a PDF while you draw on it
-- Click anything on a web page, or a line in a PDF, to comment on it
 - Write several comments in a row without losing your drawing, and click a number to change or delete one
-- Cover up what you don't want in the picture with a solid box
 - Choose any color for your marks
+- The eraser removes just the part of a stroke you rub out, in five sizes
+- Click anything on a web page, or a line in a PDF, to comment on it
+- Scroll and zoom a PDF while you draw on it
+- Cover up what you don't want in the picture with a solid box
 - Text can be edited, moved and made wider or narrower after you write it
 - Hold Option and drag to copy a mark, and clear the whole drawing with one click
-- The eraser removes just the part of a stroke you rub out, in five sizes
-- The same tools work on images, videos, PDFs, documents and web pages
 - Close the tools and come back later: your drawing is still there
 
 ## December 29, 2026: Running work comes first
