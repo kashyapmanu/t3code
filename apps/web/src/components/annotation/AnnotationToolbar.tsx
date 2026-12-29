@@ -103,7 +103,56 @@ function useToolLabels(): Readonly<Record<AnnotationTool, string>> {
   };
 }
 
-/** Tools of one kind behind the one used last. Drawing closes the choice, so picking never costs an extra click. */
+/** A tool with a choice behind it. Drawing closes the choice, so picking the tool never costs an extra click. */
+function ToolMenu({
+  tool,
+  label,
+  menuLabel,
+  onOpen,
+  children,
+}: {
+  readonly tool: AnnotationTool;
+  readonly label: string;
+  readonly menuLabel: string;
+  readonly onOpen: () => void;
+  readonly children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const Icon: LucideIcon = TOOL_ICONS[tool];
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) onOpen();
+      }}
+    >
+      <SharedTooltipTrigger
+        side="bottom"
+        label={label}
+        render={<PopoverTrigger render={<ToggleGroupItem value={tool} aria-label={label} />} />}
+      >
+        <span className="flex items-center gap-1.5">
+          <Icon />
+          {/* Where every tool has to fit in one row, only the arrows can go. */}
+          <ChevronDownIcon className="hidden size-3 opacity-50 @lg:block" />
+        </span>
+      </SharedTooltipTrigger>
+      <PopoverPopup
+        padding="none"
+        sideOffset={6}
+        aria-label={menuLabel}
+        // Focus stays on the drawing, so the next key still picks a tool.
+        initialFocus={false}
+        finalFocus={false}
+      >
+        <div className="p-1">{children(() => setOpen(false))}</div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** Tools of one kind behind the one used last. */
 function ToolFamily<T extends AnnotationTool>({
   tools,
   last,
@@ -117,64 +166,87 @@ function ToolFamily<T extends AnnotationTool>({
   readonly labels: Readonly<Record<AnnotationTool, string>>;
   readonly onSelect: (tool: T) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const Icon: LucideIcon = TOOL_ICONS[last];
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) onSelect(last);
-      }}
-    >
-      <SharedTooltipTrigger
-        side="bottom"
-        label={labels[last]}
-        render={
-          <PopoverTrigger render={<ToggleGroupItem value={last} aria-label={labels[last]} />} />
-        }
-      >
-        <span className="flex items-center">
-          <Icon />
-          <ChevronDownIcon className="-me-1 size-2.5" />
-        </span>
-      </SharedTooltipTrigger>
-      <PopoverPopup
-        padding="none"
-        sideOffset={6}
-        aria-label={label}
-        // Focus stays on the drawing, so the next key still picks a tool.
-        initialFocus={false}
-        finalFocus={false}
-      >
-        <div className="p-1">
-          <ToggleGroup
-            variant="default"
-            size="sm"
-            aria-label={label}
-            value={[last]}
-            onValueChange={([next]) => {
-              setOpen(false);
-              onSelect((next as T | undefined) ?? last);
-            }}
-          >
-            {tools.map((tool) => {
-              const ToolIcon: LucideIcon = TOOL_ICONS[tool];
-              return (
-                <SharedTooltipTrigger
-                  key={tool}
-                  side="bottom"
-                  label={labels[tool]}
-                  render={<ToggleGroupItem value={tool} aria-label={labels[tool]} />}
-                >
-                  <ToolIcon />
-                </SharedTooltipTrigger>
-              );
-            })}
-          </ToggleGroup>
-        </div>
-      </PopoverPopup>
-    </Popover>
+    <ToolMenu tool={last} label={labels[last]} menuLabel={label} onOpen={() => onSelect(last)}>
+      {(close) => (
+        <ToggleGroup
+          variant="default"
+          size="sm"
+          aria-label={label}
+          value={[last]}
+          onValueChange={([next]) => {
+            close();
+            onSelect((next as T | undefined) ?? last);
+          }}
+        >
+          {tools.map((tool) => {
+            const ToolIcon: LucideIcon = TOOL_ICONS[tool];
+            return (
+              <SharedTooltipTrigger
+                key={tool}
+                side="bottom"
+                label={labels[tool]}
+                render={<ToggleGroupItem value={tool} aria-label={labels[tool]} />}
+              >
+                <ToolIcon />
+              </SharedTooltipTrigger>
+            );
+          })}
+        </ToggleGroup>
+      )}
+    </ToolMenu>
+  );
+}
+
+function EraserMenu({
+  label,
+  size,
+  onOpen,
+  onSize,
+}: {
+  readonly label: string;
+  readonly size: number;
+  readonly onOpen: () => void;
+  readonly onSize: (size: number) => void;
+}) {
+  const gt = useGT();
+  const sizeLabels = [
+    gt({ context: "stroke size" })`Extra small`,
+    gt({ context: "stroke size" })`Small`,
+    gt({ context: "stroke size" })`Medium`,
+    gt({ context: "stroke size" })`Large`,
+    gt({ context: "stroke size" })`Extra large`,
+  ];
+  return (
+    <ToolMenu tool="erase" label={label} menuLabel={gt`Eraser size`} onOpen={onOpen}>
+      {(close) => (
+        <ToggleGroup
+          variant="default"
+          size="sm"
+          aria-label={gt`Eraser size`}
+          value={[String(size)]}
+          onValueChange={([next]) => {
+            close();
+            if (next) onSize(Number(next));
+          }}
+        >
+          {sizeLabels.map((sizeLabel, index) => (
+            <SharedTooltipTrigger
+              key={sizeLabel}
+              side="bottom"
+              label={sizeLabel}
+              render={<ToggleGroupItem value={String(index)} aria-label={sizeLabel} />}
+            >
+              {/* A ring, like the one that follows the pointer. */}
+              <span
+                className="rounded-full border border-current opacity-80"
+                style={{ width: 5 + index * 3, height: 5 + index * 3 }}
+              />
+            </SharedTooltipTrigger>
+          ))}
+        </ToggleGroup>
+      )}
+    </ToolMenu>
   );
 }
 
@@ -299,6 +371,7 @@ export function AnnotationToolbar({
   shape,
   color,
   size,
+  eraser,
   canComment,
   canUndo,
   canRedo,
@@ -309,6 +382,7 @@ export function AnnotationToolbar({
   onTool,
   onColor,
   onSize,
+  onEraser,
   onStyleClosed,
   onUndo,
   onRedo,
@@ -321,6 +395,7 @@ export function AnnotationToolbar({
   readonly shape: (typeof SHAPE_TOOLS)[number];
   readonly color: string;
   readonly size: number;
+  readonly eraser: number;
   readonly canComment: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -334,6 +409,7 @@ export function AnnotationToolbar({
   readonly onTool: (tool: AnnotationTool) => void;
   readonly onColor: (color: string) => void;
   readonly onSize: (size: number) => void;
+  readonly onEraser: (size: number) => void;
   readonly onStyleClosed: () => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -349,7 +425,7 @@ export function AnnotationToolbar({
   const removeLabel =
     removes === "mark" ? gt`Delete (${{ key: mac ? "⌫" : "Delete" }})` : gt`Clear drawing`;
   const closeLabel = gt`Close (Esc)`;
-  const single = (value: "comment" | "select" | "text" | "erase"): ReactNode => {
+  const single = (value: "comment" | "select" | "text"): ReactNode => {
     const Icon = TOOL_ICONS[value];
     return (
       <SharedTooltipTrigger
@@ -368,7 +444,7 @@ export function AnnotationToolbar({
       className={cn(
         "@container relative flex items-center justify-between text-popover-foreground",
         floating
-          ? "pointer-events-auto flex-wrap w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-border/70 bg-popover p-1 shadow-lg"
+          ? "pointer-events-auto flex-wrap w-[min(34rem,calc(100vw-3rem))] rounded-xl border border-border/70 bg-popover p-1 shadow-lg"
           : // Above the content, which a failure message hangs over.
             "z-40 w-full",
       )}
@@ -423,7 +499,12 @@ export function AnnotationToolbar({
             onSelect={onTool}
           />
           {single("text")}
-          {single("erase")}
+          <EraserMenu
+            label={labels.erase}
+            size={eraser}
+            onOpen={() => onTool("erase")}
+            onSize={onEraser}
+          />
         </ToggleGroup>
         <StylePicker
           color={color}

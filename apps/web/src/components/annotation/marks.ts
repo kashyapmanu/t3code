@@ -196,7 +196,11 @@ function boxPath({ kind, box, width: stroke }: BoxMark): string {
     const ry = height / 2;
     return `M${round(x)} ${round(y + ry)}a${round(rx)} ${round(ry)} 0 1 0 ${round(width)} 0a${round(rx)} ${round(ry)} 0 1 0 ${round(-width)} 0Z`;
   }
-  const r = round(Math.min(stroke * 1.5, width / 2, height / 2));
+  return roundedPath(box, stroke * 1.5);
+}
+
+function roundedPath({ x, y, width, height }: Rect, radius: number): string {
+  const r = round(Math.min(radius, width / 2, height / 2));
   return `M${round(x + r)} ${round(y)}h${round(width - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${round(height - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${r}h${round(2 * r - width)}a${r} ${r} 0 0 1 ${-r} ${-r}v${round(2 * r - height)}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
 }
 
@@ -559,13 +563,14 @@ export function paintSpecs(context: Paint, specs: ReadonlyArray<MarkSpec>) {
   for (const spec of specs) {
     if ("path" in spec) {
       const path = new Path2D(spec.path);
+      context.globalAlpha = spec.opacity;
       if (spec.fill) {
         context.fillStyle = spec.color;
         // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas, not an array
         context.fill(path);
+        context.globalAlpha = 1;
         continue;
       }
-      context.globalAlpha = spec.opacity;
       context.strokeStyle = spec.color;
       context.lineWidth = spec.width;
       context.stroke(path);
@@ -640,16 +645,27 @@ export interface Region {
   readonly box: Rect;
 }
 
-const REGION_INK = "#191919";
-const REGION_HALO = "#ffffff";
+/** One muted gray for every comment, whatever the drawing's color, so many of them stay calm. */
+export const COMMENT_COLOR = "#6b7280";
+const COMMENT_HALO = "#ffffff";
+/** In screen pixels, as the outline of a comment that is being written has it too. */
+export const COMMENT_RADIUS = 10;
 
-const PIN_TEXT = 11;
+const PIN_TEXT = 10;
+/** Half of a tag's height, and the least of its width. */
+const PIN_HALF = 8;
+const PIN_GAP = 4;
 
-/** On the corner, clear of what is inside, unless the content ends there. */
-const pinCenter = (box: Rect, scale: number, half: number): Point => ({
-  x: Math.max(half + 2 * scale, box.x),
-  y: Math.max(11 * scale, box.y),
-});
+/** Above the corner like the name of a frame, clear of what is inside, unless the content ends there. */
+const pinCenter = (box: Rect, scale: number, half: number): Point => {
+  const above = box.y - (PIN_GAP + PIN_HALF) * scale;
+  return above >= PIN_HALF * scale
+    ? { x: Math.max(box.x, 0) + half, y: above }
+    : {
+        x: Math.max(box.x, 0) + PIN_GAP * scale + half,
+        y: Math.max(box.y, 0) + (PIN_GAP + PIN_HALF) * scale,
+      };
+};
 
 export interface Pin {
   readonly number: number;
@@ -672,7 +688,7 @@ export function layoutPins(
     const number = index + 1;
     const size = PIN_TEXT * scale;
     const text = measure(size)?.measureText(String(number)).width ?? size;
-    const half = Math.max(9 * scale, text / 2 + 5 * scale);
+    const half = Math.max(PIN_HALF * scale, text / 2 + 4 * scale);
     const corner = pinCenter(box, scale, half);
     let center = corner;
     for (let moved = true; moved;) {
@@ -697,19 +713,37 @@ export function layoutPins(
 }
 
 export const hitsPin = ({ center, half }: Pin, point: Point, scale: number) =>
-  Math.abs(point.x - center.x) <= half + 3 * scale && Math.abs(point.y - center.y) <= 12 * scale;
+  Math.abs(point.x - center.x) <= half + 3 * scale &&
+  Math.abs(point.y - center.y) <= (PIN_HALF + 3) * scale;
 
-/** The outline of a commented region. */
+/** How a commented region shows: `faint` ones make room for the one that is `pointed` at. */
+const REGION_LOOKS = {
+  quiet: { tint: 0.05, line: 0.65, width: 1 },
+  faint: { tint: 0.02, line: 0.25, width: 1 },
+  pointed: { tint: 0.12, line: 1, width: 1.5 },
+} as const;
+
+/**
+ * A commented region. In a `picture` it has to stand out on any content, so a light line goes around
+ * it. On the screen it has none, since the two blend into a thick grey line on dark content.
+ */
 export function regionSpecs(
   { frame, box }: Region,
   id: string,
   scale: number,
+  look: keyof typeof REGION_LOOKS | "picture",
 ): ReadonlyArray<MarkSpec> {
-  const path = boxPath({ id: 0, frame, color: "", width: 3 * scale, kind: "rect", box });
-  const line = { frame, path, opacity: 1 };
+  const path = roundedPath(box, COMMENT_RADIUS * scale);
+  const base = { frame, path, color: COMMENT_COLOR };
+  if (look === "picture")
+    return [
+      { ...base, id: `${id}-halo`, color: COMMENT_HALO, opacity: 1, width: 4 * scale },
+      { ...base, id: `${id}-line`, opacity: 1, width: 2 * scale },
+    ];
+  const { tint, line, width } = REGION_LOOKS[look];
   return [
-    { ...line, id: `${id}-halo`, color: REGION_HALO, width: 4 * scale },
-    { ...line, id: `${id}-line`, color: REGION_INK, width: 1.5 * scale },
+    { ...base, id: `${id}-tint`, fill: true, opacity: tint, width: 0 },
+    { ...base, id: `${id}-line`, opacity: line, width: width * scale },
   ];
 }
 
@@ -721,14 +755,17 @@ export function pinSpecs(
   const id = `pin-${number}`;
   const text = String(number);
   const size = PIN_TEXT * scale;
-  const pill = `M${round(center.x - half + 9 * scale)} ${round(center.y)}H${round(center.x + half - 9 * scale + 0.01)}`;
+  const height = 2 * PIN_HALF * scale;
+  const tag = roundedPath(
+    { x: center.x - half, y: center.y - height / 2, width: 2 * half, height },
+    5 * scale,
+  );
   return [
-    { frame, id: `${id}-ring`, path: pill, opacity: 1, color: REGION_HALO, width: 21 * scale },
-    { frame, id: `${id}-pill`, path: pill, opacity: 1, color: REGION_INK, width: 18 * scale },
+    { frame, id: `${id}-tag`, path: tag, fill: true, opacity: 1, color: COMMENT_COLOR, width: 0 },
     {
       frame,
       id: `${id}-number`,
-      color: REGION_HALO,
+      color: COMMENT_HALO,
       lines: [
         {
           text,

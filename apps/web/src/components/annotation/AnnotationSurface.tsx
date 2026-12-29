@@ -49,6 +49,8 @@ import type { AnnotationPage, PageState, Target } from "./annotationPage";
 import {
   boxBetween,
   constrain,
+  COMMENT_COLOR,
+  COMMENT_RADIUS,
   eraseMarks,
   hitsMark,
   hitsPin,
@@ -113,7 +115,7 @@ export interface AnnotationTarget {
 const PEN_WIDTHS = [2, 4, 8] as const;
 const HIGHLIGHT_WIDTHS = [10, 18, 30] as const;
 const TEXT_SIZES = [14, 20, 32] as const;
-const ERASER_RADII = [6, 11, 20] as const;
+const ERASER_RADII = [3, 6, 11, 20, 36] as const;
 const HIT_MARGIN = 6;
 const MIN_SHAPE = 4;
 const PIN_SIZE = 64;
@@ -121,8 +123,16 @@ const MIN_TEXT_WIDTH = 240;
 const TEXT_MARGIN = 8;
 const HISTORY_LIMIT = 200;
 
-const StyleSchema = Schema.Struct({ color: Schema.String, size: Schema.Number });
-const DEFAULT_STYLE = { color: DEFAULT_COLOR, size: 1 };
+const StyleSchema = Schema.Struct({
+  color: Schema.String,
+  size: Schema.Number,
+  eraser: Schema.optional(Schema.Number),
+});
+const DEFAULT_STYLE: typeof StyleSchema.Type = { color: DEFAULT_COLOR, size: 1 };
+
+/** The nearest step there is, also for what an older version saved. */
+const stepOf = (value: number, count: number) =>
+  Math.min(count - 1, Math.max(0, Math.round(value)));
 
 interface History {
   readonly past: ReadonlyArray<ReadonlyArray<Mark>>;
@@ -360,6 +370,7 @@ export function AnnotationSurface({
   const [sent, setSent] = useState(saved.sent);
   const [history, setHistory] = useState<History>({ past: [], marks: saved.marks, future: [] });
   const [hovered, setHovered] = useState<Region | null>(null);
+  const [pointed, setPointed] = useState<string | null>(null);
   const [over, setOver] = useState<"move" | "copy" | "pointer" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"comment" | "cover" | null>(null);
@@ -377,7 +388,8 @@ export function AnnotationSurface({
   const restyling = useRef<string | null>(null);
   const locating = useRef(false);
 
-  const size = Math.min(SIZE_COUNT - 1, Math.max(0, Math.round(style.size)));
+  const size = stepOf(style.size, SIZE_COUNT);
+  const eraser = stepOf(style.eraser ?? 2, ERASER_RADII.length);
   const shown = (live ?? history.marks).filter((mark) => mark.id !== editing?.mark.id);
   const selected = shown.find((mark) => mark.id === selectedId) ?? null;
   const color = editing?.mark.color ?? selected?.color ?? style.color;
@@ -386,11 +398,19 @@ export function AnnotationSurface({
     return area ? Math.min(view.width, area.right) - area.x : view.width;
   }).map((pin, index) => ({ ...regions[index]!, pin }));
   const idle = comments.filter(({ annotation }) => annotation.id !== comment?.id);
+  const pointing = idle.some(({ annotation }) => annotation.id === pointed);
   const adds = !target.save && !!destination && history.marks.some((mark) => !sent.has(mark));
   const specs: ReadonlyArray<MarkSpec> = [
     ...shown.map(markSpec),
     // Every number is above every outline, so none is crossed out by a neighbour.
-    ...idle.flatMap((region) => regionSpecs(region, `c${region.pin.number}`, scale)),
+    ...idle
+      .filter(({ annotation }) => annotation.id !== pointed)
+      .flatMap((region) =>
+        regionSpecs(region, `c${region.pin.number}`, scale, pointing ? "faint" : "quiet"),
+      ),
+    ...idle
+      .filter(({ annotation }) => annotation.id === pointed)
+      .flatMap((region) => regionSpecs(region, "pointed", scale, "pointed")),
     ...idle.flatMap(({ frame, pin }) => pinSpecs(frame, pin, scale)),
   ];
 
@@ -548,6 +568,7 @@ export function AnnotationSurface({
     finishText();
     setTool(next);
     setHovered(null);
+    setPointed(null);
     setOver(null);
     if (next !== "select") setSelectedId(null);
     if (next !== "comment" && !comment?.open) setComment(null);
@@ -557,6 +578,8 @@ export function AnnotationSurface({
   };
 
   /** Restyles what is selected or being typed. Dragging through shades is one step to undo. */
+  const resizeEraser = (next: number) => setStyle((current) => ({ ...current, eraser: next }));
+
   const restyle = (change: { color?: string; size?: number }) => {
     setStyle((current) => ({ ...current, ...change }));
     const styled = (mark: Mark) =>
@@ -575,7 +598,8 @@ export function AnnotationSurface({
       return;
     }
     if (!selected) {
-      if (change.color && (tool === "erase" || tool === "comment") && !comment?.open)
+      // The eraser has a size of its own, so choosing one for strokes means drawing next.
+      if ((tool === "erase" || (tool === "comment" && change.color)) && !comment?.open)
         selectTool(ink);
       return;
     }
@@ -799,7 +823,7 @@ export function AnnotationSurface({
               frame,
               toFrame(gesture.last, frame),
               toFrame(point, frame),
-              ERASER_RADII[size]! * scale,
+              ERASER_RADII[eraser]! * scale,
               nextMarkId,
             );
           }
@@ -1009,7 +1033,9 @@ export function AnnotationSurface({
     }
     if (event.pointerType === "touch" || busy) return;
     const point = toView(event);
-    if (pinAt(point)) {
+    const pin = pinAt(point);
+    setPointed(pin?.annotation.id ?? null);
+    if (pin) {
       setOver("pointer");
       setHovered(null);
       return;
@@ -1089,7 +1115,7 @@ export function AnnotationSurface({
     let rect: Rect;
     let where: string;
     if (page) {
-      const outlined = region ? regionSpecs(region, "comment", scale) : [];
+      const outlined = region ? regionSpecs(region, "comment", scale, "picture") : [];
       const shot = await page.capture<Target & { readonly mark?: Mark }>(
         [...marks.map(markSpec), ...outlined],
         region ? [region] : parts,
@@ -1422,7 +1448,9 @@ export function AnnotationSurface({
     if (event.shiftKey) return;
     if (event.key === "[" || event.key === "]") {
       handled();
-      restyle({ size: Math.min(SIZE_COUNT - 1, Math.max(0, size + (event.key === "]" ? 1 : -1))) });
+      const change = event.key === "]" ? 1 : -1;
+      if (tool === "erase") resizeEraser(stepOf(eraser + change, ERASER_RADII.length));
+      else restyle({ size: stepOf(size + change, SIZE_COUNT) });
       return;
     }
     const key = surfaceShortcutKey(event);
@@ -1490,7 +1518,7 @@ export function AnnotationSurface({
 
   const cursor =
     tool === "erase"
-      ? eraserCursor(ERASER_RADII[size]!)
+      ? eraserCursor(ERASER_RADII[eraser]!)
       : over
         ? over
         : tool === "select"
@@ -1509,6 +1537,7 @@ export function AnnotationSurface({
       shape={shape}
       color={color}
       size={size}
+      eraser={eraser}
       canComment={!!destination}
       canUndo={history.past.length > 0 || !!editing}
       canRedo={history.future.length > 0}
@@ -1521,6 +1550,7 @@ export function AnnotationSurface({
       }}
       onColor={(next) => restyle({ color: next })}
       onSize={(next) => restyle({ size: next })}
+      onEraser={resizeEraser}
       onStyleClosed={() => {
         restyling.current = null;
         if (!editing) focusSurface();
@@ -1555,7 +1585,10 @@ export function AnnotationSurface({
         onLostPointerCapture={(event) => {
           if (event.target === event.currentTarget) release(event, false);
         }}
-        onPointerLeave={() => setHovered(null)}
+        onPointerLeave={() => {
+          setHovered(null);
+          setPointed(null);
+        }}
         onDoubleClick={(event) => {
           const hit = markAt(toView(event));
           if (tool === "select" && hit?.kind === "text") openText(hit);
@@ -1600,10 +1633,11 @@ export function AnnotationSurface({
           : null}
         {hovered && !comment ? (
           <div
-            className="pointer-events-none absolute rounded-sm"
+            className="pointer-events-none absolute"
             style={{
               ...placed(hovered.frame, hovered.box),
-              boxShadow: outlineShadow("var(--ring)"),
+              borderRadius: COMMENT_RADIUS,
+              boxShadow: outlineShadow(COMMENT_COLOR),
             }}
           />
         ) : null}
@@ -1611,11 +1645,12 @@ export function AnnotationSurface({
           // Forced colors drop the shadows and paint the transparent outline in a system color.
           <div
             ref={regionRef}
-            className="pointer-events-none absolute rounded-md outline-2 outline-transparent outline-solid"
+            className="pointer-events-none absolute outline-2 outline-transparent outline-solid"
             style={{
               ...placed(comment.frame, comment.box),
+              borderRadius: COMMENT_RADIUS,
               // The rest of the content steps back while the region is chosen.
-              boxShadow: `${outlineShadow("var(--foreground)")}, 0 0 0 9999px color-mix(in srgb, var(--background) 45%, transparent)`,
+              boxShadow: `${outlineShadow(COMMENT_COLOR)}, 0 0 0 9999px color-mix(in srgb, var(--background) 45%, transparent)`,
             }}
           />
         ) : null}
