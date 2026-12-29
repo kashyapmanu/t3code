@@ -336,7 +336,13 @@ export function AnnotationSurface({
   const [style, setStyle] = useLocalStorage("t3code.annotationStyle", DEFAULT_STYLE, StyleSchema);
   const [live, setLive] = useState<ReadonlyArray<Mark> | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [editing, setEditing] = useState<{ mark: TextMark; isNew: boolean } | null>(null);
+  const [editing, setEditing] = useState<{
+    /** As it shows, moved and shrunk to stay in view. */
+    mark: TextMark;
+    /** Where and how large it was meant to be, which it returns to once the text fits again. */
+    base: TextMark;
+    isNew: boolean;
+  } | null>(null);
   const [comment, setComment] = useState<CommentDraft | null>(null);
   const drafted = useComposerDraftStore((store) =>
     destination ? store.getComposerDraft(destination.target)?.previewAnnotations : undefined,
@@ -443,8 +449,10 @@ export function AnnotationSurface({
   const keepDrawing = (marks: ReadonlyArray<Mark>, added = sent, places = pins) =>
     writeDrawing(draftKey, { marks, sent: added, pins: places });
   /** Keeps a label that is still being typed with the drawing, however the tools get closed. */
-  const editText = (mark: TextMark, isNew: boolean) => {
-    setEditing({ mark, isNew });
+  const openText = (mark: TextMark, isNew = false) => setEditing({ mark, base: mark, isNew });
+  const editText = (base: TextMark, isNew: boolean) => {
+    const mark = fitted(base);
+    setEditing({ mark, base, isNew });
     const others = historyRef.current.marks.filter(({ id }) => id !== mark.id);
     keepDrawing(mark.text.trim() ? [...others, mark] : others);
   };
@@ -517,8 +525,8 @@ export function AnnotationSurface({
   /** Restyles what is selected or being typed. Dragging through shades is one step to undo. */
   const restyle = (change: { color?: string; size?: number }) => {
     setStyle((current) => ({ ...current, ...change }));
-    const styled = (mark: Mark) => {
-      const next = restyleMark(mark, {
+    const styled = (mark: Mark) =>
+      restyleMark(mark, {
         ...(change.color ? { color: change.color } : {}),
         ...(change.size === undefined
           ? {}
@@ -528,12 +536,8 @@ export function AnnotationSurface({
                 (mark.kind === "highlight" ? HIGHLIGHT_WIDTHS : PEN_WIDTHS)[change.size]! * scale,
             }),
       });
-      return next.kind === "text" && change.size !== undefined
-        ? withText(next, next.text, 0)
-        : next;
-    };
     if (editing) {
-      setEditing({ ...editing, mark: styled(editing.mark) as TextMark });
+      editText(styled(editing.base) as TextMark, editing.isNew);
       return;
     }
     if (!selected) {
@@ -543,7 +547,13 @@ export function AnnotationSurface({
     }
     const step = `${selected.id}:${change.color ? "color" : "size"}`;
     const { marks, past } = historyRef.current;
-    const next = marks.map((mark) => (mark.id === selected.id ? styled(mark) : mark));
+    // Each size in a row starts from the first, so trying a large one leaves a label where it was.
+    const from = (restyling.current === step && past.at(-1)) || marks;
+    const next = from.map((mark) => {
+      if (mark.id !== selected.id) return mark;
+      const restyled = styled(mark);
+      return restyled.kind === "text" && change.size !== undefined ? fitted(restyled) : restyled;
+    });
     if (restyling.current === step) write({ past, marks: next, future: [] });
     else commit(next);
     restyling.current = step;
@@ -601,15 +611,15 @@ export function AnnotationSurface({
   };
 
   /** A label that grows past an edge moves back, and one taller than the view gets smaller. */
-  const withText = (mark: TextMark, text: string, typedHeight: number): TextMark => {
-    const sized = (size: number): TextMark => ({ ...mark, text, size });
+  const fitted = (mark: TextMark): TextMark => {
+    const sized = (size: number): TextMark => ({ ...mark, size });
     let next = sized(mark.size);
     // Smaller letters also wrap less, so a step at a time finds the largest that fit.
     while (layoutText(next).height > view.height && next.size > MIN_TEXT_SIZE)
       next = sized(Math.max(MIN_TEXT_SIZE, next.size * 0.95));
     const { x, y } = originOf(mark.frame);
     const typed = layoutText(next);
-    const lowest = view.height - Math.max(typed.height, typedHeight * scale) - y;
+    const lowest = view.height - typed.height - y;
     const rightmost = view.width - typed.width - TEXT_MARGIN * scale - x;
     return {
       ...next,
@@ -654,7 +664,7 @@ export function AnnotationSurface({
       ),
     };
     setSelectedId(null);
-    setEditing({ mark, isNew: true });
+    openText(mark, true);
   };
 
   /** Follows the pointer. Everything is in the pressed frame's units, so a scroll midway is fine. */
@@ -845,8 +855,7 @@ export function AnnotationSurface({
       return;
     }
     if (gesture.kind === "move" && !gesture.moved) {
-      if (tool === "text" && gesture.mark.kind === "text")
-        setEditing({ mark: gesture.mark, isNew: false });
+      if (tool === "text" && gesture.mark.kind === "text") openText(gesture.mark);
       return;
     }
     if (gesture.kind === "shape") {
@@ -1360,7 +1369,7 @@ export function AnnotationSurface({
     ) {
       handled();
       if (comment) setComment({ ...comment, open: true });
-      else if (selected?.kind === "text") setEditing({ mark: selected, isNew: false });
+      else if (selected?.kind === "text") openText(selected);
       else void done();
       return;
     }
@@ -1499,7 +1508,7 @@ export function AnnotationSurface({
         onPointerLeave={() => setHovered(null)}
         onDoubleClick={(event) => {
           const hit = markAt(toView(event));
-          if (tool === "select" && hit?.kind === "text") setEditing({ mark: hit, isNew: false });
+          if (tool === "select" && hit?.kind === "text") openText(hit);
         }}
       >
         {target.marksOnly ? (
@@ -1637,10 +1646,7 @@ export function AnnotationSurface({
               );
             }}
             onChange={(event) =>
-              editText(
-                withText(editing.mark, event.target.value, event.target.scrollHeight),
-                editing.isNew,
-              )
+              editText({ ...editing.base, text: event.target.value }, editing.isNew)
             }
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
