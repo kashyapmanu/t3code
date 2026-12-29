@@ -21,7 +21,10 @@ export type LineMark = MarkStyle & {
   readonly from: Point;
   readonly to: Point;
 };
-export type BoxMark = MarkStyle & { readonly kind: "rect" | "ellipse"; readonly box: Rect };
+export type BoxMark = MarkStyle & {
+  readonly kind: "rect" | "ellipse" | "cover";
+  readonly box: Rect;
+};
 export type TextMark = MarkStyle & {
   readonly kind: "text";
   readonly text: string;
@@ -138,6 +141,9 @@ function linePath(mark: LineMark): string {
 
 function boxPath({ kind, box, width: stroke }: BoxMark): string {
   const { x, y, width, height } = box;
+  // Square corners, so nothing shows past them.
+  if (kind === "cover")
+    return `M${round(x)} ${round(y)}h${round(width)}v${round(height)}h${round(-width)}Z`;
   if (kind === "ellipse") {
     const rx = width / 2;
     const ry = height / 2;
@@ -206,7 +212,9 @@ export function markBounds(mark: Mark): Rect {
       ? textOutlineWidth(mark.size)
       : mark.kind === "arrow"
         ? mark.width * 2.5
-        : mark.width / 2;
+        : mark.kind === "cover"
+          ? 0
+          : mark.width / 2;
   return {
     x: box.x - pad,
     y: box.y - pad,
@@ -228,7 +236,7 @@ function outline(mark: Exclude<Mark, TextMark>): ReadonlyArray<Point> {
   if ("points" in mark) return mark.points;
   if ("from" in mark) return [mark.from, mark.to];
   const { x, y, width, height } = mark.box;
-  if (mark.kind === "rect")
+  if (mark.kind !== "ellipse")
     return [
       { x, y },
       { x: x + width, y },
@@ -247,7 +255,7 @@ function outline(mark: Exclude<Mark, TextMark>): ReadonlyArray<Point> {
 
 export function hitsMark(mark: Mark, point: Point, margin: number): boolean {
   if (!insideRect(point, markBounds(mark), margin)) return false;
-  if (mark.kind === "text") return true;
+  if (mark.kind === "text" || mark.kind === "cover") return true;
   const reach = mark.width / 2 + margin;
   const points = outline(mark);
   if (points.length === 1)
@@ -266,7 +274,7 @@ export function moveMark(mark: Mark, dx: number, dy: number): Mark {
   return { ...mark, from: move(mark.from), to: move(mark.to) };
 }
 
-export type Handle = "from" | "to" | "nw" | "ne" | "sw" | "se";
+export type Handle = "from" | "to" | "nw" | "ne" | "sw" | "se" | "e" | "w";
 
 export function markHandles(mark: Mark): ReadonlyArray<Point & { readonly handle: Handle }> {
   if ("from" in mark)
@@ -280,6 +288,13 @@ export function markHandles(mark: Mark): ReadonlyArray<Point & { readonly handle
     { x: x + width, y, handle: "ne" },
     { x, y: y + height, handle: "sw" },
     { x: x + width, y: y + height, handle: "se" },
+    // The sides of a label set where its lines break.
+    ...(mark.kind === "text"
+      ? ([
+          { x, y: y + height / 2, handle: "w" },
+          { x: x + width, y: y + height / 2, handle: "e" },
+        ] as const)
+      : []),
   ];
 }
 
@@ -287,7 +302,7 @@ export function markHandles(mark: Mark): ReadonlyArray<Point & { readonly handle
 export function constrain(from: Point, to: Point, kind: ShapeKind | "pen"): Point {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  if (kind === "rect" || kind === "ellipse") {
+  if (kind === "rect" || kind === "ellipse" || kind === "cover") {
     const side = Math.max(Math.abs(dx), Math.abs(dy));
     return { x: from.x + (dx < 0 ? -side : side), y: from.y + (dy < 0 ? -side : side) };
   }
@@ -306,6 +321,15 @@ export function resizeMark(mark: Mark, handle: Handle, to: Point, even: boolean)
   }
   if (handle === "from" || handle === "to") return mark;
   const box = markBox(mark);
+  if (handle === "e" || handle === "w") {
+    if (mark.kind !== "text") return mark;
+    const right = box.x + box.width;
+    const maxWidth = Math.max(mark.size * 2, handle === "e" ? to.x - box.x : right - to.x);
+    const wrapped = { ...mark, maxWidth };
+    return handle === "e"
+      ? wrapped
+      : { ...wrapped, at: { ...mark.at, x: right - layoutText(wrapped).width } };
+  }
   const fixed = {
     x: handle === "nw" || handle === "sw" ? box.x + box.width : box.x,
     y: handle === "nw" || handle === "ne" ? box.y + box.height : box.y,
@@ -424,10 +448,17 @@ export function paintSpecs(context: Paint, specs: ReadonlyArray<MarkSpec>) {
   context.lineJoin = "round";
   for (const spec of specs) {
     if ("path" in spec) {
+      const path = new Path2D(spec.path);
+      if (spec.fill) {
+        context.fillStyle = spec.color;
+        // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas, not an array
+        context.fill(path);
+        continue;
+      }
       context.globalAlpha = spec.opacity;
       context.strokeStyle = spec.color;
       context.lineWidth = spec.width;
-      context.stroke(new Path2D(spec.path));
+      context.stroke(path);
       context.globalAlpha = 1;
       continue;
     }
@@ -449,6 +480,7 @@ export type MarkSpec = { readonly id: string; readonly frame: string; readonly c
       readonly path: string;
       readonly width: number;
       readonly opacity: number;
+      readonly fill?: boolean;
     }
   | {
       readonly lines: ReadonlyArray<{ readonly text: string } & Point>;
@@ -484,6 +516,7 @@ export function markSpec(mark: Mark): MarkSpec {
       path: markPath(mark),
       width: mark.width,
       opacity: mark.kind === "highlight" ? HIGHLIGHT_OPACITY : 1,
+      ...(mark.kind === "cover" ? { fill: true, width: 0 } : {}),
     };
   }
   specs.set(mark, spec);
@@ -498,6 +531,17 @@ export interface Region {
 
 const REGION_INK = "#191919";
 const REGION_HALO = "#ffffff";
+
+/** On the corner, clear of what is inside, unless the content ends there. */
+const pinCenter = (box: Rect, scale: number, half = 9 * scale): Point => ({
+  x: Math.max(half + 2 * scale, box.x),
+  y: Math.max(11 * scale, box.y),
+});
+
+export function hitsPin({ box }: Region, point: Point, scale: number) {
+  const { x, y } = pinCenter(box, scale);
+  return Math.hypot(point.x - x, point.y - y) <= 14 * scale;
+}
 
 /** The outline of a commented region, with its number once the comment is saved. */
 export function regionSpecs(
@@ -519,11 +563,7 @@ export function regionSpecs(
     9 * scale,
     (measure(size)?.measureText(text).width ?? size) / 2 + 5 * scale,
   );
-  // On the corner, clear of what is inside, unless the content ends there.
-  const center = {
-    x: Math.max(half + 2 * scale, box.x),
-    y: Math.max(11 * scale, box.y),
-  };
+  const center = pinCenter(box, scale, half);
   const pill = `M${round(center.x - half + 9 * scale)} ${round(center.y)}H${round(center.x + half - 9 * scale + 0.01)}`;
   return [
     ...outline,

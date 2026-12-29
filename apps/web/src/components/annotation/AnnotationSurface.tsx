@@ -16,6 +16,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { splitRegionComment } from "~/lib/composerContextRecords";
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { observeResize } from "~/lib/observeResize";
@@ -47,6 +50,7 @@ import {
   constrain,
   eraseMarks,
   hitsMark,
+  hitsPin,
   layoutText,
   markBounds,
   markBox,
@@ -64,6 +68,7 @@ import {
   textOutlineWidth,
   type Handle,
   type InkMark,
+  type BoxMark,
   type Mark,
   type MarkSpec,
   type Point,
@@ -112,13 +117,24 @@ interface History {
 let lastMarkId = 0;
 const nextMarkId = () => (lastMarkId += 1);
 
-// Closing the tools never throws a drawing away: it is back when the same thing is annotated again.
-const unsentDrawings = new Map<string, ReadonlyArray<Mark>>();
+// Closing the tools never throws a drawing away: it is back when the same thing is annotated again,
+// until the message with its picture is sent.
+const drawings = new Map<
+  string,
+  { readonly marks: ReadonlyArray<Mark>; readonly sent: ReadonlyMap<Mark, string> }
+>();
 
 type Gesture =
   | { readonly kind: "ink"; mark: InkMark; readonly start: Point }
   | { readonly kind: "shape"; readonly shape: ShapeKind; readonly start: Point; mark: Mark | null }
-  | { readonly kind: "move"; readonly mark: Mark; readonly start: Point; moved: boolean }
+  | {
+      readonly kind: "move";
+      readonly mark: Mark;
+      /** Leaves the original where it is and moves a copy. */
+      readonly copies: boolean;
+      readonly start: Point;
+      moved: boolean;
+    }
   | { readonly kind: "resize"; readonly mark: Mark; readonly handle: Handle; readonly grab: Point }
   | { readonly kind: "erase"; last: Point }
   | { readonly kind: "place-text" }
@@ -145,8 +161,13 @@ interface Press {
 type MarkPart = Target & { readonly mark: Mark };
 const partOf = (mark: Mark): MarkPart => ({ mark, frame: mark.frame, box: markBounds(mark) });
 
+/** Where the comments in the chat's draft were made. The draft says which of them still exist. */
+const savedRegions = new Map<string, Region & { readonly drawing: string }>();
+
 interface CommentDraft extends Region {
   readonly id: string;
+  /** Set while a comment that is already in the draft is open again. */
+  readonly saved?: PreviewAnnotationPayload;
   readonly label: string | null;
   readonly open: boolean;
 }
@@ -213,6 +234,12 @@ function eraserCursor(radius: number) {
   return `url("data:image/svg+xml,${encodeURIComponent(circle)}") ${size / 2} ${size / 2}, crosshair`;
 }
 
+/** On the end of a line, but a little outside of a box. */
+const handleOffset = (at: number, length: number, isLine: boolean) => {
+  const share = length ? at / length : 0;
+  return `calc(${share * 100}% + ${isLine ? 0 : (share - 0.5) * 12}px)`;
+};
+
 const HANDLE_CURSORS: Readonly<Record<Handle, string>> = {
   from: "grab",
   to: "grab",
@@ -220,6 +247,8 @@ const HANDLE_CURSORS: Readonly<Record<Handle, string>> = {
   se: "nwse-resize",
   ne: "nesw-resize",
   sw: "nesw-resize",
+  e: "ew-resize",
+  w: "ew-resize",
 };
 
 /**
@@ -292,19 +321,36 @@ export function AnnotationSurface({
   const [ink, setInk] = useState<(typeof INK_TOOLS)[number]>("pen");
   const [shape, setShape] = useState<(typeof SHAPE_TOOLS)[number]>("arrow");
   const [style, setStyle] = useLocalStorage("t3code.annotationStyle", DEFAULT_STYLE, StyleSchema);
-  const [history, setHistory] = useState<History>(() => ({
-    past: [],
-    marks: unsentDrawings.get(draftKey) ?? [],
-    future: [],
-  }));
   const [live, setLive] = useState<ReadonlyArray<Mark> | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [editing, setEditing] = useState<{ mark: TextMark; isNew: boolean } | null>(null);
   const [comment, setComment] = useState<CommentDraft | null>(null);
-  const [comments, setComments] = useState<ReadonlyArray<Region>>([]);
-  const [sent, setSent] = useState<ReadonlySet<Mark>>(() => new Set());
+  const drafted = useComposerDraftStore((store) =>
+    destination ? store.getComposerDraft(destination.target)?.previewAnnotations : undefined,
+  );
+  const comments = (drafted ?? []).flatMap((annotation) => {
+    const region = savedRegions.get(annotation.id);
+    return region?.drawing === draftKey ? [{ ...region, annotation }] : [];
+  });
+  // The marks already in the chat, each with the annotation whose picture shows it.
+  const [sent, setSent] = useState<ReadonlyMap<Mark, string>>(
+    () =>
+      new Map(
+        [...(drawings.get(draftKey)?.sent ?? [])].filter(([, id]) =>
+          drafted?.some((annotation) => annotation.id === id),
+        ),
+      ),
+  );
+  const [history, setHistory] = useState<History>(() => {
+    const kept = drawings.get(draftKey);
+    return {
+      past: [],
+      marks: kept?.marks.filter((mark) => sent.has(mark) || !kept.sent.has(mark)) ?? [],
+      future: [],
+    };
+  });
   const [hovered, setHovered] = useState<Region | null>(null);
-  const [overMark, setOverMark] = useState(false);
+  const [over, setOver] = useState<"move" | "copy" | "pointer" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"drawing" | "comment" | null>(null);
   const [voiceSetup, setVoiceSetup] = useState(false);
@@ -328,7 +374,11 @@ export function AnnotationSurface({
   const adds = !target.save && !!destination && history.marks.some((mark) => !sent.has(mark));
   const specs: ReadonlyArray<MarkSpec> = [
     ...shown.map(markSpec),
-    ...comments.flatMap((region, index) => regionSpecs(region, `c${index}`, scale, index + 1)),
+    ...comments.flatMap((region, index) =>
+      region.annotation.id === comment?.id
+        ? []
+        : regionSpecs(region, `c${index}`, scale, index + 1),
+    ),
   ];
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- draws the marks inside the web page, which React does not render
@@ -384,22 +434,21 @@ export function AnnotationSurface({
     };
   };
 
-  const keepUnsent = (marks: ReadonlyArray<Mark>, added: ReadonlySet<Mark>) => {
-    const unsent = marks.filter((mark) => !added.has(mark));
-    if (unsent.length > 0) unsentDrawings.set(draftKey, unsent);
-    else unsentDrawings.delete(draftKey);
+  const keepDrawing = (marks: ReadonlyArray<Mark>, added: ReadonlyMap<Mark, string>) => {
+    if (marks.length > 0) drawings.set(draftKey, { marks, sent: added });
+    else drawings.delete(draftKey);
   };
   /** Keeps a label that is still being typed with the drawing, however the tools get closed. */
   const editText = (mark: TextMark, isNew: boolean) => {
     setEditing({ mark, isNew });
     const others = historyRef.current.marks.filter(({ id }) => id !== mark.id);
-    keepUnsent(mark.text.trim() ? [...others, mark] : others, sent);
+    keepDrawing(mark.text.trim() ? [...others, mark] : others, sent);
   };
   const write = (next: History) => {
     historyRef.current = next;
     setHistory(next);
     setFailed(null);
-    keepUnsent(next.marks, sent);
+    keepDrawing(next.marks, sent);
   };
   const commit = (marks: ReadonlyArray<Mark>) => {
     restyling.current = null;
@@ -416,7 +465,7 @@ export function AnnotationSurface({
     const { marks } = historyRef.current;
     const text = mark.text.replace(/\s+$/, "");
     if (!text) {
-      keepUnsent(marks, sent);
+      keepDrawing(marks, sent);
       if (!isNew) commit(marks.filter((candidate) => candidate.id !== mark.id));
       setSelectedId(null);
       return false;
@@ -453,7 +502,7 @@ export function AnnotationSurface({
     finishText();
     setTool(next);
     setHovered(null);
-    setOverMark(false);
+    setOver(null);
     if (next !== "select") setSelectedId(null);
     if (next !== "comment" && !comment?.open) setComment(null);
     if (next === "pen" || next === "highlight") setInk(next);
@@ -492,6 +541,16 @@ export function AnnotationSurface({
     restyling.current = step;
   };
 
+  const removeComment = (id: string) => {
+    if (!destination) return;
+    useComposerDraftStore.getState().removePreviewAnnotation(destination.target, id);
+    savedRegions.delete(id);
+    // What only that picture showed is not in the chat any more.
+    settle(new Map([...sent].filter(([, picture]) => picture !== id)));
+    setComment(null);
+    focusSurface();
+  };
+
   const removeSelected = () => {
     commit(historyRef.current.marks.filter((mark) => mark.id !== selectedId));
     setSelectedId(null);
@@ -503,6 +562,28 @@ export function AnnotationSurface({
         showsAt(mark.frame, point) &&
         hitsMark(mark, toFrame(point, mark.frame), HIT_MARGIN * scale),
     ) ?? null;
+
+  /** The comment whose number is at a point, for the tools that do not draw there. */
+  const pinAt = (point: Point) =>
+    comment || (tool !== "comment" && tool !== "select")
+      ? undefined
+      : comments.findLast(
+          (region) =>
+            showsAt(region.frame, point) && hitsPin(region, toFrame(point, region.frame), scale),
+        );
+
+  const overlaps = (mark: BoxMark, region: Region) => {
+    const from = originOf(mark.frame);
+    const to = originOf(region.frame);
+    const x = mark.box.x + from.x - to.x - region.box.x;
+    const y = mark.box.y + from.y - to.y - region.box.y;
+    return (
+      x < region.box.width &&
+      y < region.box.height &&
+      x + mark.box.width > 0 &&
+      y + mark.box.height > 0
+    );
+  };
 
   /** A label that grows past the bottom moves up, so what is typed stays in view. */
   const withText = (mark: TextMark, text: string, typedHeight: number): TextMark => {
@@ -570,7 +651,7 @@ export function AnnotationSurface({
           width: PEN_WIDTHS[size]! * scale,
         };
         gesture.mark =
-          shape === "rect" || shape === "ellipse"
+          shape === "rect" || shape === "ellipse" || shape === "cover"
             ? { ...base, kind: shape, box: boxBetween(start, to) }
             : { ...base, kind: shape, from: start, to };
         press.marks = [...marks, gesture.mark];
@@ -593,9 +674,10 @@ export function AnnotationSurface({
           dx = Math.min(view.width - x, Math.max(-x, dx));
           dy = Math.min(view.height - y, Math.max(-y, dy));
         }
-        press.marks = marks.map((mark) =>
-          mark.id === gesture.mark.id ? moveMark(gesture.mark, dx, dy) : mark,
-        );
+        const moved = moveMark(gesture.mark, dx, dy);
+        press.marks = gesture.copies
+          ? [...marks, moved]
+          : marks.map((mark) => (mark.id === moved.id ? moved : mark));
         break;
       }
       case "resize": {
@@ -760,6 +842,21 @@ export function AnnotationSurface({
         return;
       }
     }
+    const pin = pinAt(point);
+    if (pin) {
+      event.preventDefault();
+      setSelectedId(null);
+      setHovered(null);
+      setComment({
+        id: pin.annotation.id,
+        saved: pin.annotation,
+        open: true,
+        frame: pin.frame,
+        box: pin.box,
+        label: null,
+      });
+      return;
+    }
     if (!comment?.open) focusSurface();
     const hit =
       tool === "comment" || tool === "erase" || tool === "pen" || tool === "highlight"
@@ -769,10 +866,17 @@ export function AnnotationSurface({
       hit &&
       (tool === "select" || hit.id === selectedId || (tool === "text" && hit.kind === "text"));
     if (hit && grabs) {
-      setSelectedId(hit.id);
+      const mark = event.altKey ? { ...hit, id: nextMarkId() } : hit;
+      setSelectedId(mark.id);
       press(
         event,
-        { kind: "move", mark: hit, start: toFrame(point, hit.frame), moved: false },
+        {
+          kind: "move",
+          mark,
+          copies: mark !== hit,
+          start: toFrame(point, hit.frame),
+          moved: false,
+        },
         hit.frame,
       );
       return;
@@ -804,7 +908,13 @@ export function AnnotationSurface({
     }
     if (event.pointerType === "touch" || busy) return;
     const point = toView(event);
+    if (pinAt(point)) {
+      setOver("pointer");
+      setHovered(null);
+      return;
+    }
     if (tool === "comment") {
+      setOver(null);
       if (!page || comment || locating.current) return;
       locating.current = true;
       void page.locate(point).then((spot) => {
@@ -827,9 +937,13 @@ export function AnnotationSurface({
       return;
     }
     const hit = tool === "erase" || tool === "pen" || tool === "highlight" ? null : markAt(point);
-    setOverMark(
-      !!hit &&
-        (tool === "select" || hit.id === selectedId || (tool === "text" && hit.kind === "text")),
+    setOver(
+      hit &&
+        (tool === "select" || hit.id === selectedId || (tool === "text" && hit.kind === "text"))
+        ? event.altKey
+          ? "copy"
+          : "move"
+        : null,
     );
   };
 
@@ -860,7 +974,11 @@ export function AnnotationSurface({
     text: string,
     send: boolean,
     parts: ReadonlyArray<MarkPart>,
-  ): Promise<{ shown: ReadonlyArray<Mark>; left: ReadonlyArray<MarkPart> } | null> => {
+  ): Promise<{
+    id: string;
+    shown: ReadonlyArray<Mark>;
+    left: ReadonlyArray<MarkPart>;
+  } | null> => {
     if (!destination) return null;
     const { marks } = historyRef.current;
     let shown = marks;
@@ -887,7 +1005,10 @@ export function AnnotationSurface({
       left = region ? [] : (shot.left as ReadonlyArray<MarkPart>);
       rect = shot.region ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
       where = [
-        region?.label,
+        // The name of an element can be the very text a cover hides.
+        region && !marks.some((mark) => mark.kind === "cover" && overlaps(mark, region))
+          ? region.label
+          : null,
         shot.note,
         shot.left.length > 0 &&
           (region ? "the region continues beyond it" : "continues in the next picture"),
@@ -940,16 +1061,36 @@ export function AnnotationSurface({
       },
       { onSend: send ? destination.onSend : undefined, keepFocus: region !== null },
     );
-    return stored ? { shown, left } : null;
+    return stored ? { id, shown, left } : null;
   };
 
-  const settle = (added: ReadonlySet<Mark>) => {
+  const settle = (added: ReadonlyMap<Mark, string>) => {
     setSent(added);
-    keepUnsent(historyRef.current.marks, added);
+    keepDrawing(historyRef.current.marks, added);
   };
 
   const saveComment = async (text: string, send: boolean) => {
     if (!comment || busy) return;
+    if (comment.saved && destination) {
+      const { id } = comment.saved;
+      const store = useComposerDraftStore.getState();
+      store.setPreviewAnnotations(
+        destination.target,
+        (drafted ?? []).map((annotation) =>
+          annotation.id === id
+            ? {
+                ...annotation,
+                comment: [text.trim(), splitRegionComment(annotation).location]
+                  .filter(Boolean)
+                  .join("\n"),
+              }
+            : annotation,
+        ),
+      );
+      setComment(null);
+      focusSurface();
+      return;
+    }
     setBusy(true);
     setFailed(null);
     onSavingChange?.(true);
@@ -960,9 +1101,10 @@ export function AnnotationSurface({
       setFailed("comment");
       return;
     }
-    setComments((current) => [...current, { frame: comment.frame, box: comment.box }]);
+    savedRegions.set(comment.id, { frame: comment.frame, box: comment.box, drawing: draftKey });
     setComment(null);
-    if (!target.save) settle(new Set([...sent, ...stored.shown]));
+    if (!target.save)
+      settle(new Map([...stored.shown.map((mark) => [mark, stored.id] as const), ...sent]));
     focusSurface();
   };
 
@@ -989,19 +1131,26 @@ export function AnnotationSurface({
         ).catch(() => null));
       const edited = flat ? await target.save(flat).catch(() => null) : null;
       if (edited) {
-        unsentDrawings.delete(draftKey);
+        drawings.delete(draftKey);
         return onSaved?.(edited);
       }
     } else {
       // One picture holds only so much of a long page, so the rest goes in the next.
       let parts = marks.filter((mark) => !sent.has(mark)).map(partOf);
+      let added = sent;
       while (parts.length > 0) {
         const result = await deliver(null, "", false, parts).catch(() => null);
-        const left = result?.left.filter(({ mark }) => !result.shown.includes(mark));
-        if (!left || (left.length === parts.length && left.every((part) => parts.includes(part))))
-          break;
+        if (!result) break;
+        const left = result.left.filter(({ mark }) => !result.shown.includes(mark));
+        if (left.length === parts.length && left.every((part) => parts.includes(part))) break;
         parts = left;
-        settle(new Set(marks.filter((mark) => !left.some((part) => part.mark === mark))));
+        const before = added;
+        added = new Map(
+          marks
+            .filter((mark) => !left.some((part) => part.mark === mark))
+            .map((mark) => [mark, before.get(mark) ?? result.id]),
+        );
+        settle(added);
       }
       if (parts.length === 0) return onAdded();
     }
@@ -1182,8 +1331,8 @@ export function AnnotationSurface({
   const cursor =
     tool === "erase"
       ? eraserCursor(ERASER_RADII[size]!)
-      : overMark
-        ? "move"
+      : over
+        ? over
         : tool === "select"
           ? "default"
           : tool === "text"
@@ -1219,6 +1368,13 @@ export function AnnotationSurface({
       }}
       onUndo={() => step("undo")}
       onRedo={() => step("redo")}
+      removes={selected ? "mark" : history.marks.length > 0 || editing ? "drawing" : null}
+      onRemove={() => {
+        finishText();
+        if (selected) removeSelected();
+        else commit([]);
+        focusSurface();
+      }}
       onDone={() => void done()}
       onClose={onExit}
     />
@@ -1320,12 +1476,8 @@ export function AnnotationSurface({
                   className="pointer-events-auto absolute grid size-5 -translate-1/2 place-items-center"
                   style={{
                     cursor: HANDLE_CURSORS[handle],
-                    left: isLine
-                      ? `calc(${selectedBox.width ? (x - selectedBox.x) / selectedBox.width : 0} * 100%)`
-                      : `calc(${x > selectedBox.x ? 100 : 0}% + ${x > selectedBox.x ? 6 : -6}px)`,
-                    top: isLine
-                      ? `calc(${selectedBox.height ? (y - selectedBox.y) / selectedBox.height : 0} * 100%)`
-                      : `calc(${y > selectedBox.y ? 100 : 0}% + ${y > selectedBox.y ? 6 : -6}px)`,
+                    left: handleOffset(x - selectedBox.x, selectedBox.width, isLine),
+                    top: handleOffset(y - selectedBox.y, selectedBox.height, isLine),
                   }}
                   onPointerDown={(event) => {
                     if (busy || event.button !== 0 || pressRef.current) return;
@@ -1413,14 +1565,15 @@ export function AnnotationSurface({
                 regionId: comment.id,
                 environmentId: destination.environmentId,
                 projectId: destination.projectId,
-                comment: "",
+                comment: comment.saved ? splitRegionComment(comment.saved).text : "",
               }}
+              onRemove={comment.saved ? () => removeComment(comment.id) : undefined}
               inputRef={commentInputRef}
               onSubmit={(text) => {
                 void saveComment(text, false);
                 return true;
               }}
-              {...(destination.onSend
+              {...(destination.onSend && !comment.saved
                 ? {
                     onSubmitAndSend: (text: string) => {
                       void saveComment(text, true);

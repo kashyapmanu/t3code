@@ -10,9 +10,11 @@ import {
   PencilIcon,
   Redo2Icon,
   SquareIcon,
+  Trash2Icon,
   TypeIcon,
   Undo2Icon,
   XIcon,
+  createLucideIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -38,12 +40,21 @@ export const TOOL_KEYS: Readonly<Record<AnnotationTool, ReadonlyArray<string>>> 
   line: ["l"],
   rect: ["r"],
   ellipse: ["o"],
+  cover: ["b"],
   text: ["t"],
   erase: ["e"],
 };
 
 export const INK_TOOLS = ["pen", "highlight"] as const;
-export const SHAPE_TOOLS = ["arrow", "line", "rect", "ellipse"] as const;
+export const SHAPE_TOOLS = ["arrow", "line", "rect", "ellipse", "cover"] as const;
+
+/** What a cover leaves behind: a solid box. */
+const SolidSquareIcon = createLucideIcon("square-solid", [
+  [
+    "rect",
+    { x: "3", y: "3", width: "18", height: "18", rx: "2", fill: "currentColor", key: "box" },
+  ],
+]);
 
 const TOOL_ICONS: Readonly<Record<AnnotationTool, LucideIcon>> = {
   select: MousePointer2Icon,
@@ -54,6 +65,7 @@ const TOOL_ICONS: Readonly<Record<AnnotationTool, LucideIcon>> = {
   line: MinusIcon,
   rect: SquareIcon,
   ellipse: CircleIcon,
+  cover: SolidSquareIcon,
   text: TypeIcon,
   erase: EraserIcon,
 };
@@ -85,6 +97,7 @@ function useToolLabels(): Readonly<Record<AnnotationTool, string>> {
     line: gt`Line (${{ key: key("line") }})`,
     rect: gt`Rectangle (${{ key: key("rect") }})`,
     ellipse: gt`Ellipse (${{ key: key("ellipse") }})`,
+    cover: gt`Cover up (${{ key: key("cover") }})`,
     text: gt`Text (${{ key: key("text") }})`,
     erase: gt`Eraser (${{ key: key("erase") }})`,
   };
@@ -289,6 +302,7 @@ export function AnnotationToolbar({
   canComment,
   canUndo,
   canRedo,
+  removes,
   adds,
   busy,
   failed,
@@ -299,6 +313,7 @@ export function AnnotationToolbar({
   onStyleClosed,
   onUndo,
   onRedo,
+  onRemove,
   onDone,
   onClose,
 }: {
@@ -310,6 +325,8 @@ export function AnnotationToolbar({
   readonly canComment: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  /** What the bin takes: the selected mark, or else the whole drawing. */
+  readonly removes: "mark" | "drawing" | null;
   /** Whether finishing puts something new in the chat, which the button then says. */
   readonly adds: boolean;
   readonly busy: boolean;
@@ -322,6 +339,7 @@ export function AnnotationToolbar({
   readonly onStyleClosed: () => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
+  readonly onRemove: () => void;
   readonly onDone: () => void;
   readonly onClose: () => void;
 }) {
@@ -330,6 +348,8 @@ export function AnnotationToolbar({
   const mac = isMacPlatform(navigator.platform);
   const undoLabel = gt`Undo (${{ key: mac ? "⌘Z" : "Ctrl+Z" }})`;
   const redoLabel = gt`Redo (${{ key: mac ? "⇧⌘Z" : "Ctrl+Shift+Z" }})`;
+  const removeLabel =
+    removes === "mark" ? gt`Delete (${{ key: mac ? "⌫" : "Delete" }})` : gt`Clear drawing`;
   const closeLabel = gt`Close (Esc)`;
   const single = (value: "comment" | "select" | "text" | "erase"): ReactNode => {
     const Icon = TOOL_ICONS[value];
@@ -430,7 +450,7 @@ export function AnnotationToolbar({
           >
             <Undo2Icon />
           </SharedTooltipTrigger>
-          <div className="hidden @sm:block">
+          <div className="hidden items-center @sm:flex">
             <SharedTooltipTrigger
               side="bottom"
               label={redoLabel}
@@ -445,6 +465,21 @@ export function AnnotationToolbar({
               }
             >
               <Redo2Icon />
+            </SharedTooltipTrigger>
+            <SharedTooltipTrigger
+              side="bottom"
+              label={removeLabel}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={removeLabel}
+                  disabled={!removes || busy}
+                  onClick={onRemove}
+                />
+              }
+            >
+              <Trash2Icon />
             </SharedTooltipTrigger>
           </div>
         </div>

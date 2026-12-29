@@ -17,9 +17,11 @@ Updates that only keep up with T3 Code don't need an entry.
 - Add arrows, lines, rectangles, ellipses and highlights, then move, resize or recolor them
 - Scroll and zoom a PDF while you draw on it
 - Click anything on a web page, or a line in a PDF, to comment on it
-- Write several comments in a row without losing your drawing
+- Write several comments in a row without losing your drawing, and click a number to change or delete one
+- Cover up what you don't want in the picture with a solid box
 - Choose any color for your marks
-- Text can be edited and moved after you write it
+- Text can be edited, moved and made wider or narrower after you write it
+- Hold Option and drag to copy a mark, and clear the whole drawing with one click
 - The eraser removes just the part of a stroke you rub out
 - The same tools work on images, videos, PDFs, documents and web pages
 - Close the tools and come back later: your drawing is still there

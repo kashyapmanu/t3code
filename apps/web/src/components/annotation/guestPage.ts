@@ -221,6 +221,7 @@ const GUEST_SCRIPT = `(() => {
           node.setAttribute("d", spec.path);
           node.setAttribute("stroke", spec.color);
           node.setAttribute("stroke-width", spec.width);
+          node.setAttribute("fill", spec.fill ? spec.color : "none");
           node.setAttribute("opacity", spec.opacity);
         }
         node.dataset.frame = spec.frame;

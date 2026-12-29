@@ -21,7 +21,7 @@ Configure defaults in **Settings → Browser**:
 
 ## Comment, draw, and record
 
-- **Comment and Annotate**: Click an element or drag over a region to comment on it, or draw on the page with pens, shapes, and text. Marks stay on the page while it scrolls, and everything you mark reaches the composer as chips with a picture. Closing the tools keeps a drawing you have not added yet.
+- **Comment and Annotate**: Click an element or drag over a region to comment on it, or draw on the page with pens, shapes, and text. Marks stay on the page while it scrolls, and everything you mark reaches the composer as chips with a picture. Click a comment's number to change or delete it, and use **Cover up** to hide private details from the picture. Closing the tools keeps your drawing until you send the message.
 - **Screen recordings**: Record browser interactions directly from the tab toolbar. Configure **Browser recording frame rate**, **Show key presses in recordings**, and **Show mouse presses in recordings** in **Settings → Browser**.
 
 ## Agent browser access
