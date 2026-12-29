@@ -656,6 +656,27 @@ export function AnnotationSurface({
     );
   };
 
+  /**
+   * What gets smaller towards a corner beyond an edge would follow it out of view, so it moves in
+   * just enough to show as large a part of itself as before.
+   */
+  const keepShown = (before: Mark, mark: Mark): Mark => {
+    const seen = seenOf(mark.frame);
+    const was = { ...markBox(before), middle: markMiddle(before) };
+    const is = { ...markBox(mark), middle: markMiddle(mark) };
+    const shift = (axis: "x" | "y", side: "width" | "height", start: number, end: number) => {
+      const share = Math.min(1, is[side] / (was[side] || 1));
+      const low = start - Math.max(0, start - was.middle[axis]) * share;
+      const high = end + Math.max(0, was.middle[axis] - end) * share;
+      return Math.max(low, Math.min(high, is.middle[axis])) - is.middle[axis];
+    };
+    return moveMark(
+      mark,
+      shift("x", "width", seen.left, seen.right),
+      shift("y", "height", seen.top, seen.bottom),
+    );
+  };
+
   /** A narrower label has more lines: it moves up to keep them in view, and stops once it is full. */
   const inView = (before: Mark, mark: Mark, handle: Handle): Mark | null => {
     if (mark.kind !== "text" || (handle !== "e" && handle !== "w")) return mark;
@@ -764,7 +785,8 @@ export function AnnotationSurface({
           gesture.handle,
         );
         if (!resized) return;
-        press.marks = marks.map((mark) => (mark.id === resized.id ? resized : mark));
+        const shown = keepShown(gesture.mark, resized);
+        press.marks = marks.map((mark) => (mark.id === shown.id ? shown : mark));
         break;
       }
       case "erase": {
