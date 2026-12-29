@@ -20,8 +20,8 @@ export function RightPanelSheet(props: {
   return (
     <Sheet
       open={open}
-      onOpenChange={(open, eventDetails) => {
-        if (open) return;
+      onOpenChange={(nextOpen, eventDetails) => {
+        if (nextOpen) return;
         // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes.
         if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
           return eventDetails.cancel();

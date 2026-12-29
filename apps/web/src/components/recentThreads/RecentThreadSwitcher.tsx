@@ -16,6 +16,7 @@ import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { SquarePenIcon } from "lucide-react";
 import { use, useId, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -47,6 +48,7 @@ import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { resolveThreadLastVisitedAt, threadShortcutContext } from "../Sidebar.logic";
 import {
+  draftPenClassName,
   RelativeTimeLabel,
   resolveSidebarThreadStatus,
   SidebarProviderStack,
@@ -56,6 +58,7 @@ import {
 import { CommandFooter, CommandListHeading, CommandOverlayPopup } from "../ui/command";
 import { Kbd, KbdGroup } from "../ui/kbd";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { rowEnvironmentLabels } from "../sidebar/sidebarRowLayout";
 import {
   openSwitcher,
   switcherKeyEvent,
@@ -315,9 +318,7 @@ function RecentThreadList(props: {
   const projectLookups = useProjectLookups();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
   const environmentMachineById = useEnvironmentMachines();
-  const environmentLabelById = new Map(
-    useEnvironmentIdentities().map((environment) => [environment.environmentId, environment.label]),
-  );
+  const environmentLabelById = rowEnvironmentLabels(useEnvironmentIdentities());
 
   return (
     <div
@@ -472,9 +473,9 @@ function RecentThreadRow(props: {
               gt({ context: "the thread you are on now" })`Current`
             ) : thread ? (
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-            ) : draftText ? (
-              gt`Unsent draft`
-            ) : null}
+            ) : (
+              <SquarePenIcon className={draftPenClassName} />
+            )}
           </span>
         </span>
         <span className="flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">

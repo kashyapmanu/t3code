@@ -28,7 +28,6 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Si
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
-import type { ProjectIconColor } from "@t3tools/contracts/project";
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockOffIcon,
@@ -44,20 +43,27 @@ import {
   UngroupIcon,
 } from "lucide-react";
 import { cn } from "~/lib/utils";
+import { SIDEBAR_MOTION } from "../Sidebar.fold";
 import { textDirection } from "~/textDirection";
 import { ThreadGroupIcon } from "../ProjectFavicon";
-import { projectIconTintClassName } from "../../projectIconColors";
+import {
+  projectIconTintClassName,
+  projectIconTintStyle,
+  type IconTint,
+} from "../../projectIconColors";
 import {
   animateSidebarLayoutChanges,
   resolveThreadLastVisitedAt,
+  type SidebarDropVerb,
   type SidebarSection,
 } from "../Sidebar.logic";
 import {
   SIDEBAR_GROUP_DRAG_OFFSET,
   SIDEBAR_SORTABLE_DRAG_DISABLED,
   SIDEBAR_SORTABLE_DRAG_ENABLED,
-  SnoozeWakeLabel,
+  SnoozeWake,
   TopStatusIcon,
+  dropVerbBadge,
   resolveThreadStatusPresentation,
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -218,6 +224,17 @@ export function useSidebarOutlines(input: {
         : [...ids, key].slice(-MAX_COLLAPSED_GROUPS),
     );
   };
+  /** Keeps a group open or closed as it was when it moves to another section. */
+  const setGroupCollapsed = (section: SidebarSection, groupId: string, collapsed: boolean) => {
+    const key = collapseKey(section, groupId);
+    const shouldStore = collapsed !== startsCollapsed(section);
+    setStored((ids) => {
+      if (ids.includes(key) === shouldStore) return ids;
+      return shouldStore
+        ? [...ids, key].slice(-MAX_COLLAPSED_GROUPS)
+        : ids.filter((id) => id !== key);
+    });
+  };
   const outlines = sidebarOutlines(
     input.sections,
     new Set(stored),
@@ -237,6 +254,7 @@ export function useSidebarOutlines(input: {
     /** Stable key of the collapsed group set; changes only when a group expands or collapses. */
     collapsedGroupsKey: JSON.stringify(stored),
     toggleGroup,
+    setGroupCollapsed,
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
       (key) => key === routeKey || !outlines.get(key)?.collapsed,
@@ -253,6 +271,10 @@ export function SidebarThreadGroup(props: {
   onPin: (outlineId: string) => void;
   /** Dragging the heading moves the group. */
   draggable: boolean;
+  /** Dropping the dragged threads now adds them to this group. */
+  isDropTarget: boolean;
+  /** What dropping the dragged heading here does, besides moving it. */
+  dropVerb: SidebarDropVerb | null;
   /** The drag left the list, so the heading stays in place. */
   contextDrag: boolean;
   onToggle: () => void;
@@ -264,7 +286,7 @@ export function SidebarThreadGroup(props: {
   /** Read when the menu opens: the projects and machines a new thread in the group can start in. */
   newThreadDestinations: () => readonly ThreadGroupDestination[];
   onNewThread: (projectRef: ScopedProjectRef) => void;
-  tint: ProjectIconColor | undefined;
+  tint: IconTint | undefined;
 }) {
   const gt = useGT();
   const { group, active, collapsed, members, id, section } = props.outline;
@@ -326,6 +348,7 @@ export function SidebarThreadGroup(props: {
     id,
     disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
+    transition: SIDEBAR_MOTION,
   });
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const dragging = isDragging && !props.contextDrag;
@@ -347,6 +370,8 @@ export function SidebarThreadGroup(props: {
   return (
     <li
       ref={setNodeRef}
+      data-thread-group-heading={id}
+      data-lifted={dragging ? "" : undefined}
       // The gap above is padding: the drag preview sums row heights and ignores margins.
       className={cn(
         "relative flex h-9 shrink-0 list-none items-center pt-1",
@@ -356,9 +381,10 @@ export function SidebarThreadGroup(props: {
             collapsed && "before:rounded-b-md",
             projectIconTintClassName(props.tint),
           ),
-        dragging && "z-20 rounded-md bg-sidebar shadow-lg",
+        dragging && "z-20 rounded-md bg-(--sidebar-backdrop,var(--color-sidebar)) shadow-lg",
       )}
       style={{
+        ...projectIconTintStyle(props.tint),
         transform: props.contextDrag ? undefined : CSS.Translate.toString(transform),
         transition,
         visibility: !dragging && transform?.scaleY === 0 ? "hidden" : undefined,
@@ -394,16 +420,20 @@ export function SidebarThreadGroup(props: {
           onClick={props.onToggle}
           className={cn(
             // Ends where a card's content does, so the count lines up with the threads' times.
-            "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-(--sidebar-row-content-inset) text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            active
+            "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-(--sidebar-row-content-inset) text-left text-sm font-medium outline-none group-any-hover/thread-group:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            (props.isDropTarget || menuOpen) && "bg-sidebar-row-hover",
+            active || props.isDropTarget
               ? "text-sidebar-foreground"
               : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
           )}
         >
           <ChevronDownIcon
-            className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
+            className={cn(
+              "size-3 shrink-0 text-icon-muted transition-transform duration-200 ease-drawer motion-reduce:transition-none",
+              collapsed && "-rotate-90",
+            )}
           />
-          {group.icon ? <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" /> : null}
+          {group.icon ? <ThreadGroupIcon group={group} className="size-4 shrink-0" /> : null}
           <SharedTooltipTrigger
             render={
               <span
@@ -423,11 +453,16 @@ export function SidebarThreadGroup(props: {
           >
             {group.name}
           </SharedTooltipTrigger>
-          {sharedWake ? (
-            <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
-              <ClockIcon className="size-3" />
-              <SnoozeWakeLabel snoozedUntil={sharedWake} />
+          {props.dropVerb ? (
+            <span
+              role="status"
+              className="flex shrink-0 items-center gap-1 text-xs text-sidebar-foreground"
+            >
+              {dropVerbBadge[props.dropVerb]}
             </span>
+          ) : null}
+          {sharedWake && !props.dropVerb ? (
+            <SnoozeWake snoozedUntil={sharedWake} className="font-normal" />
           ) : null}
           {/* The status slot of a thread row: the ⋯ button takes its place on hover or focus. Always
             as wide as the button's icon, so nothing shifts when they swap. */}
@@ -467,7 +502,7 @@ export function SidebarThreadGroup(props: {
           }}
         >
           {/* Over the count, outside the toggle button, so a click opens the menu and never folds the
-            group. It lights up by itself: the menu is about the button, not the whole heading. */}
+            group. The heading stays lit under it, so moving onto the button changes nothing else. */}
           <span
             className={cn(
               // Clicks around the button reach the heading; only the button takes its own.

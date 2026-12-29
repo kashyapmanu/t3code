@@ -21,6 +21,8 @@ const patterns: Record<
   work: { live: [6, 6, 6, 3, 3, 3, 0, 0, 0], rest: [0, 1, 0, 1, 1, 1, 0, 1, 0] },
   group: { live: [], rest: [1, 0, 0, 1, 1, 0, 1, 1, 1] },
   stop: { live: [], rest: [0, 0, 0, 1, 1, 1, 0, 0, 0] },
+  // A play triangle.
+  resume: { live: [], rest: [1, 1, 0, 1, 1, 1, 1, 1, 0] },
   // A check mark.
   done: { live: [], rest: [0, 0, 1, 1, 0, 1, 0, 1, 0] },
   // A cross.
@@ -34,6 +36,8 @@ const patterns: Record<
   fresh: { live: [], rest: [1, 1, 1, 1, 0, 1, 1, 1, 1] },
   // An arrow head.
   move: { live: [], rest: [0, 1, 0, 0, 0, 1, 0, 1, 0] },
+  // The waiting ripple, settling into a diamond.
+  compact: { live: [5, 3, 5, 3, 0, 3, 5, 3, 5], rest: [0, 1, 0, 1, 0, 1, 0, 1, 0] },
   link: { live: [], rest: [0, 0, 1, 0, 1, 0, 1, 0, 0] },
   // Its light comes from busyLight; this is how it stands without motion.
   busy: { live: [], rest: [0, 1, 0, 1, 1, 1, 0, 1, 0] },

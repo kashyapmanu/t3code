@@ -121,11 +121,11 @@ import {
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import {
+  makeDockTurnItemsSelector,
   runStateSelector,
   selectCompactionRows,
   selectConversationRows,
   selectHasDeferredTurnWork,
-  makeDockTurnItemsSelector,
   selectHasLiveSubagents,
   selectPendingBackgroundTasks,
   selectPendingHandoffSource,

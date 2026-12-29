@@ -2120,7 +2120,7 @@ export function AboutSettingsPanel() {
           </div>
         )}
       </SettingsSection>
-      <SettingsSection id="about" title={gt`App`} hideTitle>
+      <SettingsSection {...subsection("about")} hideTitle>
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}

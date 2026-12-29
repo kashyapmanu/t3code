@@ -1,6 +1,6 @@
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
@@ -20,7 +20,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   slug: string;
   name: string;
   subProvider?: string | undefined;
-  /** Off under a heading that already names the sub-provider. */
+  /** Set when the name alone does not say which backend runs the model. */
   showSubProvider: boolean;
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
@@ -54,6 +54,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
     name: props.name,
     subProvider: props.subProvider,
   };
+  const displayName = getDisplayModelName(model);
 
   const row = (
     <ComboboxItem
@@ -86,19 +87,20 @@ export const ModelListRow = memo(function ModelListRow(props: {
       />
       <div className="min-w-0 flex-1 text-left">
         <div className="flex min-w-0 items-center gap-2">
-          <div
-            className="line-clamp-2 min-w-0 text-sm font-normal leading-snug wrap-break-word"
-            // Names the row in full on hover only when it is cut off.
-            onPointerEnter={(event) => {
-              const name = event.currentTarget;
-              name.title = name.scrollHeight > name.clientHeight ? getDisplayModelName(model) : "";
-            }}
-          >
-            {getDisplayModelName(model)}
-            {/* The logo is decorative, so name the provider for screen readers. */}
+          <div className="@container min-w-0 flex-1 overflow-hidden text-sm font-normal leading-snug">
+            <span
+              className="model-picker-name block truncate wrap-anywhere motion-reduce:whitespace-normal pointer-coarse:whitespace-normal"
+              style={{ "--name-length": displayName.length } as CSSProperties}
+            >
+              {displayName}
+            </span>
             <span className="sr-only">
               , {props.providerDisplayName}
-              {props.subProvider && !props.showSubProvider ? `, ${props.subProvider}` : null}
+              {props.subProvider &&
+              !props.showSubProvider &&
+              props.subProvider !== props.providerDisplayName
+                ? `, ${props.subProvider}`
+                : null}
             </span>
           </div>
           {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}

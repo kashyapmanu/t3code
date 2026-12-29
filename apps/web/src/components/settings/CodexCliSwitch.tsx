@@ -6,12 +6,10 @@ import type {
 } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { useMessages } from "gt-react";
-import { AlertTriangleIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "../../localApi";
 import { useManagedPolicy } from "../../state/managedPolicy";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
   CHATGPT_SWITCH_BACK,
@@ -19,6 +17,7 @@ import {
   CODEX_CLI_SWITCH,
   codexCliSwitchPrompt,
 } from "./codexCliSwitchCopy";
+import { SettingsNote } from "./SettingsNote";
 import { SettingsRow } from "./settingsLayout";
 
 /** What a provider's page says about moving it between its ChatGPT connection and the Codex CLI. */
@@ -58,21 +57,14 @@ export function useCodexCliSwitch({
   return {
     notice:
       offer === null ? null : (
-        <Alert variant="warning" role="note">
-          <AlertTriangleIcon />
-          <AlertTitle>
-            <span className="text-foreground">{m(CODEX_CLI_SWITCH.title)}</span>
-          </AlertTitle>
-          <AlertDescription>
-            <p className="text-muted-foreground">{m(CODEX_CLI_SWITCH.body)}</p>
-            {offer.kind === "updateServer" ? (
-              <p className="text-muted-foreground">{m(CODEX_CLI_SWITCH.updateServer)}</p>
-            ) : null}
-          </AlertDescription>
-          {offer.kind === "ready" ? (
-            <AlertAction>
+        <SettingsNote
+          tone="warning"
+          title={m(CODEX_CLI_SWITCH.title)}
+          action={
+            offer.kind === "ready" ? (
               <Button
-                size="xs"
+                size="sm"
+                variant="outline"
                 disabled={readOnly || saving}
                 onClick={() =>
                   void save(
@@ -90,9 +82,12 @@ export function useCodexCliSwitch({
               >
                 {m(CODEX_CLI_SWITCH.action)}
               </Button>
-            </AlertAction>
-          ) : null}
-        </Alert>
+            ) : undefined
+          }
+        >
+          <p>{m(CODEX_CLI_SWITCH.body)}</p>
+          {offer.kind === "updateServer" ? <p>{m(CODEX_CLI_SWITCH.updateServer)}</p> : null}
+        </SettingsNote>
       ),
     switchBack:
       back === null ? null : (

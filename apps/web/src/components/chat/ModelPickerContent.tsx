@@ -13,7 +13,10 @@ import {
   formatProviderUpdateRequiredNotice,
   providerUpdateChannelLags,
 } from "@t3tools/client-runtime/providerUpdateRequiredModels";
-import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
+import {
+  groupModelsBySubProvider,
+  modelsNeedingSubProvider,
+} from "@t3tools/client-runtime/providerSubProviders";
 import { useNavigate } from "@tanstack/react-router";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
@@ -47,7 +50,7 @@ import {
   ComboboxItem,
   ComboboxListVirtualized,
 } from "../ui/combobox";
-import { ModelEsque } from "./providerIconUtils";
+import { getDisplayModelName, ModelEsque } from "./providerIconUtils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
@@ -650,6 +653,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   );
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
+  const ambiguousModels = modelsNeedingSubProvider(flatModels, getDisplayModelName);
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
   const tallestTabUnits = (() => {
     const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
@@ -664,15 +668,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     for (const model of flatModels) {
       if (!matchesLockedProvider(model)) continue;
       const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
-      const rowUnits = model.subProvider ? SUB_PROVIDER_ROW_UNITS : ROW_UNITS;
+      const rowUnits = ambiguousModels.has(model) ? SUB_PROVIDER_ROW_UNITS : ROW_UNITS;
       if (isFavorite) addRow("favorites", rowUnits);
       if (model.isLegacy && !isFavorite) {
         tabsWithLegacyRow.add(model.instanceId);
       } else {
-        const hasHeading = subProvidersByInstance
-          .get(model.instanceId)
-          ?.some((subProvider) => subProvider.name === model.subProvider);
-        addRow(model.instanceId, hasHeading ? ROW_UNITS : rowUnits);
+        const hasHeadings = subProvidersByInstance.has(model.instanceId);
+        addRow(model.instanceId, hasHeadings ? ROW_UNITS : rowUnits);
       }
     }
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
@@ -1034,7 +1036,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           value={onToggleModel ? [...selectedModelKeySet] : activeModelKey}
           onItemHighlighted={(modelKey, eventDetails) => {
             highlightedModelKeyRef.current = typeof modelKey === "string" ? modelKey : null;
-            if (eventDetails.reason === "keyboard" && eventDetails.index >= 0) {
+            // Auto-highlighted search results should still show the start of the name.
+            const keyboardNavigation =
+              eventDetails.reason === "keyboard" && eventDetails.index >= 0;
+            pickerContentRef.current?.toggleAttribute(
+              "data-model-picker-keyboard",
+              keyboardNavigation,
+            );
+            if (keyboardNavigation) {
               void modelListRef.current?.scrollIndexIntoView?.({
                 index: eventDetails.index,
                 animated: false,
@@ -1247,12 +1256,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     slug={model.slug}
                     name={model.name}
                     subProvider={model.subProvider}
-                    showSubProvider={
-                      model.subProvider === undefined ||
-                      !subProviderSectionByKey.has(
-                        modelPickerSubProviderSectionKey(model.instanceId, model.subProvider),
-                      )
-                    }
+                    showSubProvider={!subProviderSections && ambiguousModels.has(model)}
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}
                     providerDisplayName={model.instanceDisplayName}

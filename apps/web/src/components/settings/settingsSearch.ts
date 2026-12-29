@@ -664,6 +664,14 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("beta thread group tint colour background highlight sidebar")],
   },
   {
+    id: "boring-sidebar-status-sections",
+    title: msg("Needs you and Working above folders"),
+    to: "/settings/sidebar",
+    // Shown only while the boring sidebar is on, so search lands on the parent.
+    targetId: "boring-sidebar",
+    searchTerms: [msg("beta boring sidebar folders status sections top running attention")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/sidebar",
@@ -1039,7 +1047,7 @@ const SETTINGS_ROWS = [
     id: "usage-limits-show-used",
     title: msg("Show usage consumed"),
     to: "/settings/providers",
-    searchTerms: [msg("usage limits bars direction used remaining quota percent")],
+    searchTerms: [msg("Display"), msg("usage limits bars direction used remaining quota percent")],
   },
   {
     id: "greeting-name",
@@ -1183,7 +1191,10 @@ const SETTINGS_ROWS = [
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",
     scope: "environment-defaults",
-    searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
+    searchTerms: [
+      msg("Background activity"),
+      msg("caffeinate sleep prevent stay awake power laptop lid inhibit"),
+    ],
   },
   {
     id: "background-activity",
@@ -1241,31 +1252,19 @@ const SETTINGS_ROWS = [
     id: "unpin-confirmation",
     title: msg("Ask before unpinning a thread"),
     to: "/settings/general",
-    searchTerms: [
-      msg("Unpin confirmation"),
-      msg("Confirmations"),
-      msg("ask before thread pinned section"),
-    ],
+    searchTerms: [msg("Unpin confirmation"), msg("ask before thread pinned section")],
   },
   {
     id: "archive-confirmation",
     title: msg("Ask before archiving a thread"),
     to: "/settings/general",
-    searchTerms: [
-      msg("Archive confirmation"),
-      msg("Confirmations"),
-      msg("ask before thread second click inline action"),
-    ],
+    searchTerms: [msg("Archive confirmation"), msg("ask before thread second click inline action")],
   },
   {
     id: "delete-confirmation",
     title: msg("Ask before deleting a thread"),
     to: "/settings/general",
-    searchTerms: [
-      msg("Delete confirmation"),
-      msg("Confirmations"),
-      msg("ask before thread chat history"),
-    ],
+    searchTerms: [msg("Delete confirmation"), msg("ask before thread chat history")],
   },
   {
     id: "terminal-close-confirmation",
@@ -1273,7 +1272,6 @@ const SETTINGS_ROWS = [
     to: "/settings/general",
     searchTerms: [
       msg("Terminal close confirmation"),
-      msg("Confirmations"),
       "ask before delete stop process shell console history",
     ],
   },
@@ -1572,24 +1570,25 @@ const SETTINGS_ROWS = [
     title: msg("Default browser profile"),
     to: "/settings/browser",
     targetId: "browser-profiles",
+    searchTerms: [msg("Browsing")],
   },
   {
     id: "browser-default-viewport",
     title: msg("Default browser viewport"),
     to: "/settings/browser",
-    searchTerms: [msg("preview size width height device desktop mobile rotate")],
+    searchTerms: [msg("Browsing"), msg("preview size width height device desktop mobile rotate")],
   },
   {
     id: "browser-default-zoom",
     title: msg("Default browser zoom"),
     to: "/settings/browser",
-    searchTerms: [msg("preview page scale tabs percent")],
+    searchTerms: [msg("Browsing"), msg("preview page scale tabs percent")],
   },
   {
     id: "browser-default-appearance",
     title: msg("Default browser appearance"),
     to: "/settings/browser",
-    searchTerms: [msg("preview color scheme light dark system os")],
+    searchTerms: [msg("Browsing"), msg("preview color scheme light dark system os")],
   },
   {
     id: "browser-recording-frame-rate",
@@ -1612,13 +1611,18 @@ const SETTINGS_ROWS = [
     id: "browser-link-target",
     title: msg("Web links"),
     to: "/settings/chat",
-    searchTerms: [msg("Open links in"), msg("links default browser in-app browser external open")],
+    searchTerms: [
+      msg("Browsing"),
+      msg("Open links in"),
+      msg("links default browser in-app browser external open"),
+    ],
   },
   {
     id: "browser-search-engine",
     title: msg("Search engine"),
     to: "/settings/browser",
     searchTerms: [
+      msg("Browsing"),
       msg("Custom search URL"),
       msg("address bar duckduckgo google bing brave kagi ecosia custom url"),
     ],
@@ -1636,7 +1640,7 @@ const SETTINGS_ROWS = [
     id: "browser-auto-show-floating-preview",
     title: msg("Auto-show floating preview"),
     to: "/settings/browser",
-    searchTerms: [msg("agent opens browser device simulator pop into view hide")],
+    searchTerms: [msg("Browsing"), msg("agent opens browser device simulator pop into view hide")],
   },
   {
     id: "automatic-pull",
@@ -1687,6 +1691,7 @@ const SETTINGS_ROWS = [
     to: "/settings/maintenance",
     targetId: "background-activity",
     searchTerms: [
+      msg("Background activity"),
       msg("automatic remote branch refresh background credentials security keys seconds off"),
     ],
     environmentOnly: true,
@@ -2168,6 +2173,7 @@ const SETTINGS_SUBSECTIONS = {
     ],
   },
   legal: { title: msg("Legal"), rows: ["privacy-policy", "open-source-licenses"] },
+  about: { title: msg("App"), rows: ["cli-command", "mobile-app", "welcome-page"] },
 } satisfies Record<string, { title: string | Msg; rows: SettingsSearchItemId[] }>;
 
 export function useSettingsSubsection() {

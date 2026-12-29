@@ -420,7 +420,7 @@ Expires ${{ expires: expiresAbsolute }}`}
                       key={option.id}
                       value={option.id}
                       title={option.label}
-                      detail={option.detail}
+                      detail={<span className="[overflow-wrap:anywhere]">{option.detail}</span>}
                     />
                   ))}
                 </ChoiceTileGroup>

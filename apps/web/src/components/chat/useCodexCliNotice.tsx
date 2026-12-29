@@ -51,6 +51,7 @@ export function useCodexCliNotice({
   return {
     id: `codex-cli-switch:${environmentId}:${instanceId}`,
     variant: "warning",
+    passive: true,
     icon: <AlertTriangleIcon />,
     title: m(CODEX_CLI_SWITCH.title),
     description: m(CODEX_CLI_SWITCH.body),

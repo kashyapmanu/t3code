@@ -426,6 +426,7 @@ export function ThisEnvironmentItem({
   const gt = useGT();
   const m = useMessages();
   const connected = environment.connection.phase === "connected";
+  const version = environment.serverConfig?.environment.serverVersion;
   return (
     <SettingsItem
       icon={
@@ -440,7 +441,7 @@ export function ThisEnvironmentItem({
       detail={[
         savedBackendStatus(environment, m).text,
         gt`This machine`,
-        environment.serverConfig?.environment.serverVersion,
+        version === undefined || connected ? version : gt`Last known host version ${{ version }}`,
       ]
         .filter(Boolean)
         .join(", ")}

@@ -2,7 +2,7 @@ import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
 import { useGT } from "gt-react";
-import { ListTreeIcon } from "lucide-react";
+import { LayersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
@@ -10,6 +10,8 @@ import { draftGreeting, useGreetingName } from "~/draftGreeting";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { useProject } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
+import { ThreadGroupIcon } from "../ProjectFavicon";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TriageDraftHero } from "./TriageDraftHero";
 
 const WORD_DELAY_MS = 80;
@@ -29,14 +31,15 @@ export function DraftHeroHeadline({
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
   );
-  const groupName = useComposerDraftStore((store) =>
-    draftId ? (store.getDraftSession(draftId)?.group?.name ?? null) : null,
+  const draftGroup = useComposerDraftStore((store) =>
+    draftId ? (store.getDraftSession(draftId)?.group ?? null) : null,
   );
   const environment = environments.find(
     (entry) => entry.environmentId === activeProjectRef?.environmentId,
   );
   // A machine with Thread groups off starts the thread ungrouped, so the draft names no group.
   const sendsToGroup = environment?.serverConfig?.settings.threadGroupsEnabled === true;
+  const groupLabel = draftGroup && sendsToGroup ? gt`In group ${{ name: draftGroup.name }}` : null;
 
   if (
     isTriageDraftPrompt &&
@@ -54,13 +57,25 @@ export function DraftHeroHeadline({
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
-      <DraftGreeting key={draftId} seed={draftId ?? ""} />
-      {groupName === null || !sendsToGroup ? null : (
-        <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">
-          <ListTreeIcon aria-hidden className="size-4 shrink-0" />
-          <span className="min-w-0 truncate">{gt`In group ${{ name: groupName }}`}</span>
+      {draftGroup && groupLabel ? (
+        <p className="mb-3 flex max-w-full items-center gap-2 text-sm font-medium text-secondary-label">
+          <span className="sr-only">{groupLabel}</span>
+          <span aria-hidden className="flex min-w-0 items-center gap-1.5">
+            {draftGroup.icon ? (
+              <ThreadGroupIcon group={draftGroup} className="size-4 shrink-0" />
+            ) : (
+              <LayersIcon className="size-4 shrink-0" />
+            )}
+            <SharedTooltipTrigger
+              render={<span className="pointer-events-auto truncate" dir="auto" />}
+              label={groupLabel}
+            >
+              {draftGroup.name}
+            </SharedTooltipTrigger>
+          </span>
         </p>
-      )}
+      ) : null}
+      <DraftGreeting key={draftId} seed={draftId ?? ""} />
     </div>
   );
 }
