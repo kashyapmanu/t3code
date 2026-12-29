@@ -4,7 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { DraftId } from "~/composerDraftStore";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
 import { MediaAnnotationContext } from "./MediaAnnotationContext";
-import type { SendAnnotation } from "../files/RegionComment";
+import type { SendAnnotation } from "~/components/annotation/regionAnnotation";
 
 export function MediaAnnotationDialog({
   threadRef,

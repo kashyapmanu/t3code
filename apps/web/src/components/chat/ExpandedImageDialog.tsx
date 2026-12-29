@@ -26,11 +26,7 @@ import {
   snapShotAccessibilityDetails,
 } from "./SnapShotAttachmentDetails";
 import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
-import {
-  type EditedImage,
-  ImageAnnotationOverlay,
-  type ImageAnnotationStatus,
-} from "./ImageAnnotationOverlay";
+import { AnnotationSurface, type EditedImage } from "../annotation/AnnotationSurface";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
@@ -166,10 +162,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const { shortcut } = useRegionShortcut();
   const [editing, setEditing] = useState(Boolean(frozen));
   const [startInComment, setStartInComment] = useState(frozen?.startInComment ?? false);
-  const [editStatus, setEditStatus] = useState<ImageAnnotationStatus>({
-    dirty: false,
-    saving: false,
-  });
+  const [savingEdit, setSavingEdit] = useState(false);
   // A saved edit replaces the draft's bytes; show them here without reopening the preview.
   const [editedImages, setEditedImages] = useState<Readonly<Record<number, EditedImage>>>({});
   const editButtonRef = useRef<HTMLButtonElement>(null);
@@ -236,23 +229,19 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     // Commit the exit before focusing so the hidden header and its draw button show again.
     flushSync(() => {
       setEditing(false);
-      setEditStatus({ dirty: false, saving: false });
+      setSavingEdit(false);
     });
     editButtonRef.current?.focus({ preventScroll: true });
   };
   const cancelEdit = () => {
-    if (!editStatus.saving) exitEdit();
+    if (!savingEdit) exitEdit();
   };
   // Drawing is a layer of its own: Back leaves it first, then closes the preview.
-  useCloseOnBack(editing && !editStatus.saving, exitEdit);
+  useCloseOnBack(editing && !savingEdit, exitEdit);
   // A save cannot be cancelled. Its own watcher takes that Back, so drawing watches again if it fails.
-  useCloseOnBack(editStatus.saving, () => {});
+  useCloseOnBack(savingEdit, () => {});
 
   const navigateImage = (direction: -1 | 1) => {
-    if (editing) {
-      if (editStatus.dirty) return;
-      exitEdit();
-    }
     setImageOffset((current) => current + direction);
   };
 
@@ -363,31 +352,17 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
           {isVideo ? gt`Expanded video preview` : gt`Expanded image preview`}
         </DialogTitle>
         {editing && frozen?.location && (
-          <div className="absolute top-0 start-0 end-12 truncate text-sm font-medium text-white/90">
+          <div className="absolute inset-x-0 top-0 truncate text-sm font-medium text-white/90">
             {item.name}
           </div>
         )}
-        {editing && (
-          <div className="absolute end-0 top-0 z-20">
-            <Button
-              type="button"
-              size="icon"
-              variant="media-action"
-              onClick={cancelEdit}
-              aria-label={gt`Cancel drawing`}
-            >
-              <XIcon aria-hidden="true" />
-            </Button>
-          </div>
-        )}
-        {imageCount > 1 && (
+        {imageCount > 1 && !editing && (
           <Button
             type="button"
             size="icon"
             variant="media-navigation"
             className="left-0 top-auto bottom-0 translate-y-0 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2"
             aria-label={gt`Previous media`}
-            disabled={editing && editStatus.dirty}
             onClick={() => navigateImage(-1)}
           >
             <ChevronLeftIcon className="size-5" />
@@ -525,11 +500,11 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 onError={() => {
                   setFailedImageSrc(item.src);
                   setEditing(false);
-                  setEditStatus({ dirty: false, saving: false });
+                  setSavingEdit(false);
                 }}
                 overlay={
                   editTarget ? (
-                    <ImageAnnotationOverlay
+                    <AnnotationSurface
                       target={editTarget}
                       destination={destination}
                       startInComment={startInComment}
@@ -538,8 +513,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                         (source.reference?.kind === "file" ? source.reference.path : item.name)
                       }
                       location={frozen?.location}
-                      onCommentSaved={close}
-                      onStatusChange={setEditStatus}
+                      onAdded={close}
+                      onSavingChange={setSavingEdit}
                       onSaved={(edited) => {
                         setEditedImages((current) => ({ ...current, [index]: edited }));
                         exitEdit();
@@ -552,14 +527,13 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
             )}
           </div>
         </MediaActions>
-        {imageCount > 1 && (
+        {imageCount > 1 && !editing && (
           <Button
             type="button"
             size="icon"
             variant="media-navigation"
             className="right-0 top-auto bottom-0 translate-y-0 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2"
             aria-label={gt`Next media`}
-            disabled={editing && editStatus.dirty}
             onClick={() => navigateImage(1)}
           >
             <ChevronRightIcon className="size-5" />

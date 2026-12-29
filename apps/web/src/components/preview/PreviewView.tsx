@@ -1,4 +1,6 @@
-import { BrowserMarkup, pageSize, type PageSize } from "./BrowserMarkup";
+import { BrowserMarkup } from "./BrowserMarkup";
+import { GuestPage } from "../annotation/guestPage";
+import { dataUrlToFile } from "~/lib/imageCompression";
 import { canvasFile } from "../chat/InlineMarkup";
 import { useRegionShortcut } from "../files/regionShortcut";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
@@ -204,6 +206,11 @@ function focusPreviewPage(runtimeTabId: string) {
   focusPreviewWebview(runtimeTabId);
 }
 
+function pageAddress(url: string): string {
+  const end = url.search(/[?#]/);
+  return end < 0 ? url : url.slice(0, end);
+}
+
 export function PreviewView({
   threadRef,
   tabId: requestedTabId,
@@ -219,8 +226,8 @@ export function PreviewView({
   const [frame, setFrame] = useState<{
     tabId: string;
     host: HTMLElement;
-    guest: HTMLElementTagNameMap["webview"] | null;
-    size: PageSize;
+    page: GuestPage | null;
+    size: { width: number; height: number };
     capture: () => Promise<File>;
     url: string;
     comment: boolean;
@@ -851,7 +858,9 @@ export function PreviewView({
   useEffect(() => {
     currentTab.current = runtimeTabId;
   }, [runtimeTabId]);
-  if (frame && (frame.tabId !== runtimeTabId || frame.url !== url)) setFrame(null);
+  // Pages rewrite their query and hash while they are scrolled; only another page ends the session.
+  if (frame && (frame.tabId !== runtimeTabId || pageAddress(frame.url) !== pageAddress(url)))
+    setFrame(null);
   const handleMarkup = async (action: "comment" | "draw") => {
     if (!runtimeTabId || capturePending.current || frame) return;
     capturePending.current = true;
@@ -868,9 +877,10 @@ export function PreviewView({
         if (canvas) return canvasFile(canvas);
         if (guest && "capturePage" in guest && typeof guest.capturePage === "function") {
           const image = await (
-            guest as typeof guest & { capturePage: () => Promise<{ toPNG: () => Uint8Array }> }
+            guest as typeof guest & { capturePage: () => Promise<{ toDataURL: () => string }> }
           ).capturePage();
-          return new File([new Uint8Array(image.toPNG())], "website.png", { type: "image/png" });
+          // toPNG needs Node's Buffer, which this renderer does not have.
+          return dataUrlToFile(image.toDataURL(), "website.png", "image/png");
         }
         if (!previewBridge) throw new Error("Missing browser");
         const artifact = await previewBridge.captureScreenshot(runtimeTabId);
@@ -882,22 +892,26 @@ export function PreviewView({
           type: artifact.mimeType,
         });
       };
-      const height = canvas?.height || host.clientHeight || 1;
-      const size = guest
-        ? await pageSize(guest)
-        : { width: canvas?.width || host.clientWidth || 1, height, viewport: height, top: 0 };
-      if (currentTab.current !== runtimeTabId) return;
+      const page = guest ? await GuestPage.open(guest, capture) : null;
+      if (currentTab.current !== runtimeTabId) {
+        page?.dispose();
+        return;
+      }
+      const size = {
+        width: canvas?.width || host.clientWidth || 1,
+        height: canvas?.height || host.clientHeight || 1,
+      };
       setFrame({
         tabId: runtimeTabId,
         url,
         host,
-        guest,
+        page,
         size,
         capture,
         comment: action === "comment",
       });
     } catch {
-      toastManager.add({ type: "error", title: gt`Unable to capture screenshot` });
+      toastManager.add({ type: "error", title: gt`Could not open annotation tools` });
     } finally {
       capturePending.current = false;
     }

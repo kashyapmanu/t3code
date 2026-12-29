@@ -1,0 +1,1325 @@
+import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
+import { resolveEventKeys } from "@t3tools/shared/keybindingMatching";
+import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
+import {
+  memo,
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { isContextMenuOpen } from "../../contextMenuFallback";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { observeResize } from "~/lib/observeResize";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
+import { isPressMove } from "~/lib/pressPointer";
+import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
+import { isMacPlatform } from "~/lib/utils";
+import { AssistantCitationCommentEditor } from "../chat/AssistantCitationCommentEditor";
+import type { MediaAnnotationDestination } from "../chat/MediaAnnotationContext";
+import { ZoomableImageNaturalSize, ZoomMarkupToolbar } from "../chat/ZoomableImage";
+import { nextFileCommentId } from "../files/fileCommentAnnotations";
+import { ARROWS, crop, nudge, storeRegionAnnotation } from "./regionAnnotation";
+import { useRegionShortcut } from "../files/regionShortcut";
+import { useCloseOnBack } from "../ui/open-popups";
+import { Popover, PopoverPopup } from "../ui/popover";
+import {
+  AnnotationToolbar,
+  DEFAULT_COLOR,
+  INK_TOOLS,
+  SHAPE_TOOLS,
+  SIZE_COUNT,
+  TOOL_KEYS,
+  type AnnotationTool,
+} from "./AnnotationToolbar";
+import { flattenImage, paintOnImage } from "./exportMarks";
+import type { GuestPage, PageState } from "./guestPage";
+import {
+  boxBetween,
+  constrain,
+  eraseMarks,
+  hitsMark,
+  markBounds,
+  markBox,
+  markHandles,
+  markSpec,
+  moveMark,
+  PAGE_FRAME,
+  regionSpecs,
+  resizeMark,
+  restyleMark,
+  TEXT_FONT,
+  TEXT_LINE_HEIGHT,
+  TEXT_WEIGHT,
+  textOutline,
+  textOutlineWidth,
+  type Handle,
+  type InkMark,
+  type Mark,
+  type MarkSpec,
+  type Point,
+  type Rect,
+  type Region,
+  type ShapeKind,
+  type TextMark,
+} from "./marks";
+
+/** The stored result of an edit: the new bytes and a URL that shows them. */
+export interface EditedImage {
+  readonly src: string;
+  readonly file: File;
+}
+
+export interface AnnotationTarget {
+  readonly file: File | (() => Promise<File>);
+  readonly name: string;
+  readonly mimeType: string;
+  /** The content cannot be photographed, so only the marks and their place are sent. */
+  readonly marksOnly?: boolean;
+  /** Stores the flattened file; `null` when it could not be stored. */
+  readonly save?: (file: File) => Promise<EditedImage | null>;
+}
+
+// All in screen pixels, so a stroke looks the same on a small image and on a huge one.
+const PEN_WIDTHS = [2, 4, 8] as const;
+const HIGHLIGHT_WIDTHS = [10, 18, 30] as const;
+const TEXT_SIZES = [14, 20, 32] as const;
+const ERASER_RADII = [6, 11, 20] as const;
+const HIT_MARGIN = 6;
+const MIN_SHAPE = 4;
+const PIN_SIZE = 64;
+const MIN_TEXT_WIDTH = 80;
+const HISTORY_LIMIT = 200;
+
+const StyleSchema = Schema.Struct({ color: Schema.String, size: Schema.Number });
+const DEFAULT_STYLE = { color: DEFAULT_COLOR, size: 1 };
+
+interface History {
+  readonly past: ReadonlyArray<ReadonlyArray<Mark>>;
+  readonly marks: ReadonlyArray<Mark>;
+  readonly future: ReadonlyArray<ReadonlyArray<Mark>>;
+}
+
+let lastMarkId = 0;
+const nextMarkId = () => (lastMarkId += 1);
+
+// Closing the tools never throws a drawing away: it is back when the same thing is annotated again.
+const unsentDrawings = new Map<string, ReadonlyArray<Mark>>();
+
+type Gesture =
+  | { readonly kind: "ink"; mark: InkMark; readonly start: Point }
+  | { readonly kind: "shape"; readonly shape: ShapeKind; readonly start: Point; mark: Mark | null }
+  | { readonly kind: "move"; readonly mark: Mark; readonly start: Point; moved: boolean }
+  | { readonly kind: "resize"; readonly mark: Mark; readonly handle: Handle }
+  | { readonly kind: "erase"; last: Point }
+  | { readonly kind: "place-text" }
+  | {
+      readonly kind: "region";
+      readonly start: Point;
+      readonly element: { readonly rect: Rect; readonly label: string } | null;
+      box: Rect | null;
+    };
+
+interface Press {
+  readonly pointerId: number;
+  readonly pointerType: string;
+  frame: string;
+  /** Unset until the page says what is under the pointer. */
+  gesture: Gesture | null;
+  readonly early: Array<{ readonly points: ReadonlyArray<Point>; readonly even: boolean }>;
+  released: boolean;
+  /** Marks as this press leaves them; unset while it changed nothing. */
+  marks: ReadonlyArray<Mark> | null;
+}
+
+interface CommentDraft extends Region {
+  readonly id: string;
+  readonly label: string | null;
+  readonly open: boolean;
+}
+
+const SpecShape = memo(function SpecShape({ spec }: { readonly spec: MarkSpec }) {
+  return "path" in spec ? (
+    <path d={spec.path} stroke={spec.color} strokeWidth={spec.width} opacity={spec.opacity} />
+  ) : (
+    <text
+      className="whitespace-pre [paint-order:stroke]"
+      fill={spec.color}
+      stroke={spec.outline}
+      strokeWidth={spec.outlineWidth}
+      style={{ font: spec.font }}
+    >
+      {spec.lines.map((line) => (
+        <tspan key={line.y} x={line.x} y={line.y}>
+          {line.text}
+        </tspan>
+      ))}
+    </text>
+  );
+});
+
+const subscribeNothing = () => () => {};
+const noPage = () => null;
+
+/** A line that shows on any content: its color, with the background's color around it. */
+const outlineShadow = (color: string) =>
+  `0 0 0 1px ${color}, 0 0 0 2px color-mix(in srgb, var(--background) 70%, transparent)`;
+
+function eraserCursor(radius: number) {
+  const size = radius * 2 + 4;
+  const circle = `<svg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${size}'><circle cx='${size / 2}' cy='${size / 2}' r='${radius}' fill='white' fill-opacity='.35' stroke='white' stroke-width='3'/><circle cx='${size / 2}' cy='${size / 2}' r='${radius}' fill='none' stroke='black' stroke-width='1.25'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(circle)}") ${size / 2} ${size / 2}, crosshair`;
+}
+
+const HANDLE_CURSORS: Readonly<Record<Handle, string>> = {
+  from: "grab",
+  to: "grab",
+  nw: "nwse-resize",
+  se: "nwse-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+};
+
+/**
+ * Draws and comments on something in place. The surface covers it exactly, so nothing around it
+ * moves. Over an image the marks are drawn here, in the image's own pixels; over a browser tab they
+ * are drawn inside the page, and this holds only the controls.
+ */
+export function AnnotationSurface({
+  target,
+  page,
+  destination,
+  sourceName,
+  location,
+  startInComment,
+  inPanel = false,
+  toolbarHost,
+  onSavingChange,
+  onSaved,
+  onAdded,
+  onExit,
+}: {
+  readonly target: AnnotationTarget;
+  readonly page?: GuestPage | undefined;
+  readonly destination: MediaAnnotationDestination | null;
+  readonly sourceName: string;
+  readonly location: string | undefined;
+  readonly startInComment: boolean;
+  readonly inPanel?: boolean;
+  readonly toolbarHost?: HTMLElement | null;
+  /** Set while a result is being stored, which cannot be cancelled. */
+  readonly onSavingChange?: (saving: boolean) => void;
+  readonly onSaved?: (edited: EditedImage) => void;
+  /** The drawing is in the chat. */
+  readonly onAdded: () => void;
+  readonly onExit: () => void;
+}) {
+  const gt = useGT();
+  const zoomToolbar = use(ZoomMarkupToolbar);
+  const toolbarParent = toolbarHost ?? zoomToolbar;
+  const ownerDocument = useOwnerWindow().document;
+  const imageSize = use(ZoomableImageNaturalSize);
+  const { shortcut } = useRegionShortcut();
+  const shortName = target.name.split(/[\\/]/).pop() || target.name;
+  const pageState = useSyncExternalStore<PageState | null>(
+    page?.subscribe ?? subscribeNothing,
+    page?.state ?? noPage,
+  );
+  const view = pageState ?? imageSize;
+  // An edited attachment has no address, so its bytes tell it from others of the same name.
+  const bytes =
+    target.save && typeof target.file !== "function"
+      ? [target.file.size, target.file.lastModified]
+      : null;
+  const draftKey = JSON.stringify([
+    destination?.target,
+    sourceName,
+    location,
+    page ? null : imageSize,
+    bytes,
+  ]);
+
+  const [tool, setTool] = useState<AnnotationTool>(
+    startInComment && destination ? "comment" : "pen",
+  );
+  const [ink, setInk] = useState<(typeof INK_TOOLS)[number]>("pen");
+  const [shape, setShape] = useState<(typeof SHAPE_TOOLS)[number]>("arrow");
+  const [style, setStyle] = useLocalStorage("t3code.annotationStyle", DEFAULT_STYLE, StyleSchema);
+  const [history, setHistory] = useState<History>(() => ({
+    past: [],
+    marks: unsentDrawings.get(draftKey) ?? [],
+    future: [],
+  }));
+  const [live, setLive] = useState<ReadonlyArray<Mark> | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ mark: TextMark; isNew: boolean } | null>(null);
+  const [comment, setComment] = useState<CommentDraft | null>(null);
+  const [comments, setComments] = useState<ReadonlyArray<Region>>([]);
+  const [sent, setSent] = useState<ReadonlyArray<Mark> | null>(null);
+  const [hovered, setHovered] = useState<Region | null>(null);
+  const [overMark, setOverMark] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<"drawing" | "comment" | null>(null);
+  const [voiceSetup, setVoiceSetup] = useState(false);
+  const [cover, setCover] = useState<string | null>(null);
+  // Content units per screen pixel.
+  const [scale, setScale] = useState(1);
+
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
+  const commentInputRef = useRef<HTMLTextAreaElement>(null);
+  // Pointer events can outrun a render, so the newest marks are read from here.
+  const historyRef = useRef(history);
+  const pressRef = useRef<Press | null>(null);
+  const restyling = useRef<string | null>(null);
+  const locating = useRef(false);
+
+  const size = Math.min(SIZE_COUNT - 1, Math.max(0, Math.round(style.size)));
+  const shown = (live ?? history.marks).filter((mark) => mark.id !== editing?.mark.id);
+  const selected = shown.find((mark) => mark.id === selectedId) ?? null;
+  const color = editing?.mark.color ?? selected?.color ?? style.color;
+  const adds = !target.save && !!destination && history.marks.length > 0 && history.marks !== sent;
+  const specs: ReadonlyArray<MarkSpec> = [
+    ...shown.map(markSpec),
+    ...comments.flatMap((region, index) => regionSpecs(region, `c${index}`, scale, index + 1)),
+  ];
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- draws the marks inside the web page, which React does not render
+  useLayoutEffect(() => {
+    page?.show(specs);
+  });
+  const viewWidth = view.width;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures how far the content is zoomed, which only layout knows
+  useLayoutEffect(() => {
+    const node = surfaceRef.current;
+    if (!node) return;
+    const update = () => {
+      const width = node.getBoundingClientRect().width;
+      if (width > 0) setScale(viewWidth / width);
+    };
+    update();
+    return observeResize(node, update);
+  }, [viewWidth]);
+
+  const originOf = (frame: string): Point => {
+    if (!page) return { x: 0, y: 0 };
+    const [x, y] = page.state().frames[frame] ?? [-1e6, -1e6];
+    return { x, y };
+  };
+  const toFrame = (point: Point, frame: string): Point => {
+    const origin = originOf(frame);
+    return { x: point.x - origin.x, y: point.y - origin.y };
+  };
+  const toView = (event: { clientX: number; clientY: number }): Point => {
+    const rect = surfaceRef.current!.getBoundingClientRect();
+    const point = {
+      x: ((event.clientX - rect.left) / rect.width) * view.width,
+      y: ((event.clientY - rect.top) / rect.height) * view.height,
+    };
+    return {
+      x: Math.min(view.width, Math.max(0, point.x)),
+      y: Math.min(view.height, Math.max(0, point.y)),
+    };
+  };
+  /** Places something in a frame over the content, wherever that is scrolled or zoomed to. */
+  const placed = (frame: string, box: Rect): CSSProperties => {
+    const [x, y] = pageState ? (pageState.frames[frame] ?? [-1e6, -1e6]) : [0, 0];
+    return {
+      left: `${((box.x + x) / view.width) * 100}%`,
+      top: `${((box.y + y) / view.height) * 100}%`,
+      width: `${(box.width / view.width) * 100}%`,
+      height: `${(box.height / view.height) * 100}%`,
+    };
+  };
+
+  const write = (next: History) => {
+    historyRef.current = next;
+    setHistory(next);
+    setFailed(null);
+    if (next.marks.length > 0) unsentDrawings.set(draftKey, next.marks);
+    else unsentDrawings.delete(draftKey);
+  };
+  const commit = (marks: ReadonlyArray<Mark>) => {
+    restyling.current = null;
+    const { past, marks: before } = historyRef.current;
+    if (marks === before) return;
+    write({ past: [...past, before].slice(-HISTORY_LIMIT), marks, future: [] });
+  };
+  const focusSurface = () => surfaceRef.current?.focus({ preventScroll: true });
+
+  const finishText = (keepSelected = false) => {
+    if (!editing) return false;
+    const { mark, isNew } = editing;
+    setEditing(null);
+    const { marks } = historyRef.current;
+    const text = mark.text.replace(/\s+$/, "");
+    if (!text) {
+      if (!isNew) commit(marks.filter((candidate) => candidate.id !== mark.id));
+      setSelectedId(null);
+      return false;
+    }
+    const next = { ...mark, text };
+    if (isNew) commit([...marks, next]);
+    else if (markSpec(next) !== markSpec(marks.find(({ id }) => id === mark.id) ?? next))
+      commit(marks.map((candidate) => (candidate.id === mark.id ? next : candidate)));
+    setSelectedId(keepSelected ? mark.id : null);
+    return true;
+  };
+  const endText = () => {
+    finishText(true);
+    focusSurface();
+  };
+  useCloseOnBack(editing !== null, endText);
+
+  const step = (direction: "undo" | "redo") => {
+    if (busy || pressRef.current) return;
+    if (editing) return endText();
+    restyling.current = null;
+    setSelectedId(null);
+    const { past, marks, future } = historyRef.current;
+    if (direction === "undo") {
+      const previous = past.at(-1);
+      if (previous) write({ past: past.slice(0, -1), marks: previous, future: [marks, ...future] });
+    } else {
+      const next = future[0];
+      if (next) write({ past: [...past, marks], marks: next, future: future.slice(1) });
+    }
+  };
+
+  const selectTool = (next: AnnotationTool) => {
+    finishText();
+    setTool(next);
+    setHovered(null);
+    setOverMark(false);
+    if (next !== "select") setSelectedId(null);
+    if (next !== "comment" && !comment?.open) setComment(null);
+    if (next === "pen" || next === "highlight") setInk(next);
+    const nextShape = SHAPE_TOOLS.find((candidate) => candidate === next);
+    if (nextShape) setShape(nextShape);
+  };
+
+  /** Restyles what is selected or being typed. Dragging through shades is one step to undo. */
+  const restyle = (change: { color?: string; size?: number }) => {
+    setStyle((current) => ({ ...current, ...change }));
+    const styled = (mark: Mark) =>
+      restyleMark(mark, {
+        ...(change.color ? { color: change.color } : {}),
+        ...(change.size === undefined
+          ? {}
+          : {
+              size: TEXT_SIZES[change.size]! * scale,
+              width:
+                (mark.kind === "highlight" ? HIGHLIGHT_WIDTHS : PEN_WIDTHS)[change.size]! * scale,
+            }),
+      });
+    if (editing) {
+      setEditing({ ...editing, mark: styled(editing.mark) as TextMark });
+      return;
+    }
+    if (!selected) {
+      if (change.color && (tool === "erase" || tool === "comment") && !comment?.open)
+        selectTool(ink);
+      return;
+    }
+    const step = `${selected.id}:${change.color ? "color" : "size"}`;
+    const { marks, past } = historyRef.current;
+    const next = marks.map((mark) => (mark.id === selected.id ? styled(mark) : mark));
+    if (restyling.current === step) write({ past, marks: next, future: [] });
+    else commit(next);
+    restyling.current = step;
+  };
+
+  const removeSelected = () => {
+    commit(historyRef.current.marks.filter((mark) => mark.id !== selectedId));
+    setSelectedId(null);
+  };
+
+  const markAt = (point: Point): Mark | null =>
+    historyRef.current.marks.findLast((mark) =>
+      hitsMark(mark, toFrame(point, mark.frame), HIT_MARGIN * scale),
+    ) ?? null;
+
+  const startText = (point: Point, frame: string) => {
+    const origin = originOf(frame);
+    const fontSize = TEXT_SIZES[size]! * scale;
+    const height = fontSize * TEXT_LINE_HEIGHT;
+    const x = Math.max(0, Math.min(point.x, view.width - MIN_TEXT_WIDTH * scale));
+    const y = Math.max(0, Math.min(point.y - height / 2, view.height - height));
+    const mark: TextMark = {
+      kind: "text",
+      id: nextMarkId(),
+      frame,
+      color: style.color,
+      width: 0,
+      size: fontSize,
+      text: "",
+      at: { x: x - origin.x, y: y - origin.y },
+      maxWidth: Math.max(fontSize * 2, view.width - x - 8 * scale),
+    };
+    setSelectedId(null);
+    setEditing({ mark, isNew: true });
+  };
+
+  /** Follows the pointer. Everything is in the pressed frame's units, so a scroll midway is fine. */
+  const drag = (press: Press, points: ReadonlyArray<Point>, even: boolean) => {
+    const { gesture } = press;
+    const last = points.at(-1);
+    if (!gesture || !last) return;
+    const { marks } = historyRef.current;
+    const at = toFrame(last, press.frame);
+    switch (gesture.kind) {
+      case "ink": {
+        let next: ReadonlyArray<Point>;
+        if (even) next = [gesture.start, constrain(gesture.start, at, "pen")];
+        else {
+          const added = [...gesture.mark.points];
+          for (const point of points) {
+            const next = toFrame(point, press.frame);
+            const previous = added.at(-1)!;
+            if (Math.hypot(next.x - previous.x, next.y - previous.y) >= 1.5 * scale)
+              added.push(next);
+          }
+          if (added.length === gesture.mark.points.length) return;
+          next = added;
+        }
+        gesture.mark = { ...gesture.mark, points: next };
+        press.marks = [...marks, gesture.mark];
+        break;
+      }
+      case "shape": {
+        const { start, shape } = gesture;
+        const to = even ? constrain(start, at, shape) : at;
+        const base = {
+          id: gesture.mark?.id ?? nextMarkId(),
+          frame: press.frame,
+          color: style.color,
+          width: PEN_WIDTHS[size]! * scale,
+        };
+        gesture.mark =
+          shape === "rect" || shape === "ellipse"
+            ? { ...base, kind: shape, box: boxBetween(start, to) }
+            : { ...base, kind: shape, from: start, to };
+        press.marks = [...marks, gesture.mark];
+        break;
+      }
+      case "move": {
+        let dx = at.x - gesture.start.x;
+        let dy = at.y - gesture.start.y;
+        if (!gesture.moved && Math.hypot(dx, dy) < 3 * scale) return;
+        gesture.moved = true;
+        if (even) {
+          if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+          else dx = 0;
+        }
+        if (!page) {
+          // Half of it always stays on the image, so nothing can be dragged out of reach.
+          const box = markBox(gesture.mark);
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          dx = Math.min(view.width - x, Math.max(-x, dx));
+          dy = Math.min(view.height - y, Math.max(-y, dy));
+        }
+        press.marks = marks.map((mark) =>
+          mark.id === gesture.mark.id ? moveMark(gesture.mark, dx, dy) : mark,
+        );
+        break;
+      }
+      case "resize":
+        press.marks = marks.map((mark) =>
+          mark.id === gesture.mark.id ? resizeMark(gesture.mark, gesture.handle, at, even) : mark,
+        );
+        break;
+      case "erase": {
+        let next = press.marks ?? marks;
+        for (const point of points) {
+          for (const frame of new Set(next.map((mark) => mark.frame))) {
+            next = eraseMarks(
+              next,
+              frame,
+              toFrame(gesture.last, frame),
+              toFrame(point, frame),
+              ERASER_RADII[size]! * scale,
+              nextMarkId,
+            );
+          }
+          gesture.last = point;
+        }
+        if (next === marks) return;
+        press.marks = next;
+        break;
+      }
+      case "region":
+        gesture.box = boxBetween(gesture.start, at);
+        setComment((current) => ({
+          id: current?.id ?? nextFileCommentId(),
+          open: current?.open ?? false,
+          frame: press.frame,
+          box: gesture.box!,
+          label: null,
+        }));
+        return;
+      case "place-text":
+        return;
+    }
+    setLive(press.marks);
+  };
+
+  const begin = (
+    press: Press,
+    point: Point,
+    even: boolean,
+    element: { readonly rect: Rect; readonly label: string } | null,
+  ) => {
+    const at = toFrame(point, press.frame);
+    if (tool === "pen" || tool === "highlight") {
+      const widths = tool === "pen" ? PEN_WIDTHS : HIGHLIGHT_WIDTHS;
+      const mark: InkMark = {
+        kind: tool,
+        id: nextMarkId(),
+        frame: press.frame,
+        color: style.color,
+        width: widths[size]! * scale,
+        points: [at],
+      };
+      press.gesture = { kind: "ink", mark, start: at };
+      press.marks = [...historyRef.current.marks, mark];
+      setLive(press.marks);
+    } else if (tool === "erase") {
+      press.gesture = { kind: "erase", last: point };
+      drag(press, [point], even);
+    } else if (tool === "comment") {
+      press.gesture = { kind: "region", start: at, element, box: null };
+      setHovered(null);
+    } else if (tool === "text") press.gesture = { kind: "place-text" };
+    else if (tool !== "select")
+      press.gesture = { kind: "shape", shape: tool, start: at, mark: null };
+    for (const { points, even } of press.early) drag(press, points, even);
+    if (press.released) finish(press, point, false);
+  };
+
+  const finish = (press: Press, point: Point, cancelled: boolean) => {
+    if (pressRef.current === press) pressRef.current = null;
+    setLive(null);
+    const { gesture } = press;
+    if (!gesture) return;
+    if (gesture.kind === "region") {
+      const { box } = gesture;
+      const minimum = MIN_SHAPE * (press.pointerType === "touch" ? 3 : 1) * scale;
+      if (!cancelled && box && box.width >= minimum && box.height >= minimum) {
+        setComment((current) => current && { ...current, open: true });
+        commentInputRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      // A click that moves nothing leaves the open comment alone.
+      if (cancelled || comment?.open) return setComment(comment?.open ? comment : null);
+      const origin = originOf(press.frame);
+      const half = (PIN_SIZE / 2) * scale;
+      const { element } = gesture;
+      const left = Math.max(0, element ? element.rect.x : point.x - half);
+      const top = Math.max(0, element ? element.rect.y : point.y - half);
+      const right = Math.min(
+        view.width,
+        element ? element.rect.x + element.rect.width : point.x + half,
+      );
+      const bottom = Math.min(
+        view.height,
+        element ? element.rect.y + element.rect.height : point.y + half,
+      );
+      setComment({
+        id: nextFileCommentId(),
+        open: true,
+        frame: press.frame,
+        label: element?.label ?? null,
+        box: { x: left - origin.x, y: top - origin.y, width: right - left, height: bottom - top },
+      });
+      return;
+    }
+    if (cancelled) return;
+    if (gesture.kind === "place-text") {
+      startText(point, press.frame);
+      return;
+    }
+    if (gesture.kind === "move" && !gesture.moved) {
+      if (tool === "text" && gesture.mark.kind === "text")
+        setEditing({ mark: gesture.mark, isNew: false });
+      return;
+    }
+    if (gesture.kind === "shape") {
+      const box = gesture.mark && markBox(gesture.mark);
+      if (!box || Math.max(box.width, box.height) < MIN_SHAPE * scale) {
+        setSelectedId(markAt(point)?.id ?? null);
+        return;
+      }
+      setSelectedId(gesture.mark!.id);
+    }
+    if (press.marks) commit(press.marks);
+  };
+
+  const press = (event: PointerEvent, gesture: Gesture | null, frame: string): Press => {
+    event.preventDefault();
+    surfaceRef.current?.setPointerCapture(event.pointerId);
+    const next: Press = {
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      frame,
+      gesture,
+      early: [],
+      released: false,
+      marks: null,
+    };
+    pressRef.current = next;
+    return next;
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (busy || event.button !== 0 || pressRef.current) return;
+    const point = toView(event);
+    if (editing) {
+      // The click that ends a label only ends it.
+      const kept = finishText(tool === "text");
+      if (kept || tool !== "text") {
+        event.preventDefault();
+        focusSurface();
+        return;
+      }
+    }
+    if (!comment?.open) focusSurface();
+    const hit =
+      tool === "comment" || tool === "erase" || tool === "pen" || tool === "highlight"
+        ? null
+        : markAt(point);
+    const grabs =
+      hit &&
+      (tool === "select" || hit.id === selectedId || (tool === "text" && hit.kind === "text"));
+    if (hit && grabs) {
+      setSelectedId(hit.id);
+      press(
+        event,
+        { kind: "move", mark: hit, start: toFrame(point, hit.frame), moved: false },
+        hit.frame,
+      );
+      return;
+    }
+    setSelectedId(null);
+    if (tool === "select") return;
+    const next = press(event, null, PAGE_FRAME);
+    const even = event.shiftKey;
+    if (!page) {
+      begin(next, point, even, null);
+      return;
+    }
+    void page.locate(point).then((spot) => {
+      if (pressRef.current !== next && !next.released) return;
+      next.frame = spot?.frame ?? PAGE_FRAME;
+      begin(next, point, even, spot?.element ?? null);
+    });
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const current = pressRef.current;
+    if (current) {
+      if (!isPressMove(current, event)) return;
+      const events = event.nativeEvent.getCoalescedEvents?.() ?? [];
+      const points = (events.length > 0 ? events : [event.nativeEvent]).map(toView);
+      if (current.gesture) drag(current, points, event.shiftKey);
+      else current.early.push({ points, even: event.shiftKey });
+      return;
+    }
+    if (event.pointerType === "touch" || busy) return;
+    const point = toView(event);
+    if (tool === "comment") {
+      if (!page || comment || locating.current) return;
+      locating.current = true;
+      void page.locate(point).then((spot) => {
+        locating.current = false;
+        if (pressRef.current) return;
+        const origin = spot && originOf(spot.frame);
+        setHovered(
+          spot?.element && origin
+            ? {
+                frame: spot.frame,
+                box: {
+                  ...spot.element.rect,
+                  x: spot.element.rect.x - origin.x,
+                  y: spot.element.rect.y - origin.y,
+                },
+              }
+            : null,
+        );
+      });
+      return;
+    }
+    const hit = tool === "erase" || tool === "pen" || tool === "highlight" ? null : markAt(point);
+    setOverMark(
+      !!hit &&
+        (tool === "select" || hit.id === selectedId || (tool === "text" && hit.kind === "text")),
+    );
+  };
+
+  const release = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const current = pressRef.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const point = toView(event);
+    // A quick flick can end without a single move before it.
+    if (event.type === "pointerup") {
+      if (current.gesture) drag(current, [point], event.shiftKey);
+      else current.early.push({ points: [point], even: event.shiftKey });
+    }
+    if (!current.gesture && !cancelled) {
+      // The page has not answered yet; the press ends as soon as it does.
+      current.released = true;
+      pressRef.current = null;
+      return;
+    }
+    finish(current, point, cancelled);
+  };
+
+  /** Everything the chat needs to know about the drawing, or about one region of it. */
+  const deliver = async (region: CommentDraft | null, text: string, send: boolean) => {
+    if (!destination) return false;
+    const { marks } = historyRef.current;
+    const id = region?.id ?? nextFileCommentId();
+    let canvas: HTMLCanvasElement | OffscreenCanvas;
+    let rect: Rect;
+    let where: string;
+    if (page) {
+      const outlined = region ? regionSpecs(region, "comment", scale) : [];
+      const shot = await page.capture(
+        [...marks.map(markSpec), ...outlined],
+        region ? [region] : marks.map((mark) => ({ frame: mark.frame, box: markBounds(mark) })),
+        region,
+        (still) =>
+          setCover((current) => {
+            if (current) URL.revokeObjectURL(current);
+            return still && URL.createObjectURL(still);
+          }),
+      );
+      canvas = shot.canvas;
+      rect = shot.region ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
+      where = region?.label ? `${region.label}, ${shot.note}` : shot.note;
+    } else {
+      const file = typeof target.file === "function" ? await target.file() : target.file;
+      const surface = await paintOnImage(file, marks, view);
+      if (!surface) return false;
+      canvas = surface.canvas;
+      const ratio = { x: canvas.width / view.width, y: canvas.height / view.height };
+      rect = region
+        ? {
+            x: region.box.x * ratio.x,
+            y: region.box.y * ratio.y,
+            width: region.box.width * ratio.x,
+            height: region.box.height * ratio.y,
+          }
+        : { x: 0, y: 0, width: canvas.width, height: canvas.height };
+      where = location ?? "";
+    }
+    const { width, height } = canvas;
+    rect = {
+      x: Math.round(rect.x),
+      y: Math.round(rect.y),
+      width: Math.max(1, Math.round(rect.width)),
+      height: Math.max(1, Math.round(rect.height)),
+    };
+    // The page outlines the region itself, so its picture needs no second outline.
+    const screenshot = crop(canvas, { width, height }, rect, region && !page ? "full" : "drawing");
+    if (!screenshot) return false;
+    const pictured = !target.marksOnly || marks.length > 0;
+    const place = region
+      ? `top-left (${rect.x}, ${rect.y}), size ${rect.width}×${rect.height} in ${width}×${height} ${target.marksOnly ? "viewport" : "original"}${pictured ? `, outlined in the attached ${screenshot.width}×${screenshot.height} image` : ""}`
+      : `user drawing over the full image, top-left (0, 0), size ${width}×${height}`;
+    return storeRegionAnnotation(
+      destination.target,
+      {
+        id,
+        pageUrl: sourceName,
+        pageTitle: sourceName.split(/[\\/]/).pop() || sourceName,
+        comment: `${region ? `${text.trim()}\n` : ""}[${where ? `${where}, ` : ""}${place}]`,
+        regions: [{ id, rect }],
+        elements: [],
+        strokes: [],
+        styleChanges: [],
+        createdAt: new Date().toISOString(),
+        screenshot: pictured ? screenshot : null,
+      },
+      { onSend: send ? destination.onSend : undefined, keepFocus: region !== null },
+    );
+  };
+
+  const settle = (marks: ReadonlyArray<Mark>) => {
+    setSent(marks);
+    unsentDrawings.delete(draftKey);
+  };
+
+  const saveComment = async (text: string, send: boolean) => {
+    if (!comment || busy) return;
+    setBusy(true);
+    setFailed(null);
+    const { marks } = historyRef.current;
+    onSavingChange?.(true);
+    const stored = await deliver(comment, text, send).catch(() => false);
+    setBusy(false);
+    onSavingChange?.(false);
+    if (!stored) {
+      setFailed("comment");
+      return;
+    }
+    setComments((current) => [...current, { frame: comment.frame, box: comment.box }]);
+    setComment(null);
+    if (!target.save) settle(marks);
+    focusSurface();
+  };
+
+  const done = async () => {
+    if (busy || pressRef.current) return;
+    finishText();
+    const { marks } = historyRef.current;
+    if (marks.length === 0 || (!target.save && (marks === sent || !destination))) return onExit();
+    setSelectedId(null);
+    setBusy(true);
+    setFailed(null);
+    onSavingChange?.(true);
+    if (target.save) {
+      const file = await (typeof target.file === "function"
+        ? target.file().catch(() => null)
+        : target.file);
+      const flat =
+        file &&
+        (await flattenImage(
+          { file, name: target.name, mimeType: target.mimeType },
+          marks,
+          view,
+        ).catch(() => null));
+      const edited = flat ? await target.save(flat).catch(() => null) : null;
+      if (edited) {
+        unsentDrawings.delete(draftKey);
+        return onSaved?.(edited);
+      }
+    } else if (await deliver(null, "", false).catch(() => false)) {
+      settle(marks);
+      return onAdded();
+    }
+    setBusy(false);
+    setFailed("drawing");
+    onSavingChange?.(false);
+  };
+
+  const handleKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (isElementOfAnyWindow(event.target) && event.target !== ownerDocument.body) {
+      const inside =
+        surfaceRef.current?.contains(event.target) ||
+        toolbarParent?.contains(event.target) ||
+        (!inPanel && surfaceRef.current?.closest("[role=dialog]")?.contains(event.target));
+      if (!inside || event.target.matches("input, textarea")) return;
+    }
+    if (busy || isContextMenuOpen()) return;
+    const handled = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (event.key === "Escape") {
+      if (comment && !comment.open) {
+        handled();
+        setComment(null);
+      } else if (selected) {
+        handled();
+        setSelectedId(null);
+      } else if (inPanel && !comment) {
+        handled();
+        onExit();
+      }
+      return;
+    }
+    if (comment?.open) return;
+    if (destination && matchesKeybindingShortcut(event, shortcut, navigator.platform)) {
+      handled();
+      selectTool("comment");
+      return;
+    }
+    const mac = isMacPlatform(navigator.platform);
+    const mod = mac ? event.metaKey : event.ctrlKey;
+    const otherMod = mac ? event.ctrlKey : event.metaKey;
+    if (mod && !otherMod && !event.altKey) {
+      const keys = resolveEventKeys(event);
+      if (keys.has("z")) {
+        handled();
+        step(event.shiftKey ? "redo" : "undo");
+      } else if (keys.has("y") && !mac) {
+        handled();
+        step("redo");
+      }
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const arrow = ARROWS[event.key];
+    if (arrow && selected) {
+      handled();
+      const distance = (event.shiftKey ? 10 : 1) * scale;
+      const key = `${selected.id}:nudge`;
+      const { marks, past } = historyRef.current;
+      const next = marks.map((mark) =>
+        mark.id === selected.id ? moveMark(mark, arrow[0] * distance, arrow[1] * distance) : mark,
+      );
+      if (restyling.current === key) write({ past, marks: next, future: [] });
+      else commit(next);
+      restyling.current = key;
+      return;
+    }
+    if (arrow && tool === "comment") {
+      handled();
+      const origin = originOf(comment?.frame ?? PAGE_FRAME);
+      const width = view.width / 3;
+      const height = view.height / 3;
+      const box = comment
+        ? nudge(
+            { ...comment.box, x: comment.box.x + origin.x, y: comment.box.y + origin.y },
+            arrow,
+            event.shiftKey,
+            view,
+            scale,
+          )
+        : { x: width, y: height, width, height };
+      setHovered(null);
+      setComment({
+        id: comment?.id ?? nextFileCommentId(),
+        open: false,
+        label: null,
+        frame: comment?.frame ?? PAGE_FRAME,
+        box: { ...box, x: box.x - origin.x, y: box.y - origin.y },
+      });
+      return;
+    }
+    if ((event.key === "Delete" || event.key === "Backspace") && selected) {
+      handled();
+      removeSelected();
+      return;
+    }
+    // Enter on a focused button presses that button instead.
+    if (
+      event.key === "Enter" &&
+      !(isElementOfAnyWindow(event.target) && event.target.closest("button"))
+    ) {
+      handled();
+      if (comment) setComment({ ...comment, open: true });
+      else if (selected?.kind === "text") setEditing({ mark: selected, isNew: false });
+      else void done();
+      return;
+    }
+    if (event.shiftKey) return;
+    if (event.key === "[" || event.key === "]") {
+      handled();
+      restyle({ size: Math.min(SIZE_COUNT - 1, Math.max(0, size + (event.key === "]" ? 1 : -1))) });
+      return;
+    }
+    const key = surfaceShortcutKey(event);
+    const next = (Object.keys(TOOL_KEYS) as AnnotationTool[]).find(
+      (candidate) => key !== null && TOOL_KEYS[candidate].includes(key),
+    );
+    if (!next || (next === "comment" && !destination)) return;
+    handled();
+    selectTool(next);
+  });
+  /** A click beside the content ends what is being typed or selected, and the keys keep working. */
+  const handleBeside = useEffectEvent((event: MouseEvent) => {
+    const surface = surfaceRef.current;
+    if (!surface || busy || comment?.open || !isElementOfAnyWindow(event.target)) return;
+    if (event.target === surface || !event.target.contains(surface)) return;
+    event.preventDefault();
+    finishText();
+    setSelectedId(null);
+    focusSurface();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for drawing keys anywhere around the surface and takes focus so they work at once
+  useEffect(() => {
+    surfaceRef.current?.focus({ preventScroll: true });
+    const onKeyDown = (event: globalThis.KeyboardEvent) => handleKey(event);
+    // Escape has to come before the dialog or panel around this hears it.
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") handleKey(event);
+    };
+    ownerDocument.addEventListener("keydown", onKeyDown);
+    ownerDocument.addEventListener("keydown", onEscape, true);
+    const onMouseDown = (event: MouseEvent) => handleBeside(event);
+    ownerDocument.addEventListener("mousedown", onMouseDown);
+    return () => {
+      ownerDocument.removeEventListener("mousedown", onMouseDown);
+      ownerDocument.removeEventListener("keydown", onKeyDown);
+      ownerDocument.removeEventListener("keydown", onEscape, true);
+    };
+  }, [ownerDocument]);
+
+  const handleWheel = useEffectEvent((event: WheelEvent) => {
+    if (!page || event.ctrlKey) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.height : 1;
+    page.scroll(toView(event), event.deltaX * unit * scale, event.deltaY * unit * scale);
+    setHovered(null);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- React's wheel listener is passive, and the page underneath has to scroll instead of this app
+  useEffect(() => {
+    const node = surfaceRef.current;
+    if (!page || !node) return;
+    const onWheel = (event: WheelEvent) => handleWheel(event);
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  }, [page]);
+
+  const cursor =
+    tool === "erase"
+      ? eraserCursor(ERASER_RADII[size]!)
+      : overMark
+        ? "move"
+        : tool === "select"
+          ? "default"
+          : tool === "text"
+            ? "text"
+            : "crosshair";
+  const selectedBox = selected && !editing ? markBox(selected) : null;
+  const isLine = selected?.kind === "arrow" || selected?.kind === "line";
+  const small = selectedBox && Math.max(selectedBox.width, selectedBox.height) < 24 * scale;
+
+  const toolbar = (
+    <AnnotationToolbar
+      tool={tool}
+      ink={ink}
+      shape={shape}
+      color={color}
+      size={size}
+      canComment={!!destination}
+      canUndo={history.past.length > 0 || !!editing}
+      canRedo={history.future.length > 0}
+      adds={adds || (!target.save && !!destination && !!editing?.mark.text.trim())}
+      busy={busy || !!comment?.open}
+      failed={failed === "drawing" ? gt`The drawing could not be saved. Try again.` : null}
+      floating={!inPanel}
+      onTool={(next) => {
+        selectTool(next);
+        focusSurface();
+      }}
+      onColor={(next) => restyle({ color: next })}
+      onSize={(next) => restyle({ size: next })}
+      onStyleClosed={() => {
+        restyling.current = null;
+        if (!editing) focusSurface();
+      }}
+      onUndo={() => step("undo")}
+      onRedo={() => step("redo")}
+      onDone={() => void done()}
+      onClose={onExit}
+    />
+  );
+
+  return (
+    <>
+      <div
+        ref={surfaceRef}
+        tabIndex={0}
+        role="application"
+        aria-label={gt`Draw on ${{ name: shortName }}`}
+        className="absolute inset-0 touch-none overflow-hidden outline-none select-none"
+        style={{ cursor }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(event) => release(event, false)}
+        onPointerCancel={(event) => release(event, true)}
+        onLostPointerCapture={(event) => {
+          if (event.target === event.currentTarget) release(event, false);
+        }}
+        onPointerLeave={() => setHovered(null)}
+        onDoubleClick={(event) => {
+          const hit = markAt(toView(event));
+          if (tool === "select" && hit?.kind === "text") setEditing({ mark: hit, isNew: false });
+        }}
+      >
+        {target.marksOnly ? (
+          <p className="pointer-events-none absolute bottom-2 left-1/2 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 rounded-md border border-border/60 bg-popover px-2 py-1 text-center text-xs text-muted-foreground shadow-sm">
+            {gt`Only your marks and their position will be attached.`}
+          </p>
+        ) : null}
+        {cover ? (
+          <img src={cover} alt="" className="absolute inset-0 size-full" draggable={false} />
+        ) : null}
+        {page ? null : (
+          <svg
+            viewBox={`0 0 ${view.width} ${view.height}`}
+            preserveAspectRatio="none"
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+            className="pointer-events-none absolute inset-0 size-full"
+          >
+            {specs.map((spec) => (
+              <SpecShape key={spec.id} spec={spec} />
+            ))}
+          </svg>
+        )}
+        {hovered && !comment ? (
+          <div
+            className="pointer-events-none absolute rounded-sm"
+            style={{
+              ...placed(hovered.frame, hovered.box),
+              boxShadow: outlineShadow("var(--ring)"),
+            }}
+          />
+        ) : null}
+        {comment ? (
+          // Forced colors drop the shadows and paint the transparent outline in a system color.
+          <div
+            ref={regionRef}
+            className="pointer-events-none absolute rounded-md outline-2 outline-transparent outline-solid"
+            style={{
+              ...placed(comment.frame, comment.box),
+              // The rest of the content steps back while the region is chosen.
+              boxShadow: `${outlineShadow("var(--foreground)")}, 0 0 0 9999px color-mix(in srgb, var(--background) 45%, transparent)`,
+            }}
+          />
+        ) : null}
+        {selected && selectedBox ? (
+          <div className="pointer-events-none absolute" style={placed(selected.frame, selectedBox)}>
+            {isLine ? null : (
+              <div
+                className="absolute -inset-1.5 rounded-sm"
+                style={{ boxShadow: outlineShadow("var(--ring)") }}
+              />
+            )}
+            {markHandles(selected)
+              .filter(({ handle }) => isLine || !small || handle === "se")
+              .map(({ handle, x, y }) => (
+                <div
+                  key={handle}
+                  className="pointer-events-auto absolute grid size-5 -translate-1/2 place-items-center"
+                  style={{
+                    cursor: HANDLE_CURSORS[handle],
+                    left: isLine
+                      ? `calc(${selectedBox.width ? (x - selectedBox.x) / selectedBox.width : 0} * 100%)`
+                      : `calc(${x > selectedBox.x ? 100 : 0}% + ${x > selectedBox.x ? 6 : -6}px)`,
+                    top: isLine
+                      ? `calc(${selectedBox.height ? (y - selectedBox.y) / selectedBox.height : 0} * 100%)`
+                      : `calc(${y > selectedBox.y ? 100 : 0}% + ${y > selectedBox.y ? 6 : -6}px)`,
+                  }}
+                  onPointerDown={(event) => {
+                    if (busy || event.button !== 0 || pressRef.current) return;
+                    event.stopPropagation();
+                    focusSurface();
+                    press(event, { kind: "resize", mark: selected, handle }, selected.frame);
+                  }}
+                >
+                  <span className="size-2.5 rounded-full border-2 border-ring bg-background shadow-sm" />
+                </div>
+              ))}
+          </div>
+        ) : null}
+        {editing ? (
+          <textarea
+            ref={(node) => {
+              if (!node || node.ownerDocument.activeElement === node) return;
+              node.focus({ preventScroll: true });
+              node.setSelectionRange(node.value.length, node.value.length);
+            }}
+            key={editing.mark.id}
+            aria-label={gt`Text label`}
+            dir="auto"
+            rows={1}
+            spellCheck={false}
+            value={editing.mark.text}
+            className="absolute m-0 block resize-none overflow-hidden border-0 bg-transparent p-0 text-start whitespace-pre-wrap outline-none field-sizing-content [overflow-wrap:anywhere] [paint-order:stroke_fill] select-text"
+            style={{
+              ...placed(editing.mark.frame, { ...editing.mark.at, width: 0, height: 0 }),
+              width: undefined,
+              height: undefined,
+              minWidth: "2px",
+              maxWidth: editing.mark.maxWidth / scale,
+              fontFamily: TEXT_FONT,
+              fontWeight: TEXT_WEIGHT,
+              fontSize: editing.mark.size / scale,
+              lineHeight: TEXT_LINE_HEIGHT,
+              color: editing.mark.color,
+              caretColor: editing.mark.color,
+              WebkitTextStroke: `${textOutlineWidth(editing.mark.size / scale)}px ${textOutline(editing.mark.color)}`,
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onChange={(event) =>
+              setEditing({ ...editing, mark: { ...editing.mark, text: event.target.value } })
+            }
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              event.stopPropagation();
+              if (event.key !== "Escape" && (event.key !== "Enter" || event.shiftKey)) return;
+              event.preventDefault();
+              endText();
+            }}
+          />
+        ) : null}
+        <span aria-live="polite" className="sr-only">
+          {comment && !comment.open
+            ? gt`Selection ${{ width: Math.round(comment.box.width) }} by ${{ height: Math.round(comment.box.height) }} pixels`
+            : comments.length > 0
+              ? gt`Comment ${{ number: comments.length }} added to chat`
+              : null}
+        </span>
+      </div>
+      {comment?.open && destination ? (
+        <Popover open={!voiceSetup}>
+          <PopoverPopup
+            keepMounted
+            anchor={regionRef}
+            width="md"
+            padding="compact"
+            sideOffset={10}
+            initialFocus={commentInputRef}
+            finalFocus={false}
+            aria-label={gt`Region comment`}
+          >
+            <AssistantCitationCommentEditor
+              key={comment.id}
+              onVoiceSetupOpenChange={setVoiceSetup}
+              citation={{
+                regionId: comment.id,
+                environmentId: destination.environmentId,
+                projectId: destination.projectId,
+                comment: "",
+              }}
+              inputRef={commentInputRef}
+              onSubmit={(text) => {
+                void saveComment(text, false);
+                return true;
+              }}
+              {...(destination.onSend
+                ? {
+                    onSubmitAndSend: (text: string) => {
+                      void saveComment(text, true);
+                      return true;
+                    },
+                  }
+                : {})}
+              onCancel={() => {
+                setComment(null);
+                setFailed(null);
+                focusSurface();
+              }}
+            />
+            {failed === "comment" ? (
+              <span role="alert" className="text-xs text-destructive">
+                {gt`Your comment could not be added. Try again.`}
+              </span>
+            ) : null}
+          </PopoverPopup>
+        </Popover>
+      ) : null}
+      {toolbarParent ? (
+        createPortal(toolbar, toolbarParent)
+      ) : (
+        <div className="absolute top-2 left-1/2 z-10 -translate-x-1/2">{toolbar}</div>
+      )}
+    </>
+  );
+}

@@ -11,6 +11,18 @@ top right part of the newest one.
 Don't reword a line once it is published: it would show up as new again. Add missing ones as text.
 Updates that only keep up with T3 Code don't need an entry.
 
+## December 29, 2026: Draw on anything
+
+- Draw and comment right on a web page, and your marks stay in place as it scrolls
+- Add arrows, lines, rectangles, ellipses and highlights, then move, resize or recolor them
+- Click anything on a web page to comment on it
+- Write several comments in a row without losing your drawing
+- Choose any color for your marks
+- Text can be edited and moved after you write it
+- The eraser removes just the part of a stroke you rub out
+- The same tools work on images, videos, PDFs, documents and web pages
+- Close the tools and come back later: your drawing is still there
+
 ## December 28, 2026: Groups you can shape
 
 ![Two chats dragged into a blue group, two chats dropped into a message, the group icon and color picker, and Custom snooze](../../.github/readme/better-t3/groups-dark.webp)

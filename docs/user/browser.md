@@ -19,9 +19,9 @@ Configure defaults in **Settings → Browser**:
 - **Viewport, zoom & appearance**: Set **Default browser viewport** (fill, freeform, or phone/tablet presets with portrait/landscape rotation), **Default browser zoom**, and **Default browser appearance** (system/light/dark).
 - **Links & search**: Configure **Open links in** and **Search engine**.
 
-## Pick elements, annotate, and record
+## Comment, draw, and record
 
-- **Element picker & annotations**: Pick elements or annotate regions on the page to attach them directly into the composer as inline context chips.
+- **Comment and Annotate**: Click an element or drag over a region to comment on it, or draw on the page with pens, shapes, and text. Marks stay on the page while it scrolls, and everything you mark reaches the composer as chips with a picture. Closing the tools keeps a drawing you have not added yet.
 - **Screen recordings**: Record browser interactions directly from the tab toolbar. Configure **Browser recording frame rate**, **Show key presses in recordings**, and **Show mouse presses in recordings** in **Settings → Browser**.
 
 ## Agent browser access

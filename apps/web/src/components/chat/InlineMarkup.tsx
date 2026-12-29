@@ -1,7 +1,10 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { isHTMLElementOfAnyWindow } from "~/lib/ownerWindow";
 import { readableImage } from "~/lib/readableImage";
-import { ImageAnnotationOverlay } from "./ImageAnnotationOverlay";
+import { AnnotationSurface } from "../annotation/AnnotationSurface";
+import type { GuestPage } from "../annotation/guestPage";
+import { SURFACE_SUBHEADER_CLASS } from "../surfaceSubheader";
 import { ZoomableImageNaturalSize } from "./ZoomableImage";
 import type { MediaAnnotationDestination } from "./MediaAnnotationContext";
 
@@ -22,8 +25,10 @@ export async function canvasFile(canvas: HTMLCanvasElement) {
   return new File([blob], "preview.png", { type: "image/png" });
 }
 
+/** Annotates what `host` shows, with the tools in place of the panel's own header row. */
 export function InlineMarkup({
   host,
+  page,
   size,
   file,
   name,
@@ -31,9 +36,10 @@ export function InlineMarkup({
   destination,
   close,
   location,
-  pageRange,
+  marksOnly = false,
 }: {
   host: HTMLElement;
+  page?: GuestPage | undefined;
   size: { width: number; height: number };
   file: () => Promise<File>;
   name: string;
@@ -41,30 +47,31 @@ export function InlineMarkup({
   destination: MediaAnnotationDestination;
   close: () => void;
   location?: string | undefined;
-  pageRange?: (() => { top: number; height: number }) | undefined;
+  marksOnly?: boolean;
 }) {
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [opener] = useState(() => host.ownerDocument.activeElement);
   return (
     <>
-      <div
-        ref={setToolbar}
-        className="flex min-h-10 shrink-0 items-center justify-center border-b border-border/60 bg-background px-1"
-      />
+      <div ref={setToolbar} className={SURFACE_SUBHEADER_CLASS} data-surface-subheader />
       {toolbar &&
         createPortal(
           <ZoomableImageNaturalSize value={size}>
-            <ImageAnnotationOverlay
+            <AnnotationSurface
               inPanel
+              page={page}
               toolbarHost={toolbar}
               destination={destination}
-              target={{ file, name, pageRange, mimeType: "image/png" }}
+              target={{ file, name, mimeType: "image/png", marksOnly }}
               sourceName={name}
               location={location}
               startInComment={comment}
-              onStatusChange={() => {}}
-              onSaved={close}
-              onExit={close}
-              onCommentSaved={close}
+              onExit={() => {
+                // The header row with the opener is back once this has rendered.
+                flushSync(close);
+                if (isHTMLElementOfAnyWindow(opener)) opener.focus({ preventScroll: true });
+              }}
+              onAdded={close}
             />
           </ZoomableImageNaturalSize>,
           host,

@@ -1,0 +1,470 @@
+import { useGT } from "gt-react";
+import {
+  ChevronDownIcon,
+  CircleIcon,
+  EraserIcon,
+  HighlighterIcon,
+  MinusIcon,
+  MousePointer2Icon,
+  MoveUpRightIcon,
+  PencilIcon,
+  Redo2Icon,
+  SquareIcon,
+  TypeIcon,
+  Undo2Icon,
+  XIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { cn, isMacPlatform } from "~/lib/utils";
+import { AddToChatIcon, RegionCommentIcon } from "../media/annotationIcons";
+import { Button } from "../ui/button";
+import { CustomShade } from "../ui/custom-shade";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import type { InkMark, ShapeKind } from "./marks";
+
+export type AnnotationTool = "select" | "comment" | InkMark["kind"] | ShapeKind | "text" | "erase";
+
+/** The first key of a tool is the one its tooltip names. */
+export const TOOL_KEYS: Readonly<Record<AnnotationTool, ReadonlyArray<string>>> = {
+  select: ["v"],
+  comment: ["c"],
+  pen: ["d", "p"],
+  highlight: ["h"],
+  arrow: ["a"],
+  line: ["l"],
+  rect: ["r"],
+  ellipse: ["o"],
+  text: ["t"],
+  erase: ["e"],
+};
+
+export const INK_TOOLS = ["pen", "highlight"] as const;
+export const SHAPE_TOOLS = ["arrow", "line", "rect", "ellipse"] as const;
+
+const TOOL_ICONS: Readonly<Record<AnnotationTool, LucideIcon>> = {
+  select: MousePointer2Icon,
+  comment: RegionCommentIcon,
+  pen: PencilIcon,
+  highlight: HighlighterIcon,
+  arrow: MoveUpRightIcon,
+  line: MinusIcon,
+  rect: SquareIcon,
+  ellipse: CircleIcon,
+  text: TypeIcon,
+  erase: EraserIcon,
+};
+
+export const DEFAULT_COLOR = "#ef4444";
+export const COLORS = [
+  DEFAULT_COLOR,
+  "#f97316",
+  "#facc15",
+  "#22c55e",
+  "#3b82f6",
+  "#a855f7",
+  "#ec4899",
+  "#ffffff",
+  "#000000",
+] as const;
+
+export const SIZE_COUNT = 3;
+
+function useToolLabels(): Readonly<Record<AnnotationTool, string>> {
+  const gt = useGT();
+  const key = (tool: AnnotationTool) => TOOL_KEYS[tool][0]!.toUpperCase();
+  return {
+    select: gt`Select and move (${{ key: key("select") }})`,
+    comment: gt`Comment (${{ key: key("comment") }})`,
+    pen: gt`Pen (${{ key: key("pen") }})`,
+    highlight: gt`Highlighter (${{ key: key("highlight") }})`,
+    arrow: gt`Arrow (${{ key: key("arrow") }})`,
+    line: gt`Line (${{ key: key("line") }})`,
+    rect: gt`Rectangle (${{ key: key("rect") }})`,
+    ellipse: gt`Ellipse (${{ key: key("ellipse") }})`,
+    text: gt`Text (${{ key: key("text") }})`,
+    erase: gt`Eraser (${{ key: key("erase") }})`,
+  };
+}
+
+/** Tools of one kind behind the one used last. Drawing closes the choice, so picking never costs an extra click. */
+function ToolFamily<T extends AnnotationTool>({
+  tools,
+  last,
+  label,
+  labels,
+  onSelect,
+}: {
+  readonly tools: ReadonlyArray<T>;
+  readonly last: T;
+  readonly label: string;
+  readonly labels: Readonly<Record<AnnotationTool, string>>;
+  readonly onSelect: (tool: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const Icon: LucideIcon = TOOL_ICONS[last];
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) onSelect(last);
+      }}
+    >
+      <SharedTooltipTrigger
+        side="bottom"
+        label={labels[last]}
+        render={
+          <PopoverTrigger render={<ToggleGroupItem value={last} aria-label={labels[last]} />} />
+        }
+      >
+        <span className="flex items-center">
+          <Icon />
+          <ChevronDownIcon className="-me-1 size-2.5" />
+        </span>
+      </SharedTooltipTrigger>
+      <PopoverPopup
+        padding="none"
+        sideOffset={6}
+        aria-label={label}
+        // Focus stays on the drawing, so the next key still picks a tool.
+        initialFocus={false}
+        finalFocus={false}
+      >
+        <div className="p-1">
+          <ToggleGroup
+            variant="default"
+            size="sm"
+            aria-label={label}
+            value={[last]}
+            onValueChange={([next]) => {
+              setOpen(false);
+              onSelect((next as T | undefined) ?? last);
+            }}
+          >
+            {tools.map((tool) => {
+              const ToolIcon: LucideIcon = TOOL_ICONS[tool];
+              return (
+                <SharedTooltipTrigger
+                  key={tool}
+                  side="bottom"
+                  label={labels[tool]}
+                  render={<ToggleGroupItem value={tool} aria-label={labels[tool]} />}
+                >
+                  <ToolIcon />
+                </SharedTooltipTrigger>
+              );
+            })}
+          </ToggleGroup>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function StylePicker({
+  color,
+  size,
+  onColor,
+  onSize,
+  onClosed,
+}: {
+  readonly color: string;
+  readonly size: number;
+  readonly onColor: (color: string) => void;
+  readonly onSize: (size: number) => void;
+  readonly onClosed: () => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const colorLabels = [
+    gt({ context: "stroke color" })`Red`,
+    gt({ context: "stroke color" })`Orange`,
+    gt({ context: "stroke color" })`Yellow`,
+    gt({ context: "stroke color" })`Green`,
+    gt({ context: "stroke color" })`Blue`,
+    gt({ context: "stroke color" })`Purple`,
+    gt({ context: "stroke color" })`Pink`,
+    gt({ context: "stroke color" })`White`,
+    gt({ context: "stroke color" })`Black`,
+  ];
+  const sizeLabels = [
+    gt({ context: "stroke size" })`Small`,
+    gt({ context: "stroke size" })`Medium`,
+    gt({ context: "stroke size" })`Large`,
+  ];
+  const label = gt`Color and size`;
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(next) => {
+        if (!next) onClosed();
+      }}
+    >
+      <SharedTooltipTrigger
+        side="bottom"
+        label={label}
+        render={
+          <PopoverTrigger render={<Button size="icon-sm" variant="ghost" aria-label={label} />} />
+        }
+      >
+        <span
+          className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset forced-color-adjust-none"
+          style={{ background: color }}
+        />
+      </SharedTooltipTrigger>
+      <PopoverPopup padding="compact" sideOffset={6} aria-label={label}>
+        <div className="w-54 space-y-3 pb-1">
+          <div className="grid grid-cols-9" role="group" aria-label={gt`Stroke color`}>
+            {COLORS.map((swatch, index) => (
+              <SharedTooltipTrigger
+                key={swatch}
+                label={colorLabels[index]!}
+                render={
+                  <button
+                    type="button"
+                    aria-label={colorLabels[index]}
+                    aria-pressed={color === swatch}
+                    className="group grid size-6 cursor-pointer place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:ring-1 aria-pressed:ring-foreground aria-pressed:ring-inset"
+                    onClick={() => {
+                      onColor(swatch);
+                      setOpen(false);
+                    }}
+                  >
+                    <span
+                      className="size-3.5 rounded-full ring-1 ring-foreground/20 transition-transform ring-inset forced-color-adjust-none group-hover:scale-110 motion-reduce:transition-none"
+                      style={{ background: swatch }}
+                    />
+                  </button>
+                }
+              />
+            ))}
+          </div>
+          <CustomShade
+            label={gt`Stroke color`}
+            initial={color}
+            onChange={onColor}
+            onDone={() => setOpen(false)}
+          >
+            <ToggleGroup
+              className="ms-auto"
+              aria-label={gt`Stroke size`}
+              value={[String(size)]}
+              onValueChange={([next]) => {
+                if (next) onSize(Number(next));
+              }}
+            >
+              {sizeLabels.map((sizeLabel, index) => (
+                <SharedTooltipTrigger
+                  key={sizeLabel}
+                  label={sizeLabel}
+                  render={<ToggleGroupItem value={String(index)} aria-label={sizeLabel} />}
+                >
+                  <span className="grid size-3 place-items-center">
+                    <span
+                      className="rounded-full bg-current"
+                      style={{ width: 4 + index * 4, height: 4 + index * 4 }}
+                    />
+                  </span>
+                </SharedTooltipTrigger>
+              ))}
+            </ToggleGroup>
+          </CustomShade>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+export function AnnotationToolbar({
+  tool,
+  ink,
+  shape,
+  color,
+  size,
+  canComment,
+  canUndo,
+  canRedo,
+  adds,
+  busy,
+  failed,
+  floating,
+  onTool,
+  onColor,
+  onSize,
+  onStyleClosed,
+  onUndo,
+  onRedo,
+  onDone,
+  onClose,
+}: {
+  readonly tool: AnnotationTool;
+  readonly ink: (typeof INK_TOOLS)[number];
+  readonly shape: (typeof SHAPE_TOOLS)[number];
+  readonly color: string;
+  readonly size: number;
+  readonly canComment: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  /** Whether finishing puts something new in the chat, which the button then says. */
+  readonly adds: boolean;
+  readonly busy: boolean;
+  readonly failed: string | null;
+  /** On its own over a full-screen image instead of filling a panel's header. */
+  readonly floating: boolean;
+  readonly onTool: (tool: AnnotationTool) => void;
+  readonly onColor: (color: string) => void;
+  readonly onSize: (size: number) => void;
+  readonly onStyleClosed: () => void;
+  readonly onUndo: () => void;
+  readonly onRedo: () => void;
+  readonly onDone: () => void;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const labels = useToolLabels();
+  const mac = isMacPlatform(navigator.platform);
+  const undoLabel = gt`Undo (${{ key: mac ? "⌘Z" : "Ctrl+Z" }})`;
+  const redoLabel = gt`Redo (${{ key: mac ? "⇧⌘Z" : "Ctrl+Shift+Z" }})`;
+  const closeLabel = gt`Close (Esc)`;
+  const single = (value: "comment" | "select" | "text" | "erase"): ReactNode => {
+    const Icon = TOOL_ICONS[value];
+    return (
+      <SharedTooltipTrigger
+        side="bottom"
+        label={labels[value]}
+        render={<ToggleGroupItem value={value} aria-label={labels[value]} />}
+      >
+        <Icon />
+      </SharedTooltipTrigger>
+    );
+  };
+  return (
+    <div
+      role="toolbar"
+      aria-label={gt`Annotation tools`}
+      className={cn(
+        "@container relative flex items-center text-popover-foreground",
+        floating
+          ? "pointer-events-auto w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-border/70 bg-popover p-1 shadow-lg"
+          : "w-full",
+      )}
+    >
+      <SharedTooltipTrigger
+        side="bottom"
+        label={closeLabel}
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={closeLabel}
+            disabled={busy}
+            onClick={onClose}
+          />
+        }
+      >
+        <XIcon />
+      </SharedTooltipTrigger>
+      <div className="mx-auto flex items-center gap-0.5 @md:gap-1.5">
+        <ToggleGroup
+          disabled={busy}
+          variant="default"
+          size="sm"
+          aria-label={gt`Annotation tools`}
+          value={[tool]}
+          onValueChange={([next]) => {
+            // Pressing the tool in use keeps it.
+            if (next) onTool(next as AnnotationTool);
+          }}
+        >
+          {canComment ? single("comment") : null}
+          {single("select")}
+          <ToolFamily
+            tools={INK_TOOLS}
+            last={ink}
+            label={gt`Pens`}
+            labels={labels}
+            onSelect={onTool}
+          />
+          <ToolFamily
+            tools={SHAPE_TOOLS}
+            last={shape}
+            label={gt`Shapes`}
+            labels={labels}
+            onSelect={onTool}
+          />
+          {single("text")}
+          {single("erase")}
+        </ToggleGroup>
+        <StylePicker
+          color={color}
+          size={size}
+          onColor={onColor}
+          onSize={onSize}
+          onClosed={onStyleClosed}
+        />
+        <div className="flex items-center">
+          <SharedTooltipTrigger
+            side="bottom"
+            label={undoLabel}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={undoLabel}
+                disabled={!canUndo || busy}
+                onClick={onUndo}
+              />
+            }
+          >
+            <Undo2Icon />
+          </SharedTooltipTrigger>
+          <div className="hidden @sm:block">
+            <SharedTooltipTrigger
+              side="bottom"
+              label={redoLabel}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={redoLabel}
+                  disabled={!canRedo || busy}
+                  onClick={onRedo}
+                />
+              }
+            >
+              <Redo2Icon />
+            </SharedTooltipTrigger>
+          </div>
+        </div>
+      </div>
+      <Button
+        size="xs"
+        aria-label={adds ? gt`Add to chat` : gt`Done`}
+        disabled={busy}
+        onClick={onDone}
+      >
+        {adds ? (
+          <>
+            <AddToChatIcon />
+            <span className="hidden @md:inline">{gt`Add to chat`}</span>
+          </>
+        ) : (
+          gt`Done`
+        )}
+      </Button>
+      {failed ? (
+        <p
+          role="alert"
+          className="absolute top-full left-1/2 z-10 mt-2 w-max max-w-full -translate-x-1/2 rounded-md border border-border bg-popover px-2 py-1 text-xs text-destructive shadow-sm"
+        >
+          {failed}
+        </p>
+      ) : null}
+    </div>
+  );
+}

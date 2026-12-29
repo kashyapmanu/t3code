@@ -1,0 +1,547 @@
+import type { PreviewAnnotationPoint, PreviewAnnotationRect } from "@t3tools/contracts/ipc";
+
+export type Point = PreviewAnnotationPoint;
+export type Rect = PreviewAnnotationRect;
+
+export const PAGE_FRAME = "page";
+
+interface MarkStyle {
+  readonly id: number;
+  /** What the mark scrolls with: the whole content, or one scrolling area inside a web page. */
+  readonly frame: string;
+  readonly color: string;
+  readonly width: number;
+}
+export type InkMark = MarkStyle & {
+  readonly kind: "pen" | "highlight";
+  readonly points: ReadonlyArray<Point>;
+};
+export type LineMark = MarkStyle & {
+  readonly kind: "arrow" | "line";
+  readonly from: Point;
+  readonly to: Point;
+};
+export type BoxMark = MarkStyle & { readonly kind: "rect" | "ellipse"; readonly box: Rect };
+export type TextMark = MarkStyle & {
+  readonly kind: "text";
+  readonly text: string;
+  /** Font size; `width` is unused, a label's weight follows its size. */
+  readonly size: number;
+  readonly at: Point;
+  readonly maxWidth: number;
+};
+export type Mark = InkMark | LineMark | BoxMark | TextMark;
+export type ShapeKind = LineMark["kind"] | BoxMark["kind"];
+
+export const TEXT_FONT = "system-ui, sans-serif";
+export const TEXT_WEIGHT = 600;
+export const TEXT_LINE_HEIGHT = 1.25;
+export const HIGHLIGHT_OPACITY = 0.4;
+
+export const textFont = (size: number) => `${TEXT_WEIGHT} ${size}px ${TEXT_FONT}`;
+export const textOutlineWidth = (size: number) => size / 7;
+
+/** The outline that keeps a label readable whatever is behind it. */
+export function textOutline(color: string): string {
+  const value = Number.parseInt(color.slice(1), 16);
+  const luminance =
+    (0.299 * ((value >> 16) & 255) + 0.587 * ((value >> 8) & 255) + 0.114 * (value & 255)) / 255;
+  return luminance > 0.6 ? "rgba(0,0,0,0.65)" : "rgba(255,255,255,0.9)";
+}
+
+let measuring: CanvasRenderingContext2D | null = null;
+function measure(size: number) {
+  measuring ??= document.createElement("canvas").getContext("2d");
+  if (measuring) measuring.font = textFont(size);
+  return measuring;
+}
+
+export interface TextLayout {
+  readonly lines: ReadonlyArray<string>;
+  readonly width: number;
+  readonly height: number;
+  /** From the top of a line to its baseline, placed as CSS places it. */
+  readonly baseline: number;
+}
+
+const layouts = new WeakMap<TextMark, TextLayout>();
+
+export function layoutText(mark: TextMark): TextLayout {
+  const known = layouts.get(mark);
+  if (known) return known;
+  const context = measure(mark.size);
+  const widthOf = (text: string) =>
+    context?.measureText(text).width ?? text.length * mark.size * 0.6;
+  const lines: string[] = [];
+  for (const paragraph of mark.text.split("\n")) {
+    let line = "";
+    for (const word of paragraph.split(/(?<=\s)/)) {
+      if (line && widthOf((line + word).trimEnd()) > mark.maxWidth) {
+        lines.push(line.trimEnd());
+        line = "";
+      }
+      if (widthOf(word.trimEnd()) <= mark.maxWidth) {
+        line += word;
+        continue;
+      }
+      for (const { segment } of new Intl.Segmenter().segment(word)) {
+        if (line && widthOf(line + segment) > mark.maxWidth) {
+          lines.push(line);
+          line = "";
+        }
+        line += segment;
+      }
+    }
+    lines.push(line.trimEnd());
+  }
+  const metrics = context?.measureText("");
+  const ascent = metrics?.fontBoundingBoxAscent ?? mark.size * 0.95;
+  const descent = metrics?.fontBoundingBoxDescent ?? mark.size * 0.25;
+  const lineHeight = mark.size * TEXT_LINE_HEIGHT;
+  const layout = {
+    lines,
+    width: Math.max(mark.size / 2, ...lines.map(widthOf)),
+    height: lines.length * lineHeight,
+    baseline: (lineHeight - ascent - descent) / 2 + ascent,
+  };
+  layouts.set(mark, layout);
+  return layout;
+}
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+function inkPath(points: ReadonlyArray<Point>): string {
+  const first = points[0]!;
+  // A tap leaves a dot: a round cap on a line too short to see.
+  if (points.length === 1) return `M${round(first.x)} ${round(first.y)}l.01 0`;
+  let path = `M${round(first.x)} ${round(first.y)}`;
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const point = points[index]!;
+    const next = points[index + 1]!;
+    path += `Q${round(point.x)} ${round(point.y)} ${round((point.x + next.x) / 2)} ${round((point.y + next.y) / 2)}`;
+  }
+  const last = points.at(-1)!;
+  return `${path}L${round(last.x)} ${round(last.y)}`;
+}
+
+function linePath(mark: LineMark): string {
+  const { from, to } = mark;
+  const line = `M${round(from.x)} ${round(from.y)}L${round(to.x)} ${round(to.y)}`;
+  if (mark.kind === "line") return line;
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const head = Math.min(mark.width * 4.5, length * 0.65);
+  const wing = (offset: number) =>
+    `${round(to.x - head * Math.cos(angle + offset))} ${round(to.y - head * Math.sin(angle + offset))}`;
+  return `${line}M${wing(-Math.PI / 7)}L${round(to.x)} ${round(to.y)}L${wing(Math.PI / 7)}`;
+}
+
+function boxPath({ kind, box, width: stroke }: BoxMark): string {
+  const { x, y, width, height } = box;
+  if (kind === "ellipse") {
+    const rx = width / 2;
+    const ry = height / 2;
+    return `M${round(x)} ${round(y + ry)}a${round(rx)} ${round(ry)} 0 1 0 ${round(width)} 0a${round(rx)} ${round(ry)} 0 1 0 ${round(-width)} 0Z`;
+  }
+  const r = round(Math.min(stroke * 1.5, width / 2, height / 2));
+  return `M${round(x + r)} ${round(y)}h${round(width - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${round(height - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${r}h${round(2 * r - width)}a${r} ${r} 0 0 1 ${-r} ${-r}v${round(2 * r - height)}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
+}
+
+const paths = new WeakMap<Mark, string>();
+
+/** The outline of every mark but text, as one SVG path for the screen, the page and the export. */
+export function markPath(mark: Exclude<Mark, TextMark>): string {
+  const known = paths.get(mark);
+  if (known !== undefined) return known;
+  const path =
+    "points" in mark ? inkPath(mark.points) : "box" in mark ? boxPath(mark) : linePath(mark);
+  paths.set(mark, path);
+  return path;
+}
+
+export function boxBetween(from: Point, to: Point): Rect {
+  return {
+    x: Math.min(from.x, to.x),
+    y: Math.min(from.y, to.y),
+    width: Math.abs(from.x - to.x),
+    height: Math.abs(from.y - to.y),
+  };
+}
+
+export function insideRect({ x, y }: Point, rect: Rect, margin = 0): boolean {
+  return (
+    x >= rect.x - margin &&
+    x <= rect.x + rect.width + margin &&
+    y >= rect.y - margin &&
+    y <= rect.y + rect.height + margin
+  );
+}
+
+/** The geometry's box, without the thickness of its line. */
+export function markBox(mark: Mark): Rect {
+  if (mark.kind === "text") {
+    const { width, height } = layoutText(mark);
+    return { x: mark.at.x, y: mark.at.y, width, height };
+  }
+  if ("box" in mark) return mark.box;
+  const points = "points" in mark ? mark.points : [mark.from, mark.to];
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const point of points) {
+    left = Math.min(left, point.x);
+    top = Math.min(top, point.y);
+    right = Math.max(right, point.x);
+    bottom = Math.max(bottom, point.y);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** Everything the mark paints, arrowheads and line thickness included. */
+export function markBounds(mark: Mark): Rect {
+  const box = markBox(mark);
+  const pad =
+    mark.kind === "text"
+      ? textOutlineWidth(mark.size)
+      : mark.kind === "arrow"
+        ? mark.width * 2.5
+        : mark.width / 2;
+  return {
+    x: box.x - pad,
+    y: box.y - pad,
+    width: box.width + pad * 2,
+    height: box.height + pad * 2,
+  };
+}
+
+function segmentDistance(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0;
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+/** Corner points that follow a mark's line closely enough to measure distances to it. */
+function outline(mark: Exclude<Mark, TextMark>): ReadonlyArray<Point> {
+  if ("points" in mark) return mark.points;
+  if ("from" in mark) return [mark.from, mark.to];
+  const { x, y, width, height } = mark.box;
+  if (mark.kind === "rect")
+    return [
+      { x, y },
+      { x: x + width, y },
+      { x: x + width, y: y + height },
+      { x, y: y + height },
+      { x, y },
+    ];
+  return Array.from({ length: 49 }, (_, index) => {
+    const angle = (index / 48) * Math.PI * 2;
+    return {
+      x: x + (width / 2) * (1 + Math.cos(angle)),
+      y: y + (height / 2) * (1 + Math.sin(angle)),
+    };
+  });
+}
+
+export function hitsMark(mark: Mark, point: Point, margin: number): boolean {
+  if (!insideRect(point, markBounds(mark), margin)) return false;
+  if (mark.kind === "text") return true;
+  const reach = mark.width / 2 + margin;
+  const points = outline(mark);
+  if (points.length === 1)
+    return Math.hypot(point.x - points[0]!.x, point.y - points[0]!.y) <= reach;
+  for (let index = 1; index < points.length; index += 1) {
+    if (segmentDistance(point, points[index - 1]!, points[index]!) <= reach) return true;
+  }
+  return false;
+}
+
+export function moveMark(mark: Mark, dx: number, dy: number): Mark {
+  const move = (point: Point) => ({ x: point.x + dx, y: point.y + dy });
+  if (mark.kind === "text") return { ...mark, at: move(mark.at) };
+  if ("points" in mark) return { ...mark, points: mark.points.map(move) };
+  if ("box" in mark) return { ...mark, box: { ...mark.box, ...move(mark.box) } };
+  return { ...mark, from: move(mark.from), to: move(mark.to) };
+}
+
+export type Handle = "from" | "to" | "nw" | "ne" | "sw" | "se";
+
+export function markHandles(mark: Mark): ReadonlyArray<Point & { readonly handle: Handle }> {
+  if ("from" in mark)
+    return [
+      { ...mark.from, handle: "from" },
+      { ...mark.to, handle: "to" },
+    ];
+  const { x, y, width, height } = markBox(mark);
+  return [
+    { x, y, handle: "nw" },
+    { x: x + width, y, handle: "ne" },
+    { x, y: y + height, handle: "sw" },
+    { x: x + width, y: y + height, handle: "se" },
+  ];
+}
+
+/** Turns a line to the nearest eighth of a turn, or evens out a box's sides. */
+export function constrain(from: Point, to: Point, kind: ShapeKind | "pen"): Point {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (kind === "rect" || kind === "ellipse") {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    return { x: from.x + (dx < 0 ? -side : side), y: from.y + (dy < 0 ? -side : side) };
+  }
+  const angle = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI) / 4;
+  const length = dx * Math.cos(angle) + dy * Math.sin(angle);
+  return { x: from.x + length * Math.cos(angle), y: from.y + length * Math.sin(angle) };
+}
+
+const MIN_TEXT_SIZE = 6;
+
+export function resizeMark(mark: Mark, handle: Handle, to: Point, even: boolean): Mark {
+  if ("from" in mark) {
+    const fixed = handle === "from" ? mark.to : mark.from;
+    const end = even ? constrain(fixed, to, mark.kind) : to;
+    return handle === "from" ? { ...mark, from: end } : { ...mark, to: end };
+  }
+  if (handle === "from" || handle === "to") return mark;
+  const box = markBox(mark);
+  const fixed = {
+    x: handle === "nw" || handle === "sw" ? box.x + box.width : box.x,
+    y: handle === "nw" || handle === "ne" ? box.y + box.height : box.y,
+  };
+  if ("box" in mark)
+    return { ...mark, box: boxBetween(fixed, even ? constrain(fixed, to, mark.kind) : to) };
+  // Handwriting and labels keep their proportions, so neither can be squashed.
+  const span = Math.hypot(box.width, box.height) || 1;
+  const scale = Math.max(
+    mark.kind === "text" ? MIN_TEXT_SIZE / mark.size : 0.05,
+    Math.hypot(to.x - fixed.x, to.y - fixed.y) / span,
+  );
+  if (mark.kind === "text") {
+    const scaled = { ...mark, size: mark.size * scale, maxWidth: mark.maxWidth * scale };
+    const next = layoutText(scaled);
+    return {
+      ...scaled,
+      at: {
+        x: fixed.x === box.x ? box.x : fixed.x - next.width,
+        y: fixed.y === box.y ? box.y : fixed.y - next.height,
+      },
+    };
+  }
+  return {
+    ...mark,
+    points: mark.points.map((point) => ({
+      x: fixed.x + (point.x - fixed.x) * scale,
+      y: fixed.y + (point.y - fixed.y) * scale,
+    })),
+  };
+}
+
+/**
+ * Rubs along `from`–`to`. Handwriting loses only what the eraser touched; a shape or a label is one
+ * thing, so touching it removes it. Returns the same array when nothing was touched.
+ */
+export function eraseMarks(
+  marks: ReadonlyArray<Mark>,
+  frame: string,
+  from: Point,
+  to: Point,
+  radius: number,
+  nextId: () => number,
+): ReadonlyArray<Mark> {
+  let changed = false;
+  const next = marks.flatMap((mark): ReadonlyArray<Mark> => {
+    if (mark.frame !== frame) return [mark];
+    const bounds = markBounds(mark);
+    const sweep = boxBetween(from, to);
+    if (
+      sweep.x - radius > bounds.x + bounds.width ||
+      sweep.x + sweep.width + radius < bounds.x ||
+      sweep.y - radius > bounds.y + bounds.height ||
+      sweep.y + sweep.height + radius < bounds.y
+    )
+      return [mark];
+    if (!("points" in mark)) {
+      const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / radius));
+      for (let step = 0; step <= steps; step += 1) {
+        const point = {
+          x: from.x + ((to.x - from.x) * step) / steps,
+          y: from.y + ((to.y - from.y) * step) / steps,
+        };
+        if (!hitsMark(mark, point, radius)) continue;
+        changed = true;
+        return [];
+      }
+      return [mark];
+    }
+    const reach = radius + mark.width / 2;
+    const touched = (point: Point) => segmentDistance(point, from, to) < reach;
+    const runs: Point[][] = [[]];
+    let hit = false;
+    const add = (point: Point) => {
+      if (!touched(point)) return void runs.at(-1)!.push(point);
+      hit = true;
+      if (runs.at(-1)!.length > 0) runs.push([]);
+    };
+    mark.points.forEach((point, index) => {
+      const previous = mark.points[index - 1];
+      if (previous) {
+        // A straight stretch has few points, so it needs more of them where it is cut.
+        const steps = Math.ceil(
+          Math.hypot(point.x - previous.x, point.y - previous.y) / (reach / 2),
+        );
+        for (let step = 1; step < steps; step += 1) {
+          const between = {
+            x: previous.x + ((point.x - previous.x) * step) / steps,
+            y: previous.y + ((point.y - previous.y) * step) / steps,
+          };
+          if (segmentDistance(between, from, to) < reach * 2) add(between);
+        }
+      }
+      add(point);
+    });
+    if (!hit) return [mark];
+    changed = true;
+    return runs.flatMap((points) => (points.length > 1 ? [{ ...mark, id: nextId(), points }] : []));
+  });
+  return changed ? next : marks;
+}
+
+export function restyleMark(
+  mark: Mark,
+  style: { readonly color?: string; readonly width?: number; readonly size?: number },
+): Mark {
+  if (mark.kind === "text")
+    return { ...mark, color: style.color ?? mark.color, size: style.size ?? mark.size };
+  return { ...mark, color: style.color ?? mark.color, width: style.width ?? mark.width };
+}
+
+type Paint = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+export function paintMarks(context: Paint, marks: ReadonlyArray<Mark>) {
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  for (const mark of marks) {
+    if (mark.kind === "text") {
+      const layout = layoutText(mark);
+      context.font = textFont(mark.size);
+      context.textAlign = "left";
+      context.lineWidth = textOutlineWidth(mark.size);
+      context.strokeStyle = textOutline(mark.color);
+      context.fillStyle = mark.color;
+      layout.lines.forEach((line, index) => {
+        const y = mark.at.y + layout.baseline + index * mark.size * TEXT_LINE_HEIGHT;
+        context.strokeText(line, mark.at.x, y);
+        context.fillText(line, mark.at.x, y);
+      });
+      continue;
+    }
+    context.globalAlpha = mark.kind === "highlight" ? HIGHLIGHT_OPACITY : 1;
+    context.strokeStyle = mark.color;
+    context.lineWidth = mark.width;
+    context.stroke(new Path2D(markPath(mark)));
+    context.globalAlpha = 1;
+  }
+}
+
+/** What a mark looks like, in plain values, so the app and the page inside a browser tab draw it alike. */
+export type MarkSpec = { readonly id: string; readonly frame: string; readonly color: string } & (
+  | {
+      readonly path: string;
+      readonly width: number;
+      readonly opacity: number;
+    }
+  | {
+      readonly lines: ReadonlyArray<{ readonly text: string } & Point>;
+      readonly font: string;
+      readonly outline: string;
+      readonly outlineWidth: number;
+    }
+);
+
+const specs = new WeakMap<Mark, MarkSpec>();
+
+export function markSpec(mark: Mark): MarkSpec {
+  const known = specs.get(mark);
+  if (known) return known;
+  const base = { id: `m${mark.id}`, frame: mark.frame, color: mark.color };
+  let spec: MarkSpec;
+  if (mark.kind === "text") {
+    const { lines, baseline } = layoutText(mark);
+    spec = {
+      ...base,
+      lines: lines.map((text, index) => ({
+        text,
+        x: mark.at.x,
+        y: mark.at.y + baseline + index * mark.size * TEXT_LINE_HEIGHT,
+      })),
+      font: textFont(mark.size),
+      outline: textOutline(mark.color),
+      outlineWidth: textOutlineWidth(mark.size),
+    };
+  } else {
+    spec = {
+      ...base,
+      path: markPath(mark),
+      width: mark.width,
+      opacity: mark.kind === "highlight" ? HIGHLIGHT_OPACITY : 1,
+    };
+  }
+  specs.set(mark, spec);
+  return spec;
+}
+
+/** A place in the content that a comment is about. */
+export interface Region {
+  readonly frame: string;
+  readonly box: Rect;
+}
+
+const REGION_INK = "#191919";
+const REGION_HALO = "#ffffff";
+
+/** The outline of a commented region, with its number once the comment is saved. */
+export function regionSpecs(
+  { frame, box }: Region,
+  id: string,
+  scale: number,
+  number?: number,
+): ReadonlyArray<MarkSpec> {
+  const path = boxPath({ id: 0, frame, color: "", width: 3 * scale, kind: "rect", box });
+  const line = { frame, path, opacity: 1 };
+  const outline: MarkSpec[] = [
+    { ...line, id: `${id}-halo`, color: REGION_HALO, width: 4 * scale },
+    { ...line, id: `${id}-line`, color: REGION_INK, width: 1.5 * scale },
+  ];
+  if (number === undefined) return outline;
+  const text = String(number);
+  const size = 11 * scale;
+  const half = Math.max(
+    9 * scale,
+    (measure(size)?.measureText(text).width ?? size) / 2 + 5 * scale,
+  );
+  // Inside the corner, so a region at the edge of the content keeps its number.
+  const center = { x: box.x + half + 5 * scale, y: box.y + 14 * scale };
+  const pill = `M${round(center.x - half + 9 * scale)} ${round(center.y)}H${round(center.x + half - 9 * scale + 0.01)}`;
+  return [
+    ...outline,
+    { frame, id: `${id}-ring`, path: pill, opacity: 1, color: REGION_HALO, width: 21 * scale },
+    { frame, id: `${id}-pill`, path: pill, opacity: 1, color: REGION_INK, width: 18 * scale },
+    {
+      frame,
+      id: `${id}-number`,
+      color: REGION_HALO,
+      lines: [
+        {
+          text,
+          x: center.x - (measure(size)?.measureText(text).width ?? 0) / 2,
+          y: center.y + size * 0.36,
+        },
+      ],
+      font: textFont(size),
+      outline: "none",
+      outlineWidth: 0,
+    },
+  ];
+}

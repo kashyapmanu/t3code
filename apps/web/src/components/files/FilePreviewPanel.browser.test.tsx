@@ -1683,7 +1683,7 @@ it.each(["chart.png", "page.html", "report.pdf"])(
     await vi.waitFor(() => expect(surface()?.getBoundingClientRect().width).toBeGreaterThan(100), {
       timeout: 10000,
     });
-    let expectedWidth = 80;
+    let expectedWidth = pdf ? 160 : 80;
     for (let attempt = 0; attempt < (pdf ? 5 : 1); attempt++) {
       if (pdf) await userEvent.keyboard("{ControlOrMeta>}{Alt>}c{/Alt}{/ControlOrMeta}");
       else await userEvent.click(screen.getByRole("button", { name: /Comment on a region/ }));
@@ -1691,9 +1691,7 @@ it.each(["chart.png", "page.html", "report.pdf"])(
       if (!pdf && !html) expectedWidth = Math.round((80 * 300) / r.width);
       const frame = window.frameElement?.getBoundingClientRect();
       const client = cdp();
-      expect(document.elementFromPoint(r.left + 10, r.top + 10)?.className).toContain(
-        "cursor-crosshair",
-      );
+      expect(document.elementFromPoint(r.left + 10, r.top + 10)?.role).toBe("application");
       await client.send("Input.dispatchMouseEvent", {
         type: "mousePressed",
         x: (frame?.left ?? 0) + r.left + 10,
@@ -1803,7 +1801,7 @@ it("marks a region with the keyboard alone and returns focus when cancelled", as
   );
   const opener = screen.getByRole("button", { name: /Comment on a region/ });
   await userEvent.click(opener);
-  const surface = page.getByRole("application", { name: "Select a region to comment on" });
+  const surface = page.getByRole("application", { name: "Draw on chart.png" });
   await expect.element(surface).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(opener).toHaveFocus();

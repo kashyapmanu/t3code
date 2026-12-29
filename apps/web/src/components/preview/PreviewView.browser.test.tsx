@@ -308,28 +308,36 @@ describe("PreviewView", () => {
     host.style.cssText = "position:relative;width:390px;height:500px;flex:none";
     const guest = document.createElement("webview");
     guest.dataset.previewTab = TEST_RUNTIME_TAB_ID;
-    let scrollY = 120;
-    guest.executeJavaScript = vi.fn(async (script: string) => {
-      const offset = script.match(/top:(\d+)/);
-      if (offset) scrollY = Number(offset[1]);
-      return [390, 2000, 500, scrollY];
-    });
+    // A frame stands in for the guest page, so the injected script really runs.
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+    frame.srcdoc =
+      '<body style="margin:0"><button style="margin:300px 0 2000px 40px">Buy</button></body>';
+    host.append(frame);
+    guest.executeJavaScript = (async (script: string) =>
+      (frame.contentWindow as typeof window).eval(script)) as typeof guest.executeJavaScript;
     host.append(guest);
     panel.append(host);
+    await vi.waitFor(() => expect(frame.contentDocument?.querySelector("button")).not.toBeNull());
     await expect.element(page.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Comment on a region" }));
-    await expect
-      .element(page.getByRole("application", { name: "Select a region to comment on" }))
-      .toBeVisible();
-    const surface = host.querySelector<HTMLElement>('[role="application"]')!;
-    const scroller = host.querySelector<HTMLElement>(".overflow-auto")!;
-    expect(scroller.scrollTop).toBe(120);
-    const before = surface.getBoundingClientRect().top;
-    scroller.scrollTop = 770;
-    await vi.waitFor(() => expect(scrollY).toBe(770));
-    expect(surface.getBoundingClientRect().top).toBeCloseTo(before - 650);
-    await userEvent.click(page.getByRole("button", { name: "Draw freehand (D)" }));
-    await expect.element(page.getByRole("button", { name: "Draw freehand (D)" })).toBeVisible();
+    const surface = page.getByRole("application", { name: /^Draw on/ });
+    await expect.element(surface).toHaveFocus();
+    // A click comments on the element under it, and the region follows the page as it scrolls.
+    await userEvent.click(surface, { position: { x: 50, y: 310 } });
+    await expect.element(page.getByRole("textbox", { name: "Region comment" })).toBeVisible();
+    const region = surface.element().querySelector<HTMLElement>(".outline-transparent")!;
+    const before = region.getBoundingClientRect();
+    expect(before.height).toBeLessThan(40);
+    surface
+      .element()
+      .dispatchEvent(new WheelEvent("wheel", { deltaY: 200, bubbles: true, cancelable: true }));
+    await vi.waitFor(() =>
+      expect(region.getBoundingClientRect().top).toBeCloseTo(before.top - 200, 0),
+    );
+    expect(frame.contentWindow!.scrollY).toBe(200);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Pen (D)" }));
     expect(mocks.pickElement).not.toHaveBeenCalled();
     await expect
       .element(page.getByRole("dialog", { name: "Expanded image preview" }))
