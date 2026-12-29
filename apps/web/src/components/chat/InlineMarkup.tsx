@@ -1,4 +1,11 @@
-import { useLayoutEffect, useState, type CSSProperties, type Ref } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from "react";
 import { createPortal, flushSync } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { isHTMLElementOfAnyWindow } from "~/lib/ownerWindow";
@@ -73,6 +80,8 @@ export function InlineMarkup({
   host,
   over,
   page,
+  revision,
+  watch,
   size,
   file,
   name,
@@ -86,6 +95,10 @@ export function InlineMarkup({
   /** A video inside `host`, which it need not fill: the marks go on its picture alone. */
   over?: HTMLVideoElement | undefined;
   page?: AnnotationPage | undefined;
+  /** Which version of the content this is; a drawing left on another one stays with that. */
+  revision?: string | undefined;
+  /** Calls back when other content takes its place, which ends the session. */
+  watch?: ((changed: () => void) => () => void) | undefined;
   size: { width: number; height: number };
   file: () => Promise<File>;
   name: string;
@@ -98,6 +111,18 @@ export function InlineMarkup({
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [picture, setPicture] = useState<HTMLDivElement | null>(null);
   const surfaceHost = over ? picture : host;
+  const end = useEffectEvent(close);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a file can change on disk, or its viewer go away, while it is annotated
+  useEffect(() => {
+    const unwatch = watch?.(() => end());
+    const stopObserving = observeResize(host, () => {
+      if (!host.isConnected) end();
+    });
+    return () => {
+      unwatch?.();
+      stopObserving();
+    };
+  }, [host, watch]);
   const [opener] = useState(() => host.ownerDocument.activeElement);
   return (
     <>
@@ -112,6 +137,7 @@ export function InlineMarkup({
             <AnnotationSurface
               inPanel
               page={page}
+              revision={revision}
               toolbarHost={toolbar}
               destination={destination}
               target={{ file, name, mimeType: "image/png", marksOnly }}

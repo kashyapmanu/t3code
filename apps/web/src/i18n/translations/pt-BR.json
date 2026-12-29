@@ -6376,6 +6376,7 @@
   "8251def45cd3f5ad": "Abrir no painel",
   "d3712f31ab236465": "Este arquivo não está disponível.",
   "7cf00bd57f039338": "Arquivo",
+  "c138821f0b9cdc4b": ["Abra o arquivo primeiro e depois faça anotações (", ["key"], ")"],
   "a361c2081e6eeeaf": "Não foi possível abrir as ferramentas de anotação",
   "4e60689cde19adc6": [["count", "plural", { "one": ["Salvar ", ["count"], " arquivo"], "other": ["Salvar ", ["count"], " arquivos"] }]],
   "d78cfeb7477ba03b": "Esta conexão não pode ler arquivos do host.",

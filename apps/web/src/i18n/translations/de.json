@@ -6608,6 +6608,7 @@
   "8251def45cd3f5ad": "Im Panel öffnen",
   "d3712f31ab236465": "Diese Datei ist nicht verfügbar.",
   "7cf00bd57f039338": "Datei",
+  "c138821f0b9cdc4b": ["Öffne zuerst die Datei, dann kannst du sie kommentieren (", ["key"], ")"],
   "a361c2081e6eeeaf": "Anmerkungswerkzeuge konnten nicht geöffnet werden",
   "4e60689cde19adc6": [["count", "plural", { "one": [["count"], " Datei speichern"], "other": [["count"], " Dateien speichern"] }]],
   "d78cfeb7477ba03b": "Diese Verbindung kann keine Host-Dateien lesen.",

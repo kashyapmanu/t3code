@@ -6416,6 +6416,7 @@
   "8251def45cd3f5ad": "Abrir en el panel",
   "d3712f31ab236465": "Este archivo no está disponible.",
   "7cf00bd57f039338": "Archivo",
+  "c138821f0b9cdc4b": ["Abre primero el archivo y luego anótalo (", ["key"], ")"],
   "a361c2081e6eeeaf": "No se pudieron abrir las herramientas de anotación",
   "4e60689cde19adc6": [["count", "plural", { "one": ["Guardar ", ["count"], " archivo"], "other": ["Guardar ", ["count"], " archivos"] }]],
   "d78cfeb7477ba03b": "Esta conexión no puede leer archivos del host.",

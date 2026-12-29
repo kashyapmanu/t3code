@@ -6457,6 +6457,7 @@
   "8251def45cd3f5ad": "Ouvrir dans le panneau",
   "d3712f31ab236465": "Ce fichier n’est pas disponible.",
   "7cf00bd57f039338": "Fichier",
+  "c138821f0b9cdc4b": ["Ouvrez d'abord le fichier, puis annotez-le (", ["key"], ")"],
   "a361c2081e6eeeaf": "Impossible d’ouvrir les outils d’annotation",
   "4e60689cde19adc6": [["count", "plural", { "one": ["Enregistrer ", ["count"], " fichier"], "other": ["Enregistrer ", ["count"], " fichiers"] }]],
   "d78cfeb7477ba03b": "Cette connexion ne peut pas lire les fichiers de l’hôte.",

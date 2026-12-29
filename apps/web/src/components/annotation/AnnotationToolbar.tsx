@@ -348,9 +348,9 @@ export function AnnotationToolbar({
       role="toolbar"
       aria-label={gt`Annotation tools`}
       className={cn(
-        "@container relative flex items-center text-popover-foreground",
+        "@container relative flex items-center justify-between text-popover-foreground",
         floating
-          ? "pointer-events-auto w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-border/70 bg-popover p-1 shadow-lg"
+          ? "pointer-events-auto flex-wrap w-[min(30rem,calc(100vw-3rem))] rounded-xl border border-border/70 bg-popover p-1 shadow-lg"
           : // Above the content, which a failure message hangs over.
             "z-40 w-full",
       )}
@@ -370,7 +370,13 @@ export function AnnotationToolbar({
       >
         <XIcon />
       </SharedTooltipTrigger>
-      <div className="mx-auto flex items-center gap-0.5 @md:gap-1.5">
+      <div
+        className={cn(
+          "mx-auto flex items-center gap-0.5 @md:gap-1.5",
+          // Too narrow for one row, the tools take their own under Close and Done.
+          floating && "order-last basis-full justify-center @sm:order-none @sm:basis-auto",
+        )}
+      >
         <ToggleGroup
           disabled={busy}
           variant="default"

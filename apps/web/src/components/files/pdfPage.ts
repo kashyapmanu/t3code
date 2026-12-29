@@ -14,6 +14,7 @@ import { paintSpecs, type MarkSpec, type Point, type Rect, type Region } from ".
 /** Where the viewer has put everything, in screen pixels. */
 interface PdfLayout {
   readonly pdf: PDFDocumentProxy;
+  readonly src: string;
   readonly root: HTMLElement;
   readonly scroll: HTMLElement;
   readonly layer: HTMLElement;
@@ -30,11 +31,21 @@ interface PdfLayout {
 }
 
 const MAX_PAGES = 4;
+/** More pages on top of each other would be too small to read. */
+const MAX_STACKED = 2;
 const MAX_PICTURE_WIDTH = 1600;
 const MARGIN = 12;
+/** A page this many times taller than it is wide gets a picture of its own, of the part that counts. */
+const TALL = 3;
 
 const frameId = (index: number) => `pdf-${index}`;
 const pageOf = (frame: string) => Number(frame.slice(4));
+/** The version an asset's address names. A renewed address of the same file keeps it. */
+export function fileRevision(src: string) {
+  const query = new URLSearchParams(src.split("?")[1]);
+  return query.get("file-revision") ?? query.get("workspace-revision") ?? "";
+}
+
 /** The document each mounted viewer shows, by its root element. */
 export const pdfPages = new WeakMap<Element, PdfPage>();
 
@@ -55,6 +66,9 @@ export class PdfPage implements AnnotationPage {
     this.update();
     return () => void this.listeners.delete(listener);
   };
+  /** Which version of the file this is, so marks on another one do not come back on it. */
+  readonly revision = () =>
+    `${this.layout?.pdf.fingerprints[0]}:${fileRevision(this.layout?.src ?? "")}`;
   readonly home = () => frameId(this.layout?.current ?? 0);
   readonly owns = (node: Node) => this.layout?.root.contains(node) ?? false;
 
@@ -84,6 +98,7 @@ export class PdfPage implements AnnotationPage {
   }
 
   place(layout: PdfLayout | null) {
+    if (layout?.pdf !== this.layout?.pdf) this.onGone?.();
     this.layout = layout;
     if (this.listeners.size > 0) this.update();
   }
@@ -165,64 +180,87 @@ export class PdfPage implements AnnotationPage {
     this.layout?.scroll.dispatchEvent(new WheelEvent("wheel", event));
   };
 
-  dispose() {
-    this.onGone = null;
-  }
+  dispose() {}
 
-  /** Paints whole pages from the document, so a picture never depends on what is scrolled into view. */
-  async capture(
+  /** Paints pages from the document, so a picture never depends on what is scrolled into view. */
+  async capture<T extends Target>(
     specs: ReadonlyArray<MarkSpec>,
-    targets: ReadonlyArray<Target>,
-    marks: ReadonlyArray<Target>,
+    targets: ReadonlyArray<T>,
+    marks: ReadonlyArray<T>,
     region: Region | null,
-  ): Promise<PageCapture> {
+  ): Promise<PageCapture<T>> {
     const { layout } = this;
     if (!layout) throw new Error("The document is closed");
     const { pdf, scale, offsets, ratios } = layout;
     const width = layout.width / scale;
     const top = (index: number) => offsets[index]! / scale;
+    const bottom = (index: number) => top(index) + width * ratios[index]!;
+    const lastPage = ratios.length - 1;
     const inDocument = ({ frame, box }: Target): Rect => ({
       ...box,
       y: box.y + top(pageOf(frame)),
     });
-    const runOf = (target: Target) => {
+    /** The pages a target is on. One in the space between two pages goes with the next. */
+    const pagesOf = (target: Target) => {
       const box = inDocument(target);
-      let from = pageOf(target.frame);
+      let from = 0;
+      while (from < lastPage && bottom(from) <= box.y) from += 1;
       let to = from;
-      while (from > 0 && box.y < top(from - 1) + width * ratios[from - 1]!) from -= 1;
-      while (to + 1 < ratios.length && box.y + box.height > top(to + 1)) to += 1;
-      return { from, to: Math.min(to, from + MAX_PAGES - 1), box };
+      while (to < lastPage && top(to + 1) < box.y + box.height) to += 1;
+      return { from, to, box };
     };
 
     // Pages that one mark crosses stay together, as they are on the screen.
     const runs: Array<{ from: number; to: number; box: Rect }> = [];
-    for (const target of targets.map(runOf).toSorted((a, b) => a.from - b.from)) {
+    const left: T[] = [];
+    const isTall = ({ from, to }: { from: number; to: number }) =>
+      bottom(to) - top(from) > TALL * width;
+    for (const target of targets.toSorted((a, b) => pagesOf(a).from - pagesOf(b).from)) {
+      const { from, to: end, box } = pagesOf(target);
       const last = runs.at(-1);
-      const joins = last && target.from <= last.to;
+      const joins = !!last && from <= last.to && end - last.from < MAX_STACKED;
       const pages = runs.reduce((sum, run) => sum + run.to - run.from + 1, 0);
-      const more = joins ? Math.max(0, target.to - last.to) : target.to - target.from + 1;
-      if (last && pages + more > MAX_PAGES) break;
+      const to = Math.min(end, from + MAX_STACKED - 1);
+      const more = joins ? Math.max(0, to - last.to) : to - from + 1;
+      if (
+        last &&
+        more > 0 &&
+        (pages + more > MAX_PAGES || isTall({ from, to }) || runs.some(isTall))
+      ) {
+        left.push(target);
+        continue;
+      }
+      if (to < end) {
+        // A long mark goes on in the next picture.
+        const rest = box.y + box.height - top(to + 1);
+        left.push({
+          ...target,
+          box: { ...target.box, y: top(to + 1) - top(pageOf(target.frame)), height: rest },
+        });
+        box.height -= rest;
+      }
       if (joins) {
-        last.to = Math.max(last.to, target.to);
-        last.box = union(last.box, target.box);
-      } else runs.push(target);
+        last.to = Math.max(last.to, to);
+        last.box = union(last.box, box);
+      } else runs.push({ from, to, box });
     }
+
     const pictures = runs.map(({ from, to, box }) => {
-      const page = {
-        x: 0,
-        y: top(from),
-        width,
-        height: top(to) + width * ratios[to]! - top(from),
-      };
+      let page = { x: 0, y: top(from), width, height: bottom(to) - top(from) };
+      if (from === to && isTall({ from, to })) {
+        const start = Math.max(page.y, box.y - width / 2);
+        const end = Math.min(page.y + page.height, box.y + box.height + width / 2);
+        page = { ...page, y: start, height: Math.max(1, end - start) };
+      }
       // What was drawn in the margin is in the picture too.
-      const inside = box.x >= 0 && box.x + box.width <= width;
-      const area = union(
-        page,
-        inside
-          ? page
-          : { ...box, x: box.x - MARGIN, width: box.width + 2 * MARGIN, y: page.y, height: 0 },
-      );
-      return { from, to, area };
+      const around = {
+        x: box.x - MARGIN,
+        y: box.y - MARGIN,
+        width: box.width + 2 * MARGIN,
+        height: box.height + 2 * MARGIN,
+      };
+      const inside = union(page, box).width <= width && union(page, box).height <= page.height;
+      return { from, to, area: inside ? page : union(page, around) };
     });
     const ratio = Math.min(
       2,
@@ -234,8 +272,16 @@ export class PdfPage implements AnnotationPage {
     let place: Rect | null = null;
     for (const [index, { from, to, area }] of pictures.entries()) {
       const cell = cells[index]!;
-      const pages = Array.from({ length: to - from + 1 }, (_, offset) => from + offset);
-      const painted = await Promise.all(pages.map((page) => paintPage(pdf, page, width * ratio)));
+      const pages = Array.from({ length: to - from + 1 }, (_, offset) => {
+        const page = from + offset;
+        const start = Math.max(top(page), area.y);
+        return { page, start, end: Math.min(bottom(page), area.y + area.height) };
+      }).filter(({ start, end }) => end > start);
+      const painted = await Promise.all(
+        pages.map(({ page, start, end }) =>
+          paintPage(pdf, page, width * ratio, (start - top(page)) * ratio, (end - start) * ratio),
+        ),
+      );
       context.save();
       context.beginPath();
       context.rect(cell.x, cell.y, area.width * ratio, area.height * ratio);
@@ -244,8 +290,8 @@ export class PdfPage implements AnnotationPage {
       context.scale(ratio, ratio);
       context.translate(-area.x, -area.y);
       painted.forEach((page, offset) => {
-        const at = pages[offset]!;
-        context.drawImage(page, 0, top(at), width, width * ratios[at]!);
+        const { start, end } = pages[offset]!;
+        context.drawImage(page, 0, start, width, end - start);
         page.width = 0;
       });
       for (const spec of specs) {
@@ -257,21 +303,21 @@ export class PdfPage implements AnnotationPage {
       context.restore();
       if (!region || place) continue;
       const box = inDocument(region);
-      const left = Math.max(area.x, box.x);
-      const right = Math.min(area.x + area.width, box.x + box.width);
-      const start = Math.max(area.y, box.y);
-      const end = Math.min(area.y + area.height, box.y + box.height);
+      const start = { x: Math.max(area.x, box.x), y: Math.max(area.y, box.y) };
       place = {
-        x: cell.x + (left - area.x) * ratio,
-        y: cell.y + (start - area.y) * ratio,
-        width: Math.max(1, right - left) * ratio,
-        height: Math.max(1, end - start) * ratio,
+        x: cell.x + (start.x - area.x) * ratio,
+        y: cell.y + (start.y - area.y) * ratio,
+        width: Math.max(1, Math.min(area.x + area.width, box.x + box.width) - start.x) * ratio,
+        height: Math.max(1, Math.min(area.y + area.height, box.y + box.height) - start.y) * ratio,
       };
     }
     const shown = new Set(
-      [...targets, ...marks].filter((target) => {
-        const { from, to } = runOf(target);
-        return runs.some((run) => from >= run.from && to <= run.to);
+      marks.filter((mark) => {
+        const box = inDocument(mark);
+        return pictures.some(({ area }) => {
+          const both = union(area, box);
+          return both.width <= area.width + 1 && both.height <= area.height + 1;
+        });
       }),
     );
     const numbers = runs.map(({ from, to }) =>
@@ -282,17 +328,26 @@ export class PdfPage implements AnnotationPage {
       canvas,
       region: place,
       shown,
-      note: `${single ? "page" : "pages"} ${numbers.join(", ")} of ${pdf.numPages}${numbers.length > 1 ? `, ${columns} per row` : ""}`,
+      left: left.filter((target) => !shown.has(target)),
+      note: `${single ? (isTall(runs[0]!) ? "part of page" : "page") : "pages"} ${numbers.join(", ")} of ${pdf.numPages}${numbers.length > 1 ? `, ${columns} per row` : ""}`,
     };
   }
 }
 
-async function paintPage(pdf: PDFDocumentProxy, index: number, width: number) {
+/** Paints a page, or the part of it from `top` on, `width` pixels wide. */
+async function paintPage(
+  pdf: PDFDocumentProxy,
+  index: number,
+  width: number,
+  top: number,
+  height: number,
+) {
   const page = await pdf.getPage(index + 1);
-  const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+  const scale = width / page.getViewport({ scale: 1 }).width;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(viewport.width);
-  canvas.height = Math.round(viewport.height);
+  canvas.width = Math.round(width);
+  canvas.height = Math.max(1, Math.round(height));
+  const viewport = page.getViewport({ scale, offsetY: -top });
   await page.render({ canvas, viewport, background: "white" }).promise;
   return canvas;
 }

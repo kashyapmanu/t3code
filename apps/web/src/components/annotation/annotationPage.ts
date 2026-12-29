@@ -32,18 +32,24 @@ export interface PageSpot {
 
 export type Target = { readonly frame: string; readonly box: Rect };
 
-export interface PageCapture {
+export interface PageCapture<T extends Target> {
   readonly canvas: HTMLCanvasElement;
   /** Where the region ended up in the picture. */
   readonly region: Rect | null;
   readonly note: string;
-  /** The targets that can be seen in it. */
-  readonly shown: ReadonlySet<Target>;
+  /** Which of `marks` can be seen in it whole. */
+  readonly shown: ReadonlySet<T>;
+  /** What of the targets is still missing, for the next picture: a long one is cut in parts. */
+  readonly left: ReadonlyArray<T>;
 }
 
 /** Content that scrolls while it is annotated: a web page or a document. Marks belong to its frames. */
 export interface AnnotationPage {
   readonly state: () => PageState;
+  /** Told when other content takes the place of what was drawn on. */
+  onGone: (() => void) | null;
+  /** The address now, when the content can rewrite its own. */
+  readonly address?: () => string;
   readonly subscribe: (listener: () => void) => () => void;
   /** The frame for what the keyboard places. */
   readonly home: () => string;
@@ -65,16 +71,16 @@ export interface AnnotationPage {
   locate(point: Point): Promise<PageSpot | null>;
   scroll(point: Point, dx: number, dy: number): void;
   /**
-   * Photographs the content with its marks. More than one picture can hold are left out, and `shown`
-   * says which of the targets and `marks` made it. `cover` gets a still while the content moves.
+   * Photographs the content with its marks, as many of the targets as one picture can hold. `cover`
+   * gets a still while the content moves.
    */
-  capture(
+  capture<T extends Target>(
     specs: ReadonlyArray<MarkSpec>,
-    targets: ReadonlyArray<Target>,
-    marks: ReadonlyArray<Target>,
+    targets: ReadonlyArray<T>,
+    marks: ReadonlyArray<T>,
     region: Region | null,
     cover: (still: Blob | null) => void,
-  ): Promise<PageCapture>;
+  ): Promise<PageCapture<T>>;
   dispose(): void;
 }
 

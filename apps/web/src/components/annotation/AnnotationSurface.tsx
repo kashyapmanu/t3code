@@ -41,7 +41,7 @@ import {
   type AnnotationTool,
 } from "./AnnotationToolbar";
 import { flattenImage, paintOnImage } from "./exportMarks";
-import type { AnnotationPage, PageState } from "./annotationPage";
+import type { AnnotationPage, PageState, Target } from "./annotationPage";
 import {
   boxBetween,
   constrain,
@@ -141,6 +141,10 @@ interface Press {
   marks: ReadonlyArray<Mark> | null;
 }
 
+/** A mark, or what is left of a long one, that still has to get in a picture. */
+type MarkPart = Target & { readonly mark: Mark };
+const partOf = (mark: Mark): MarkPart => ({ mark, frame: mark.frame, box: markBounds(mark) });
+
 interface CommentDraft extends Region {
   readonly id: string;
   readonly label: string | null;
@@ -226,6 +230,7 @@ const HANDLE_CURSORS: Readonly<Record<Handle, string>> = {
 export function AnnotationSurface({
   target,
   page,
+  revision,
   destination,
   sourceName,
   location,
@@ -239,6 +244,7 @@ export function AnnotationSurface({
 }: {
   readonly target: AnnotationTarget;
   readonly page?: AnnotationPage | undefined;
+  readonly revision?: string | undefined;
   readonly destination: MediaAnnotationDestination | null;
   readonly sourceName: string;
   readonly location: string | undefined;
@@ -276,6 +282,7 @@ export function AnnotationSurface({
     /^https?:/.test(sourceName) ? sourceName.replace(/#.*$/, "") : sourceName,
     location,
     page ? null : imageSize,
+    revision,
     bytes,
   ]);
 
@@ -382,6 +389,12 @@ export function AnnotationSurface({
     if (unsent.length > 0) unsentDrawings.set(draftKey, unsent);
     else unsentDrawings.delete(draftKey);
   };
+  /** Keeps a label that is still being typed with the drawing, however the tools get closed. */
+  const editText = (mark: TextMark, isNew: boolean) => {
+    setEditing({ mark, isNew });
+    const others = historyRef.current.marks.filter(({ id }) => id !== mark.id);
+    keepUnsent(mark.text.trim() ? [...others, mark] : others, sent);
+  };
   const write = (next: History) => {
     historyRef.current = next;
     setHistory(next);
@@ -403,6 +416,7 @@ export function AnnotationSurface({
     const { marks } = historyRef.current;
     const text = mark.text.replace(/\s+$/, "");
     if (!text) {
+      keepUnsent(marks, sent);
       if (!isNew) commit(marks.filter((candidate) => candidate.id !== mark.id));
       setSelectedId(null);
       return false;
@@ -491,10 +505,11 @@ export function AnnotationSurface({
     ) ?? null;
 
   /** A label that grows past the bottom moves up, so what is typed stays in view. */
-  const withText = (mark: TextMark, text: string): TextMark => {
+  const withText = (mark: TextMark, text: string, typedHeight: number): TextMark => {
     const next = { ...mark, text };
     const { y } = originOf(mark.frame);
-    const lowest = view.height - layoutText(next).height - y;
+    const height = Math.max(layoutText(next).height, typedHeight * scale);
+    const lowest = view.height - height - y;
     return { ...next, at: { ...mark.at, y: Math.max(-y, Math.min(mark.at.y, lowest)) } };
   };
 
@@ -837,29 +852,29 @@ export function AnnotationSurface({
   };
 
   /**
-   * Adds a comment, or the marks that are not in `added` yet, to the chat with a picture. Returns the
-   * marks the picture shows, or `null` when it could not be added.
+   * Adds a comment, or `parts` of the drawing, to the chat with a picture. Returns the marks the
+   * picture shows and the parts it had no room for, or `null` when it could not be added.
    */
   const deliver = async (
     region: CommentDraft | null,
     text: string,
     send: boolean,
-    added: ReadonlySet<Mark>,
-  ): Promise<ReadonlyArray<Mark> | null> => {
+    parts: ReadonlyArray<MarkPart>,
+  ): Promise<{ shown: ReadonlyArray<Mark>; left: ReadonlyArray<MarkPart> } | null> => {
     if (!destination) return null;
     const { marks } = historyRef.current;
     let shown = marks;
+    let left: ReadonlyArray<MarkPart> = [];
     const id = region?.id ?? nextFileCommentId();
     let canvas: HTMLCanvasElement | OffscreenCanvas;
     let rect: Rect;
     let where: string;
     if (page) {
       const outlined = region ? regionSpecs(region, "comment", scale) : [];
-      const boxes = marks.map((mark) => ({ mark, frame: mark.frame, box: markBounds(mark) }));
-      const shot = await page.capture(
+      const shot = await page.capture<Target & { readonly mark?: Mark }>(
         [...marks.map(markSpec), ...outlined],
-        region ? [region] : boxes.filter(({ mark }) => !added.has(mark)),
-        boxes,
+        region ? [region] : parts,
+        marks.map(partOf),
         region,
         (still) =>
           setCover((current) => {
@@ -868,9 +883,17 @@ export function AnnotationSurface({
           }),
       );
       canvas = shot.canvas;
-      shown = boxes.filter((box) => shot.shown.has(box)).map(({ mark }) => mark);
+      shown = [...shot.shown].flatMap(({ mark }) => mark ?? []);
+      left = region ? [] : (shot.left as ReadonlyArray<MarkPart>);
       rect = shot.region ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
-      where = region?.label ? `${region.label}, ${shot.note}` : shot.note;
+      where = [
+        region?.label,
+        shot.note,
+        shot.left.length > 0 &&
+          (region ? "the region continues beyond it" : "continues in the next picture"),
+      ]
+        .filter(Boolean)
+        .join(", ");
     } else {
       const file = typeof target.file === "function" ? await target.file() : target.file;
       const surface = await paintOnImage(file, marks, view);
@@ -905,7 +928,7 @@ export function AnnotationSurface({
       destination.target,
       {
         id,
-        pageUrl: sourceName,
+        pageUrl: page?.address?.() ?? sourceName,
         pageTitle: sourceName.split(/[\\/]/).pop() || sourceName,
         comment: `${region ? `${text.trim()}\n` : ""}[${where ? `${where}, ` : ""}${place}]`,
         regions: [{ id, rect }],
@@ -917,7 +940,7 @@ export function AnnotationSurface({
       },
       { onSend: send ? destination.onSend : undefined, keepFocus: region !== null },
     );
-    return stored ? shown : null;
+    return stored ? { shown, left } : null;
   };
 
   const settle = (added: ReadonlySet<Mark>) => {
@@ -930,7 +953,7 @@ export function AnnotationSurface({
     setBusy(true);
     setFailed(null);
     onSavingChange?.(true);
-    const stored = await deliver(comment, text, send, sent).catch(() => null);
+    const stored = await deliver(comment, text, send, []).catch(() => null);
     setBusy(false);
     onSavingChange?.(false);
     if (!stored) {
@@ -939,7 +962,7 @@ export function AnnotationSurface({
     }
     setComments((current) => [...current, { frame: comment.frame, box: comment.box }]);
     setComment(null);
-    if (!target.save) settle(new Set([...sent, ...stored]));
+    if (!target.save) settle(new Set([...sent, ...stored.shown]));
     focusSurface();
   };
 
@@ -971,14 +994,16 @@ export function AnnotationSurface({
       }
     } else {
       // One picture holds only so much of a long page, so the rest goes in the next.
-      let added = sent;
-      while (marks.some((mark) => !added.has(mark))) {
-        const shown = await deliver(null, "", false, added).catch(() => null);
-        if (!shown?.some((mark) => !added.has(mark))) break;
-        added = new Set([...added, ...shown]);
-        settle(added);
+      let parts = marks.filter((mark) => !sent.has(mark)).map(partOf);
+      while (parts.length > 0) {
+        const result = await deliver(null, "", false, parts).catch(() => null);
+        const left = result?.left.filter(({ mark }) => !result.shown.includes(mark));
+        if (!left || (left.length === parts.length && left.every((part) => parts.includes(part))))
+          break;
+        parts = left;
+        settle(new Set(marks.filter((mark) => !left.some((part) => part.mark === mark))));
       }
-      if (marks.every((mark) => added.has(mark))) return onAdded();
+      if (parts.length === 0) return onAdded();
     }
     setBusy(false);
     setFailed("drawing");
@@ -1330,7 +1355,7 @@ export function AnnotationSurface({
             rows={1}
             spellCheck={false}
             value={editing.mark.text}
-            className="absolute m-0 block resize-none overflow-hidden border-0 bg-transparent p-0 text-start whitespace-pre-wrap outline-none field-sizing-content [overflow-wrap:anywhere] [paint-order:stroke_fill] select-text"
+            className="absolute m-0 block max-h-full resize-none overflow-x-hidden overflow-y-auto scrollbar-none border-0 bg-transparent p-0 text-start whitespace-pre-wrap outline-none field-sizing-content [overflow-wrap:anywhere] [paint-order:stroke_fill] select-text"
             style={{
               ...placed(editing.mark.frame, { ...editing.mark.at, width: 0, height: 0 }),
               width: undefined,
@@ -1347,7 +1372,10 @@ export function AnnotationSurface({
             }}
             onPointerDown={(event) => event.stopPropagation()}
             onChange={(event) =>
-              setEditing({ ...editing, mark: withText(editing.mark, event.target.value) })
+              editText(
+                withText(editing.mark, event.target.value, event.target.scrollHeight),
+                editing.isNew,
+              )
             }
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;

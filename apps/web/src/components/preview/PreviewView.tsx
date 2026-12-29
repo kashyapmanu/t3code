@@ -897,6 +897,8 @@ export function PreviewView({
         page?.dispose();
         return;
       }
+      if (page)
+        page.onGone = () => setFrame((current) => (current?.page === page ? null : current));
       const size = {
         width: canvas?.width || host.clientWidth || 1,
         height: canvas?.height || host.clientHeight || 1,

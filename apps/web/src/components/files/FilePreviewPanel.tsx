@@ -2049,8 +2049,10 @@ function FilePreviewPanelContent({
     const panel = panelRef.current;
     if (!panel || !previewPath || annotated) return;
     const markup = panelMarkup(panel);
-    if (!markup) return;
-    if (markup.page) markup.page.onGone = () => setAnnotating(null);
+    if (!markup) {
+      toastManager.add({ type: "info", title: gt`Open the file first, then annotate it` });
+      return;
+    }
     setAnnotating({ path: previewPath, comment, markup });
   };
   const canAnnotate = canComment && !isAudio && !showsRawText;
@@ -2105,6 +2107,8 @@ function FilePreviewPanelContent({
           host={annotated.markup.host}
           over={annotated.markup.over}
           page={annotated.markup.page}
+          revision={annotated.markup.revision}
+          watch={annotated.markup.watch}
           size={annotated.markup.size}
           file={annotated.markup.file}
           location={annotated.markup.location}

@@ -5908,6 +5908,7 @@
   "8251def45cd3f5ad": "Open in panel",
   "d3712f31ab236465": "This file is unavailable.",
   "7cf00bd57f039338": "File",
+  "c138821f0b9cdc4b": "Open the file first, then annotate it",
   "a361c2081e6eeeaf": "Could not open annotation tools",
   "4e60689cde19adc6": [["count", "plural", { "one": ["Save ", ["count"], " file"], "other": ["Save ", ["count"], " files"] }]],
   "d78cfeb7477ba03b": "This connection cannot read host files.",

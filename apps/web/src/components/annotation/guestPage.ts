@@ -48,7 +48,10 @@ const GUEST_SCRIPT = `(() => {
   const marks = new Map();
   let count = 0;
   let version = 0;
+  // Counts the moves to another place in the page's own history. Rewriting the address is not one.
+  let turn = 0;
   let waiting = [];
+  const held = new Map();
   // "@" marks an element that sticks to the screen: marks on it follow its box, not a scroll offset.
   const idOf = (el, kind) => {
     for (const [id, area] of areas) if (area === el && id.startsWith("@") === (kind === "@")) return id;
@@ -67,24 +70,42 @@ const GUEST_SCRIPT = `(() => {
     areas.set(id, el);
     return el;
   };
+  const clips = (el) => {
+    if (el === document.body || el === document.documentElement) return false;
+    const { overflowX, overflowY } = getComputedStyle(el);
+    return overflowX !== "visible" || overflowY !== "visible";
+  };
+  // An area inside another one shows only where both do.
   const frameOf = (id) => {
-    const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight, width: innerWidth, height: innerHeight };
-    if (id === "page") return { x: -scrollX, y: -scrollY, ...screen, scrollX, scrollY };
+    const seen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight, width: innerWidth, height: innerHeight };
+    if (id === "page") return { x: -scrollX, y: -scrollY, ...seen, scrollX, scrollY };
     const el = areaOf(id);
     if (!el || !el.isConnected)
       return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, scrollX: 0, scrollY: 0 };
+    const sticks = id.startsWith("@");
+    for (let at = sticks ? parent(el) : el; at; at = parent(at)) {
+      if (sticks && getComputedStyle(el).position === "fixed") break;
+      if (at === el || clips(at)) {
+        const box = at.getBoundingClientRect();
+        const left = box.left + at.clientLeft, top = box.top + at.clientTop;
+        seen.left = Math.max(seen.left, left);
+        seen.top = Math.max(seen.top, top);
+        seen.right = Math.min(seen.right, left + at.clientWidth);
+        seen.bottom = Math.min(seen.bottom, top + at.clientHeight);
+        seen.width = Math.min(seen.width, at.clientWidth);
+        seen.height = Math.min(seen.height, at.clientHeight);
+      }
+      if (getComputedStyle(at).position === "fixed") break;
+    }
     const box = el.getBoundingClientRect();
-    if (id.startsWith("@")) return { x: box.left, y: box.top, ...screen, scrollX: 0, scrollY: 0 };
-    const left = box.left + el.clientLeft, top = box.top + el.clientTop;
-    return { x: left - el.scrollLeft, y: top - el.scrollTop, left: Math.max(0, left), top: Math.max(0, top),
-      right: Math.min(innerWidth, left + el.clientWidth), bottom: Math.min(innerHeight, top + el.clientHeight),
-      width: Math.min(innerWidth, el.clientWidth), height: Math.min(innerHeight, el.clientHeight),
+    if (sticks) return { x: box.left, y: box.top, ...seen, scrollX: 0, scrollY: 0 };
+    return { x: box.left + el.clientLeft - el.scrollLeft, y: box.top + el.clientTop - el.scrollTop, ...seen,
       scrollX: el.scrollLeft, scrollY: el.scrollTop };
   };
   const state = () => {
     const frames = { page: frameOf("page") };
     for (const id of areas.keys()) frames[id] = frameOf(id);
-    return { version, width: innerWidth, height: innerHeight, frames };
+    return { version, turn, address: location.href, width: innerWidth, height: innerHeight, frames };
   };
   const group = (id) => {
     let entry = groups.get(id);
@@ -116,6 +137,11 @@ const GUEST_SCRIPT = `(() => {
     waiting = [];
     if (ready.length) { const now = state(); for (const resolve of ready) resolve(now); }
   };
+  const pathOf = (url) => url.replace(/#.*$/, "");
+  window.navigation?.addEventListener("currententrychange", (event) => {
+    if (event.navigationType !== "replace" && pathOf(event.from.url) !== pathOf(location.href)) turn += 1;
+    moved();
+  });
   addEventListener("scroll", moved, { capture: true, passive: true });
   addEventListener("resize", moved);
   const resized = new ResizeObserver(moved);
@@ -228,11 +254,21 @@ const GUEST_SCRIPT = `(() => {
     },
     async reveal(frame, x, y) {
       const el = frame === "page" ? root() : areaOf(frame);
+      for (let at = el; at; at = parent(at))
+        if (!held.has(at)) held.set(at, [at.scrollLeft, at.scrollTop]);
+      if (!held.has(root())) held.set(root(), [root().scrollLeft, root().scrollTop]);
       if (frame !== "page") el?.scrollIntoView({ block: "nearest", behavior: "instant" });
       if (!frame.startsWith("@")) el?.scrollTo({ left: x, top: y, behavior: "instant" });
       moved();
       await this.painted();
       return state();
+    },
+    // Puts back everything that \`reveal\` scrolled.
+    async restore() {
+      for (const [el, [left, top]] of held) el.scrollTo({ left, top, behavior: "instant" });
+      held.clear();
+      moved();
+      await this.painted();
     },
     painted: () => Promise.race([
       new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -251,8 +287,15 @@ const GUEST_SCRIPT = `(() => {
   return state();
 })()`;
 
-const isState = (value: unknown): value is PageState =>
+interface GuestState extends PageState {
+  readonly turn: number;
+  readonly address: string;
+}
+
+const isState = (value: unknown): value is GuestState =>
   typeof value === "object" && value !== null && "frames" in value && "version" in value;
+
+const withoutHash = (url: string) => url.replace(/#.*$/, "");
 
 const MAX_VIEWS = 9;
 const VIEW_MARGIN = 24;
@@ -282,12 +325,12 @@ function stops(from: number, to: number, size: number, now: number): ReadonlyArr
   return Array.from({ length: count }, (_, index) => from - VIEW_MARGIN + index * size);
 }
 
-/** The scroll positions that together show the targets, as many of them as one picture can hold. */
-function viewsFor(targets: ReadonlyArray<Target>, state: PageState) {
-  const shown = new Set<Target>();
+/** The scroll positions that show the targets, as many as one picture can hold, and what is left. */
+function viewsFor<T extends Target>(targets: ReadonlyArray<T>, state: PageState) {
+  const left: T[] = [];
   const views: View[] = [];
-  if (targets.every((target) => isShown(target, state))) return { views, shown };
-  const groups: Array<{ frame: string; box: Rect; targets: Target[] }> = [];
+  if (targets.every((target) => isShown(target, state))) return { views, left };
+  const groups: Array<{ frame: string; box: Rect; targets: T[] }> = [];
   for (const target of targets.toSorted((a, b) => a.box.y - b.box.y || a.box.x - b.box.x)) {
     const at = state.frames[target.frame];
     if (!at) continue;
@@ -307,17 +350,34 @@ function viewsFor(targets: ReadonlyArray<Target>, state: PageState) {
     const sticks = frame.startsWith("@");
     const xs = sticks ? [0] : stops(box.x, box.x + box.width, at.width, at.scrollX);
     const ys = sticks ? [0] : stops(box.y, box.y + box.height, at.height, at.scrollY);
-    const needed = ys.flatMap((y) => xs.map((x) => ({ frame, x, y })));
-    if (views.length > 0 && views.length + needed.length > MAX_VIEWS) break;
-    views.push(...needed.slice(0, MAX_VIEWS));
-    for (const target of targets) shown.add(target);
+    if (views.length > 0 && views.length + xs.length * ys.length > MAX_VIEWS) {
+      left.push(...targets);
+      continue;
+    }
+    // Only one target on its own can be larger than a picture; the rest of it goes in the next.
+    const columns = xs.slice(0, MAX_VIEWS);
+    const rows = ys.slice(0, Math.max(1, Math.floor(MAX_VIEWS / columns.length)));
+    views.push(...rows.flatMap((y) => columns.map((x) => ({ frame, x, y }))));
+    const x = xs[columns.length];
+    const y = ys[rows.length];
+    const right = box.x + box.width;
+    const bottom = box.y + box.height;
+    for (const target of targets) {
+      if (x !== undefined && x < right)
+        left.push({
+          ...target,
+          box: { x, y: box.y, width: right - x, height: Math.min(bottom, y ?? bottom) - box.y },
+        });
+      if (y !== undefined && y < bottom)
+        left.push({ ...target, box: { ...box, y, height: bottom - y } });
+    }
   }
-  return { views, shown };
+  return { views, left };
 }
 
 /** The live page of a desktop browser tab, as a surface to annotate. */
 export class GuestPage implements AnnotationPage {
-  private current: PageState;
+  private current: GuestState;
   private readonly listeners = new Set<() => void>();
   private sent = new Map<string, MarkSpec>();
   private latest: ReadonlyArray<MarkSpec> = [];
@@ -329,7 +389,7 @@ export class GuestPage implements AnnotationPage {
   private constructor(
     private readonly guest: Guest,
     private readonly shoot: () => Promise<Blob>,
-    state: PageState,
+    state: GuestState,
   ) {
     this.current = state;
     guest.addEventListener("dom-ready", this.reinstall);
@@ -342,15 +402,24 @@ export class GuestPage implements AnnotationPage {
     return new GuestPage(guest, shoot, state);
   }
 
+  onGone: (() => void) | null = null;
   readonly state = () => this.current;
+  readonly address = () => this.current.address;
   readonly home = () => PAGE_FRAME;
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   };
 
-  private accept(state: unknown) {
+  private accept(state: unknown, loaded = false) {
     if (this.disposed || !isState(state)) return;
+    const { turn, address } = this.current;
+    // A new document starts counting again, and is the same page only at the same address.
+    if (loaded ? withoutHash(state.address) !== withoutHash(address) : state.turn !== turn) {
+      this.dispose();
+      this.onGone?.();
+      return;
+    }
     this.current = state;
     for (const listener of this.listeners) listener();
   }
@@ -378,7 +447,8 @@ export class GuestPage implements AnnotationPage {
     void this.guest
       .executeJavaScript(GUEST_SCRIPT)
       .then((state) => {
-        this.accept(state);
+        this.accept(state, true);
+        if (this.disposed) return;
         this.show(this.latest);
         void this.follow();
       })
@@ -404,7 +474,7 @@ export class GuestPage implements AnnotationPage {
 
   async locate({ x, y }: Point): Promise<PageSpot | null> {
     const spot = (await this.call(`locate(${x}, ${y})`).catch(() => null)) as
-      | (PageSpot & { readonly state: PageState })
+      | (PageSpot & { readonly state: GuestState })
       | null;
     if (spot) this.accept(spot.state);
     return spot ?? null;
@@ -427,40 +497,42 @@ export class GuestPage implements AnnotationPage {
   }
 
   /** Targets further away than one screen take several views, so the page scrolls to each and back. */
-  async capture(
+  async capture<T extends Target>(
     specs: ReadonlyArray<MarkSpec>,
-    targets: ReadonlyArray<Target>,
-    marks: ReadonlyArray<Target>,
+    targets: ReadonlyArray<T>,
+    marks: ReadonlyArray<T>,
     region: Region | null,
     cover: (still: Blob | null) => void,
-  ): Promise<PageCapture> {
+  ): Promise<PageCapture<T>> {
     if (this.capturing) throw new Error("Already capturing");
     this.capturing = true;
     const start = this.current;
-    const moved = new Set<string>();
+    let moved = false;
     try {
       await this.send(specs);
       await this.call("painted()");
-      const { views, shown } = viewsFor(targets, start);
+      const { views, left } = viewsFor(targets, start);
       const shots: Array<{ bitmap: ImageBitmap; state: PageState }> = [];
       const shoot = async () => createImageBitmap(await this.shoot());
       if (views.length === 0) shots.push({ bitmap: await shoot(), state: start });
       else cover(await this.shoot());
       for (const { frame, x, y } of views) {
-        moved.add(frame).add("page");
+        moved = true;
         const state = await this.call(`reveal(${JSON.stringify(frame)}, ${x}, ${y})`);
         if (!isState(state)) throw new Error("The page went away");
         shots.push({ bitmap: await shoot(), state });
       }
-      for (const mark of marks)
-        if (shots.some(({ state }) => isShown(mark, state))) shown.add(mark);
-      return { ...compose(shots, region), shown };
+      const isPictured = (target: T) => shots.some(({ state }) => isShown(target, state));
+      return {
+        ...compose(shots, region),
+        shown: new Set(marks.filter(isPictured)),
+        left: left.filter((target) => !isPictured(target)),
+      };
     } finally {
-      for (const frame of moved) {
-        const { scrollX, scrollY } = start.frames[frame]!;
-        await this.call(`reveal(${JSON.stringify(frame)}, ${scrollX}, ${scrollY})`).catch(() => {});
+      if (moved) {
+        await this.call("restore()").catch(() => {});
+        cover(null);
       }
-      if (moved.size > 0) cover(null);
       this.capturing = false;
       this.show(this.latest);
     }
@@ -480,7 +552,7 @@ export class GuestPage implements AnnotationPage {
 function compose(
   shots: ReadonlyArray<{ readonly bitmap: ImageBitmap; readonly state: PageState }>,
   region: Region | null,
-): Omit<PageCapture, "shown"> {
+): Pick<PageCapture<Target>, "canvas" | "region" | "note"> {
   const { width, height } = shots[0]!.bitmap;
   const { canvas, context, columns, cells } = pictureGrid(shots.map(({ bitmap }) => bitmap));
   let place: Rect | null = null;

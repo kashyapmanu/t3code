@@ -677,6 +677,7 @@ export default function PdfViewer(props: {
       ready && root.current && scroll.current && markLayer.current && markHost.current
         ? {
             pdf,
+            src,
             root: root.current,
             scroll: scroll.current,
             layer: markLayer.current,

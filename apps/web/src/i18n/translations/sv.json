@@ -6171,6 +6171,7 @@
   "8251def45cd3f5ad": "Öppna i panelen",
   "d3712f31ab236465": "Den här filen är inte tillgänglig.",
   "7cf00bd57f039338": "Fil",
+  "c138821f0b9cdc4b": ["Öppna filen först och anteckna sedan (", ["key"], ")"],
   "a361c2081e6eeeaf": "Det gick inte att öppna anteckningsverktygen",
   "4e60689cde19adc6": [["count", "plural", { "one": ["Spara ", ["count"], " fil"], "other": ["Spara ", ["count"], " filer"] }]],
   "d78cfeb7477ba03b": "Den här anslutningen kan inte läsa värdens filer.",

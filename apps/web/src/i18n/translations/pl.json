@@ -6956,6 +6956,7 @@
   "8251def45cd3f5ad": "Otwórz w panelu",
   "d3712f31ab236465": "Ten plik jest niedostępny.",
   "7cf00bd57f039338": "Plik",
+  "c138821f0b9cdc4b": ["Najpierw otwórz plik, potem dodaj adnotacje (", ["key"], ")"],
   "a361c2081e6eeeaf": "Nie udało się otworzyć narzędzi do adnotacji",
   "4e60689cde19adc6": [["count", "plural", { "one": ["Zapisz ", ["count"], " plik"], "few": ["Zapisz ", ["count"], " pliki"], "many": ["Zapisz ", ["count"], " plików"], "other": ["Zapisz ", ["count"], " pliku"] }]],
   "d78cfeb7477ba03b": "To połączenie nie może odczytać plików hosta.",

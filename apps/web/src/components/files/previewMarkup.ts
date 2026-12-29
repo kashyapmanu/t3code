@@ -1,9 +1,13 @@
 import { canvasFile, imageMarkupFile } from "../chat/InlineMarkup";
-import { pdfPages, type PdfPage } from "./pdfPage";
+import { fileRevision, pdfPages, type PdfPage } from "./pdfPage";
 
 export interface PanelMarkup {
   readonly host: HTMLElement;
   readonly page?: PdfPage | undefined;
+  /** Which version of the file it is. */
+  readonly revision?: string | undefined;
+  /** Calls back when another version takes its place. */
+  readonly watch?: ((changed: () => void) => () => void) | undefined;
   /** A video, whose picture leaves bars around it inside `host`. */
   readonly over?: HTMLVideoElement | undefined;
   readonly size: { readonly width: number; readonly height: number };
@@ -19,6 +23,22 @@ const isShown = (node: Element, panel: HTMLElement) => {
   return !(hidden && panel.contains(hidden)) && node.checkVisibility();
 };
 
+/** An image or video reloads in place when its file changes. */
+function versionOf(media: HTMLImageElement | HTMLVideoElement) {
+  const revision = fileRevision(media.currentSrc);
+  return {
+    revision,
+    watch: (changed: () => void) => {
+      const check = () => {
+        if (fileRevision(media.currentSrc) !== revision) changed();
+      };
+      const event = media instanceof HTMLVideoElement ? "loadedmetadata" : "load";
+      media.addEventListener(event, check);
+      return () => media.removeEventListener(event, check);
+    },
+  };
+}
+
 /** One frame of a video, at its own size. */
 function videoMarkup(video: HTMLVideoElement, host: HTMLElement): PanelMarkup {
   video.pause();
@@ -28,6 +48,7 @@ function videoMarkup(video: HTMLVideoElement, host: HTMLElement): PanelMarkup {
   // Painted now, since a video seeks.
   canvas.getContext("2d")?.drawImage(video, 0, 0);
   return {
+    ...versionOf(video),
     host,
     over: video,
     size: { width: canvas.width, height: canvas.height },
@@ -44,6 +65,7 @@ export function panelMarkup(panel: HTMLElement): PanelMarkup | null {
     const image = imageHost.querySelector("img");
     if (!image?.naturalWidth) return null;
     return {
+      ...versionOf(image),
       host: imageHost,
       size: { width: image.naturalWidth, height: image.naturalHeight },
       file: () => imageMarkupFile(image),
@@ -60,6 +82,13 @@ export function panelMarkup(panel: HTMLElement): PanelMarkup | null {
     return {
       host: pdf.layout.host,
       page: pdf,
+      revision: pdf.revision(),
+      watch: (changed) => {
+        pdf.onGone = changed;
+        return () => {
+          pdf.onGone = null;
+        };
+      },
       size: pdf.layout.viewport,
       file: () => Promise.reject(new Error("A document paints its own pages")),
       location: undefined,
