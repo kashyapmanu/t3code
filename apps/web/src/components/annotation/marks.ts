@@ -65,6 +65,8 @@ function measure(size: number) {
 
 export interface TextLayout {
   readonly lines: ReadonlyArray<string>;
+  /** From where to where each line has letters. */
+  readonly spans: ReadonlyArray<{ readonly left: number; readonly right: number }>;
   readonly width: number;
   readonly height: number;
   /** From the top of a line to its baseline, placed as CSS places it. */
@@ -106,7 +108,7 @@ function breakLines(text: string, { size, maxWidth }: TextMark) {
   const node = flow.firstChild;
   const lines = [""];
   let top: number | null = null;
-  let width = 0;
+  const spans = [{ left: Infinity, right: 0 }];
   if (node) {
     for (const { segment, index } of graphemes.segment(text)) {
       range.setStart(node, index);
@@ -117,15 +119,18 @@ function breakLines(text: string, { size, maxWidth }: TextMark) {
         if (top !== null && rect.top > top + size / 2) {
           top = null;
           lines.push("");
+          spans.push({ left: Infinity, right: 0 });
         }
         top ??= rect.top;
+        const span = spans.at(-1)!;
+        span.left = Math.min(span.left, rect.left);
+        span.right = Math.max(span.right, rect.right);
       }
       lines[lines.length - 1] += segment;
-      if (segment.trim()) width = Math.max(width, rect.right);
     }
   }
   flow.remove();
-  return { lines: lines.map((line) => line.trimEnd()), width };
+  return lines.map((line, index) => ({ text: line.trimEnd(), ...spans[index]! }));
 }
 const graphemes = new Intl.Segmenter();
 
@@ -135,17 +140,17 @@ export function layoutText(mark: TextMark): TextLayout {
   const known = layouts.get(mark);
   if (known) return known;
   const context = measure(mark.size);
-  const paragraphs = mark.text
+  const lines = mark.text
     .split("\n")
-    .map((text) => (text.trim() ? breakLines(text, mark) : { lines: [""], width: 0 }));
-  const lines = paragraphs.flatMap((paragraph) => paragraph.lines);
+    .flatMap((text) => (text.trim() ? breakLines(text, mark) : [{ text: "", left: 0, right: 0 }]));
   const metrics = context?.measureText("");
   const ascent = metrics?.fontBoundingBoxAscent ?? mark.size * 0.95;
   const descent = metrics?.fontBoundingBoxDescent ?? mark.size * 0.25;
   const lineHeight = mark.size * TEXT_LINE_HEIGHT;
   const layout = {
-    lines,
-    width: Math.max(mark.size / 2, ...paragraphs.map(({ width }) => width)),
+    lines: lines.map(({ text }) => text),
+    spans: lines,
+    width: Math.max(mark.size / 2, ...lines.map(({ right }) => right)),
     height: lines.length * lineHeight,
     baseline: (lineHeight - ascent - descent) / 2 + ascent,
   };
@@ -246,13 +251,30 @@ export function markBox(mark: Mark): Rect {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** The middle of the mark, or for a pen stroke, which can bend around it, the ink nearest to that. */
+/** The middle of the mark, or where that is empty, the ink or the line of text nearest to it. */
 export function markMiddle(mark: Mark): Point {
   const box = markBox(mark);
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  if (!("points" in mark)) return middle;
+  const candidates =
+    mark.kind === "text"
+      ? layoutText(mark).spans.flatMap(({ left, right }, index) =>
+          right > left
+            ? [
+                {
+                  x: mark.at.x + (left + right) / 2,
+                  y: mark.at.y + (index + 0.5) * mark.size * TEXT_LINE_HEIGHT,
+                },
+              ]
+            : [],
+        )
+      : "points" in mark
+        ? mark.points
+        : [];
   const away = (point: Point) => Math.hypot(point.x - middle.x, point.y - middle.y);
-  return mark.points.reduce((near, point) => (away(point) < away(near) ? point : near));
+  return candidates.reduce(
+    (near, point) => (away(point) < away(near) ? point : near),
+    candidates[0] ?? middle,
+  );
 }
 
 /** Everything the mark paints, arrowheads and line thickness included. */
@@ -364,10 +386,40 @@ export function constrain(from: Point, to: Point, kind: ShapeKind | "pen"): Poin
 
 export const MIN_TEXT_SIZE = 6;
 
-export function resizeMark(mark: Mark, handle: Handle, to: Point, even: boolean): Mark {
+export interface Edges {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** Shortens the way from `from` to `to` so it ends inside the edges, in the same direction. */
+function shorten(from: Point, to: Point, { left, top, right, bottom }: Edges): Point {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const part = Math.min(
+    1,
+    ...[
+      (dx < 0 ? left - from.x : right - from.x) / dx,
+      (dy < 0 ? top - from.y : bottom - from.y) / dy,
+    ]
+      // From beyond an edge there is no room to keep to.
+      .filter((share) => share > 0),
+  );
+  return { x: from.x + dx * part, y: from.y + dy * part };
+}
+
+/** `room` is how far what keeps its proportions can grow, since that follows only one direction. */
+export function resizeMark(
+  mark: Mark,
+  handle: Handle,
+  to: Point,
+  even: boolean,
+  room: Edges,
+): Mark {
   if ("from" in mark) {
     const fixed = handle === "from" ? mark.to : mark.from;
-    const end = even ? constrain(fixed, to, mark.kind) : to;
+    const end = even ? shorten(fixed, constrain(fixed, to, mark.kind), room) : to;
     return handle === "from" ? { ...mark, from: end } : { ...mark, to: end };
   }
   if (handle === "from" || handle === "to") return mark;
@@ -386,12 +438,19 @@ export function resizeMark(mark: Mark, handle: Handle, to: Point, even: boolean)
     y: handle === "nw" || handle === "ne" ? box.y + box.height : box.y,
   };
   if ("box" in mark)
-    return { ...mark, box: boxBetween(fixed, even ? constrain(fixed, to, mark.kind) : to) };
+    return {
+      ...mark,
+      box: boxBetween(fixed, even ? shorten(fixed, constrain(fixed, to, mark.kind), room) : to),
+    };
   // Handwriting and labels keep their proportions, so neither can be squashed.
   const span = Math.hypot(box.width, box.height) || 1;
+  const fits = Math.min(
+    (fixed.x === box.x ? room.right - fixed.x : fixed.x - room.left) / (box.width || 1),
+    (fixed.y === box.y ? room.bottom - fixed.y : fixed.y - room.top) / (box.height || 1),
+  );
   const scale = Math.max(
     mark.kind === "text" ? MIN_TEXT_SIZE / mark.size : 0.05,
-    Math.hypot(to.x - fixed.x, to.y - fixed.y) / span,
+    Math.min(Math.max(1, fits), Math.hypot(to.x - fixed.x, to.y - fixed.y) / span),
   );
   if (mark.kind === "text") {
     const scaled = { ...mark, size: mark.size * scale, maxWidth: mark.maxWidth * scale };

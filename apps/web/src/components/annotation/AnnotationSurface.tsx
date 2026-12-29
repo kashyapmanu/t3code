@@ -760,7 +760,7 @@ export function AnnotationSurface({
         };
         const resized = inView(
           gesture.mark,
-          resizeMark(gesture.mark, gesture.handle, to, even),
+          resizeMark(gesture.mark, gesture.handle, to, even, seen),
           gesture.handle,
         );
         if (!resized) return;
