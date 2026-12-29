@@ -43,6 +43,7 @@ const GUEST_SCRIPT = `(() => {
     try { if (!host.matches(":popover-open")) host.showPopover(); } catch {}
   };
   // A scrolling area goes by its path in the document, which finds it again after a reload.
+  // "#" enters the shadow root of a web component.
   const areas = new Map();
   const groups = new Map();
   const marks = new Map();
@@ -56,17 +57,23 @@ const GUEST_SCRIPT = `(() => {
   const idOf = (el, kind) => {
     for (const [id, area] of areas) if (area === el && id.startsWith("@") === (kind === "@")) return id;
     const steps = [];
-    let node = el;
-    for (; node.parentElement; node = node.parentElement)
-      steps.unshift(":nth-child(" + ([...node.parentElement.children].indexOf(node) + 1) + ")");
-    const id = kind + (node === document.documentElement ? ":root>" + steps.join(">") : "shadow-" + ++count);
+    for (let node = el; node !== document.documentElement; ) {
+      const above = node.parentNode;
+      if (!above) { steps.unshift("detached-" + ++count); break; }
+      steps.unshift([...above.children].indexOf(node));
+      if (above.host) steps.unshift("#");
+      node = above.host ?? above;
+    }
+    const id = kind + steps.join("/");
     areas.set(id, el);
     return id;
   };
   const areaOf = (id) => {
     let el = areas.get(id);
-    if (el?.isConnected || id.includes("shadow-")) return el;
-    el = document.querySelector(id.replace("@", ""));
+    if (el?.isConnected) return el;
+    el = document.documentElement;
+    for (const step of id.replace("@", "").split("/"))
+      el = step === "#" ? el?.shadowRoot : el?.children?.[step];
     areas.set(id, el);
     return el;
   };

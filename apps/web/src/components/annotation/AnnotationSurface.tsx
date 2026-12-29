@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { toastManager } from "~/components/ui/toast";
 import { splitRegionComment } from "~/lib/composerContextRecords";
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -59,6 +60,7 @@ import {
   markSpec,
   moveMark,
   PAGE_FRAME,
+  pinSpecs,
   regionSpecs,
   resizeMark,
   restyleMark,
@@ -370,15 +372,18 @@ export function AnnotationSurface({
   const shown = (live ?? history.marks).filter((mark) => mark.id !== editing?.mark.id);
   const selected = shown.find((mark) => mark.id === selectedId) ?? null;
   const color = editing?.mark.color ?? selected?.color ?? style.color;
-  const comments = layoutPins(regions, scale).map((pin, index) => ({ ...regions[index]!, pin }));
+  const comments = layoutPins(
+    regions,
+    scale,
+    (frame) => view.width - (pageState?.frames[frame]?.x ?? 0),
+  ).map((pin, index) => ({ ...regions[index]!, pin }));
+  const idle = comments.filter(({ annotation }) => annotation.id !== comment?.id);
   const adds = !target.save && !!destination && history.marks.some((mark) => !sent.has(mark));
   const specs: ReadonlyArray<MarkSpec> = [
     ...shown.map(markSpec),
-    ...comments.flatMap((region, index) =>
-      region.annotation.id === comment?.id
-        ? []
-        : regionSpecs(region, `c${index}`, scale, region.pin),
-    ),
+    // Every number is above every outline, so none is crossed out by a neighbour.
+    ...idle.flatMap((region) => regionSpecs(region, `c${region.pin.number}`, scale)),
+    ...idle.flatMap(({ frame, pin }) => pinSpecs(frame, pin, scale)),
   ];
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- draws the marks inside the web page, which React does not render
@@ -1132,6 +1137,16 @@ export function AnnotationSurface({
     focusSurface();
   };
 
+  const close = () => {
+    if (target.save && historyRef.current.marks.some(({ kind }) => kind === "cover"))
+      toastManager.add({
+        type: "warning",
+        title: gt`The attached image is not covered`,
+        description: gt`To cover it, finish with Done instead of Close.`,
+      });
+    onExit();
+  };
+
   const done = async () => {
     if (busy || pressRef.current) return;
     finishText();
@@ -1190,7 +1205,7 @@ export function AnnotationSurface({
   const dropGone = useEffectEvent((ids: ReadonlySet<string>, added: SavedDrawing["sent"]) => {
     const isGone = (mark: Mark) => added.get(mark)?.every((id) => !ids.has(id)) ?? false;
     const { past, marks, future } = historyRef.current;
-    if (!marks.some(isGone)) return;
+    if (![...past, marks, ...future].some((step) => step.some(isGone))) return;
     const keep = (step: ReadonlyArray<Mark>) => step.filter((mark) => !isGone(mark));
     write({ past: past.map(keep), marks: keep(marks), future: future.map(keep) });
   });
@@ -1221,7 +1236,7 @@ export function AnnotationSurface({
         setSelectedId(null);
       } else if (inPanel && !comment) {
         handled();
-        onExit();
+        close();
       }
       return;
     }
@@ -1414,7 +1429,7 @@ export function AnnotationSurface({
         focusSurface();
       }}
       onDone={() => void done()}
-      onClose={onExit}
+      onClose={close}
     />
   );
 

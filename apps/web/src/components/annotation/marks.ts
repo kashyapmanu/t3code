@@ -551,15 +551,23 @@ export interface Pin {
   readonly half: number;
 }
 
-/** The numbers of the comments, side by side where they would cover each other. */
-export function layoutPins(regions: ReadonlyArray<Region>, scale: number): ReadonlyArray<Pin> {
+/**
+ * The numbers of the comments, side by side where they would cover each other, and in a new row
+ * where the content ends.
+ */
+export function layoutPins(
+  regions: ReadonlyArray<Region>,
+  scale: number,
+  rightOf: (frame: string) => number,
+): ReadonlyArray<Pin> {
   const pins: Array<Pin & { readonly frame: string }> = [];
   for (const [index, { frame, box }] of regions.entries()) {
     const number = index + 1;
     const size = PIN_TEXT * scale;
     const text = measure(size)?.measureText(String(number)).width ?? size;
     const half = Math.max(9 * scale, text / 2 + 5 * scale);
-    let center = pinCenter(box, scale, half);
+    const corner = pinCenter(box, scale, half);
+    let center = corner;
     for (let moved = true; moved;) {
       const other = pins.find(
         (pin) =>
@@ -567,7 +575,13 @@ export function layoutPins(regions: ReadonlyArray<Region>, scale: number): Reado
           Math.abs(pin.center.y - center.y) < 18 * scale &&
           Math.abs(pin.center.x - center.x) < pin.half + half,
       );
-      if (other) center = { x: other.center.x + other.half + half + 3 * scale, y: center.y };
+      if (other) {
+        const x = other.center.x + other.half + half + 3 * scale;
+        center =
+          x + half > rightOf(frame)
+            ? { x: corner.x, y: center.y + 21 * scale }
+            : { x, y: center.y };
+      }
       moved = other !== undefined;
     }
     pins.push({ frame, number, center, half });
@@ -578,26 +592,30 @@ export function layoutPins(regions: ReadonlyArray<Region>, scale: number): Reado
 export const hitsPin = ({ center, half }: Pin, point: Point, scale: number) =>
   Math.abs(point.x - center.x) <= half + 3 * scale && Math.abs(point.y - center.y) <= 12 * scale;
 
-/** The outline of a commented region, with its number once the comment is saved. */
+/** The outline of a commented region. */
 export function regionSpecs(
   { frame, box }: Region,
   id: string,
   scale: number,
-  pin?: Pin,
 ): ReadonlyArray<MarkSpec> {
   const path = boxPath({ id: 0, frame, color: "", width: 3 * scale, kind: "rect", box });
   const line = { frame, path, opacity: 1 };
-  const outline: MarkSpec[] = [
+  return [
     { ...line, id: `${id}-halo`, color: REGION_HALO, width: 4 * scale },
     { ...line, id: `${id}-line`, color: REGION_INK, width: 1.5 * scale },
   ];
-  if (!pin) return outline;
-  const { center, half } = pin;
-  const text = String(pin.number);
+}
+
+export function pinSpecs(
+  frame: string,
+  { number, center, half }: Pin,
+  scale: number,
+): ReadonlyArray<MarkSpec> {
+  const id = `pin-${number}`;
+  const text = String(number);
   const size = PIN_TEXT * scale;
   const pill = `M${round(center.x - half + 9 * scale)} ${round(center.y)}H${round(center.x + half - 9 * scale + 0.01)}`;
   return [
-    ...outline,
     { frame, id: `${id}-ring`, path: pill, opacity: 1, color: REGION_HALO, width: 21 * scale },
     { frame, id: `${id}-pill`, path: pill, opacity: 1, color: REGION_INK, width: 18 * scale },
     {

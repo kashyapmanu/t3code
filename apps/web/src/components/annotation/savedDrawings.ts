@@ -83,12 +83,12 @@ export function deleteDrawing(key: string) {
   localStorage.removeItem(PREFIX + key);
 }
 
-/** Drops the oldest stored drawings, since nothing else tells when one is not coming back. */
+/** Makes room for one more by dropping the oldest, since nothing else tells when one is not coming back. */
 function trimDrawings() {
   const keys = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX));
-  if (keys.length <= MAX_STORED) return;
+  if (keys.length < MAX_STORED) return;
   const byAge = keys
     .map((key) => ({ key, at: readStored(key.slice(PREFIX.length))?.at ?? 0 }))
     .sort((a, b) => b.at - a.at);
-  for (const { key } of byAge.slice(MAX_STORED)) localStorage.removeItem(key);
+  for (const { key } of byAge.slice(MAX_STORED - 1)) localStorage.removeItem(key);
 }

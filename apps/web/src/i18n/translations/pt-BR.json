@@ -4278,6 +4278,8 @@
   "516ba3b741c07f77": "Entrada de inicialização do terminal inválida",
   "49413c094f376c9d": "Este ambiente não conseguiu informar o uso.",
   "78a3c5c5e2ef4710": "Esta conexão não pode alterar threads nem projetos.",
+  "d232e81594ddda70": "A imagem anexada não está coberta",
+  "ad034106ad238cbc": "Para cobri-la, termine com Concluída em vez de Fechar.",
   "751659df3e9ab237": "Não foi possível salvar o desenho. Tente novamente.",
   "6299380f954608f7": "Não foi possível acessar este ambiente. Tente novamente.",
   "697606d455431465": "Este link de login está incompleto",
