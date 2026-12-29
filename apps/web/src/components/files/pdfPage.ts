@@ -218,9 +218,9 @@ export class PdfPage implements AnnotationPage {
     for (const target of targets.toSorted((a, b) => pagesOf(a).from - pagesOf(b).from)) {
       const { from, to: end, box } = pagesOf(target);
       const last = runs.at(-1);
-      const joins = !!last && from <= last.to && end - last.from < MAX_STACKED;
-      const pages = runs.reduce((sum, run) => sum + run.to - run.from + 1, 0);
       const to = Math.min(end, from + MAX_STACKED - 1);
+      const joins = !!last && from <= last.to && to - last.from < MAX_STACKED;
+      const pages = runs.reduce((sum, run) => sum + run.to - run.from + 1, 0);
       const more = joins ? Math.max(0, to - last.to) : to - from + 1;
       if (
         last &&

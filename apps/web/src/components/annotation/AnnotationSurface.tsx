@@ -610,6 +610,18 @@ export function AnnotationSurface({
     };
   };
 
+  /** A narrower label has more lines: it moves up to keep them in view, and stops once it is full. */
+  const inView = (before: Mark, mark: Mark, handle: Handle): Mark | null => {
+    if (mark.kind !== "text" || (handle !== "e" && handle !== "w")) return mark;
+    const { y } = originOf(mark.frame);
+    const { height } = markBox(mark);
+    const from = markBox(before);
+    if (height > Math.max(from.height, view.height)) return null;
+    // What was scrolled out of view already may stay there.
+    const bottom = Math.max(view.height - y, from.y + from.height);
+    return { ...mark, at: { ...mark.at, y: Math.min(mark.at.y, bottom - height) } };
+  };
+
   const startText = (point: Point, frame: string) => {
     const origin = originOf(frame);
     const fontSize = Math.min(TEXT_SIZES[size]! * scale, view.height / 2);
@@ -702,9 +714,13 @@ export function AnnotationSurface({
       }
       case "resize": {
         const to = { x: at.x - gesture.grab.x, y: at.y - gesture.grab.y };
-        press.marks = marks.map((mark) =>
-          mark.id === gesture.mark.id ? resizeMark(gesture.mark, gesture.handle, to, even) : mark,
+        const resized = inView(
+          gesture.mark,
+          resizeMark(gesture.mark, gesture.handle, to, even),
+          gesture.handle,
         );
+        if (!resized) return;
+        press.marks = marks.map((mark) => (mark.id === resized.id ? resized : mark));
         break;
       }
       case "erase": {
