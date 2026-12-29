@@ -32,7 +32,7 @@ import {
 import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ChevronRightIcon, CircleUserIcon, SquareTerminalIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -45,7 +45,7 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -54,7 +54,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
-import { ChoiceTile, ChoiceTileButton, ChoiceTileGroup } from "./ChoiceTile";
+import { ChoiceTileButton } from "./ChoiceTile";
 import { ChatGptWizardSignInStep } from "./CodexSetupSection";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -165,6 +165,7 @@ function ProviderOptionGrid({
   );
 }
 
+/** Codex runs on the CLI. The ChatGPT connection stays reachable, as the limited choice it is. */
 function CodexAccountChoice({
   value,
   environmentLabel,
@@ -175,21 +176,28 @@ function CodexAccountChoice({
   readonly onChange: (value: "cli" | "chatgpt") => void;
 }) {
   const gt = useGT();
-  return (
-    <ChoiceTileGroup label={gt`How to run Codex`} value={value} onValueChange={onChange}>
-      <ChoiceTile
-        value="cli"
-        icon={<SquareTerminalIcon aria-hidden />}
-        title={gt`Codex CLI`}
-        detail={gt`Uses the Codex CLI on ${{ environment: environmentLabel }} and its sign-in.`}
-      />
-      <ChoiceTile
-        value="chatgpt"
-        icon={<CircleUserIcon aria-hidden />}
-        title={gt`ChatGPT account`}
-        detail={gt`T3 Code installs its own copy of Codex and signs it in with your browser.`}
-      />
-    </ChoiceTileGroup>
+  return value === "cli" ? (
+    <p className="text-xs text-muted-foreground">
+      {gt`Uses the Codex CLI on ${{ environment: environmentLabel }} and its sign-in.`}{" "}
+      <InlineButton onClick={() => onChange("chatgpt")}>
+        <T>Connect a ChatGPT account instead</T>
+      </InlineButton>
+    </p>
+  ) : (
+    <SettingsNote
+      tone="warning"
+      title={<T>Use Codex CLI instead</T>}
+      action={
+        <Button size="sm" variant="outline" onClick={() => onChange("cli")}>
+          <T>Use the Codex CLI</T>
+        </Button>
+      }
+    >
+      <T>
+        With a ChatGPT account, T3 Code installs its own copy of Codex and signs it in with your
+        browser.
+      </T>
+    </SettingsNote>
   );
 }
 
