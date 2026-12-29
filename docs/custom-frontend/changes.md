@@ -13,6 +13,8 @@ Updates that only keep up with T3 Code don't need an entry.
 
 ## December 29, 2026: Draw on anything
 
+![A coffee shop page with its button circled, an arrow saying Make it orange, and two numbered comments that are also in the message](../../.github/readme/better-t3/draw-dark.webp)
+
 - Draw and comment right on a web page, and your marks stay in place as it scrolls
 - Add arrows, lines, rectangles, ellipses and highlights, then move, resize or recolor them
 - Scroll and zoom a PDF while you draw on it
