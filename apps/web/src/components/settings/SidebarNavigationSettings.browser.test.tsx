@@ -31,7 +31,7 @@ describe("SidebarNavigationSettings", () => {
     await userEvent.click(issuesItem);
     await expect.element(issuesItem).toHaveAttribute("aria-checked", "false");
 
-    await expect.element(trigger).toHaveTextContent("2 of 3 on");
+    await expect.element(trigger).toHaveTextContent("Pull requests, Usage");
     await userEvent.keyboard("{Escape}");
     const resetButton = screen.getByRole("button", { name: "Show all navigation entries" });
     await expect.element(resetButton).toBeVisible();
