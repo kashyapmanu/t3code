@@ -57,6 +57,7 @@ import {
   markBounds,
   markBox,
   markHandles,
+  markMiddle,
   markSpec,
   MIN_TEXT_SIZE,
   moveMark,
@@ -414,6 +415,20 @@ export function AnnotationSurface({
     if (!page) return { x: 0, y: 0 };
     return page.state().frames[frame] ?? { x: -1e6, y: -1e6 };
   };
+  /** What shows of the frame, in its own units. A scrolling area shows less than the whole view. */
+  const seenOf = (frame: string) => {
+    const at = page?.state().frames[frame];
+    if (!at) return { left: 0, top: 0, right: view.width, bottom: view.height, ...view };
+    return {
+      left: at.left - at.x,
+      top: at.top - at.y,
+      right: at.right - at.x,
+      bottom: at.bottom - at.y,
+      // All it can show, also while part of it is scrolled away.
+      width: at.width || view.width,
+      height: at.height || view.height,
+    };
+  };
   /** Whether a frame shows at a point. What a scrolling area hides cannot be grabbed or erased. */
   const showsAt = (frame: string, { x, y }: Point) => {
     if (!page) return true;
@@ -472,20 +487,18 @@ export function AnnotationSurface({
 
   /** A label that grows past an edge moves back, and one taller than the view gets smaller. */
   const fitted = (mark: TextMark): TextMark => {
+    const seen = seenOf(mark.frame);
     const sized = (size: number): TextMark => ({ ...mark, size });
     let next = sized(mark.size);
     // Smaller letters also wrap less, so a step at a time finds the largest that fit.
-    while (layoutText(next).height > view.height && next.size > MIN_TEXT_SIZE)
+    while (layoutText(next).height > seen.height && next.size > MIN_TEXT_SIZE)
       next = sized(Math.max(MIN_TEXT_SIZE, next.size * 0.95));
-    const { x, y } = originOf(mark.frame);
     const typed = layoutText(next);
-    const lowest = view.height - typed.height - y;
-    const rightmost = view.width - typed.width - TEXT_MARGIN * scale - x;
     return {
       ...next,
       at: {
-        x: Math.max(-x, Math.min(mark.at.x, rightmost)),
-        y: Math.max(-y, Math.min(mark.at.y, lowest)),
+        x: Math.max(seen.left, Math.min(mark.at.x, seen.right - typed.width - TEXT_MARGIN * scale)),
+        y: Math.max(seen.top, Math.min(mark.at.y, seen.bottom - typed.height)),
       },
     };
   };
@@ -633,36 +646,35 @@ export function AnnotationSurface({
 
   /** Moves a mark but keeps its middle in view, so nothing can be moved out of reach. */
   const moveInView = (mark: Mark, dx: number, dy: number): Mark => {
-    const box = markBox(mark);
-    const origin = originOf(mark.frame);
-    const x = box.x + box.width / 2 + origin.x;
-    const y = box.y + box.height / 2 + origin.y;
+    const { x, y } = markMiddle(mark);
+    const seen = seenOf(mark.frame);
     // One that is scrolled past an edge already can only come back.
     return moveMark(
       mark,
-      Math.min(Math.max(0, view.width - x), Math.max(Math.min(0, -x), dx)),
-      Math.min(Math.max(0, view.height - y), Math.max(Math.min(0, -y), dy)),
+      Math.min(Math.max(0, seen.right - x), Math.max(Math.min(0, seen.left - x), dx)),
+      Math.min(Math.max(0, seen.bottom - y), Math.max(Math.min(0, seen.top - y), dy)),
     );
   };
 
   /** A narrower label has more lines: it moves up to keep them in view, and stops once it is full. */
   const inView = (before: Mark, mark: Mark, handle: Handle): Mark | null => {
     if (mark.kind !== "text" || (handle !== "e" && handle !== "w")) return mark;
-    const { y } = originOf(mark.frame);
+    const seen = seenOf(mark.frame);
     const { height } = markBox(mark);
     const from = markBox(before);
-    if (height > Math.max(from.height, view.height)) return null;
+    if (height > Math.max(from.height, seen.height)) return null;
     // What was scrolled out of view already may stay there.
-    const bottom = Math.max(view.height - y, from.y + from.height);
+    const bottom = Math.max(seen.bottom, from.y + from.height);
     return { ...mark, at: { ...mark.at, y: Math.min(mark.at.y, bottom - height) } };
   };
 
   const startText = (point: Point, frame: string) => {
-    const origin = originOf(frame);
-    const fontSize = Math.min(TEXT_SIZES[size]! * scale, view.height / 2);
+    const seen = seenOf(frame);
+    const at = toFrame(point, frame);
+    const fontSize = Math.min(TEXT_SIZES[size]! * scale, seen.height / 2);
     const height = fontSize * TEXT_LINE_HEIGHT;
-    const x = Math.max(0, Math.min(point.x, view.width - fontSize));
-    const y = Math.max(0, Math.min(point.y - height / 2, view.height - height));
+    const x = Math.max(seen.left, Math.min(at.x, seen.right - fontSize));
+    const y = Math.max(seen.top, Math.min(at.y - height / 2, seen.bottom - height));
     const mark: TextMark = {
       kind: "text",
       id: nextMarkId(),
@@ -671,11 +683,11 @@ export function AnnotationSurface({
       width: 0,
       size: fontSize,
       text: "",
-      at: { x: x - origin.x, y: y - origin.y },
+      at: { x, y },
       maxWidth: Math.max(
         fontSize * 2,
-        Math.min(MIN_TEXT_WIDTH * scale, view.width - 2 * TEXT_MARGIN * scale),
-        view.width - x - TEXT_MARGIN * scale,
+        Math.min(MIN_TEXT_WIDTH * scale, seen.width - 2 * TEXT_MARGIN * scale),
+        seen.right - x - TEXT_MARGIN * scale,
       ),
     };
     setSelectedId(null);
@@ -741,10 +753,10 @@ export function AnnotationSurface({
       }
       case "resize": {
         // What is resized ends at the edge, where its handle can still be grabbed.
-        const { x, y } = originOf(press.frame);
+        const seen = seenOf(press.frame);
         const to = {
-          x: Math.max(-x, Math.min(view.width - x, at.x - gesture.grab.x)),
-          y: Math.max(-y, Math.min(view.height - y, at.y - gesture.grab.y)),
+          x: Math.max(seen.left, Math.min(seen.right, at.x - gesture.grab.x)),
+          y: Math.max(seen.top, Math.min(seen.bottom, at.y - gesture.grab.y)),
         };
         const resized = inView(
           gesture.mark,
@@ -1411,18 +1423,22 @@ export function AnnotationSurface({
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for drawing keys anywhere around the surface and takes focus so they work at once
   useEffect(() => {
-    surfaceRef.current?.focus({ preventScroll: true });
+    const surface = surfaceRef.current;
+    surface?.focus({ preventScroll: true });
     const onKeyDown = (event: globalThis.KeyboardEvent) => handleKey(event);
     // Escape has to come before the dialog or panel around this hears it.
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") handleKey(event);
     };
+    // A narrow window shows the panel as a sheet, which keeps the arrow keys to itself.
+    surface?.addEventListener("keydown", onKeyDown);
     ownerDocument.addEventListener("keydown", onKeyDown);
     ownerDocument.addEventListener("keydown", onEscape, true);
     const onMouseDown = (event: MouseEvent) => handleBeside(event);
     ownerDocument.addEventListener("mousedown", onMouseDown);
     return () => {
       ownerDocument.removeEventListener("mousedown", onMouseDown);
+      surface?.removeEventListener("keydown", onKeyDown);
       ownerDocument.removeEventListener("keydown", onKeyDown);
       ownerDocument.removeEventListener("keydown", onEscape, true);
     };

@@ -246,6 +246,15 @@ export function markBox(mark: Mark): Rect {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** The middle of the mark, or for a pen stroke, which can bend around it, the ink nearest to that. */
+export function markMiddle(mark: Mark): Point {
+  const box = markBox(mark);
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  if (!("points" in mark)) return middle;
+  const away = (point: Point) => Math.hypot(point.x - middle.x, point.y - middle.y);
+  return mark.points.reduce((near, point) => (away(point) < away(near) ? point : near));
+}
+
 /** Everything the mark paints, arrowheads and line thickness included. */
 export function markBounds(mark: Mark): Rect {
   const box = markBox(mark);
