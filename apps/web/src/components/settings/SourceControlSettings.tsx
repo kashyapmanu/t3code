@@ -1,7 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operations/projects";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  sourceControlProviderName,
+} from "@t3tools/client-runtime/source-control-clients";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SourceControlProviderDiscoveryItem } from "@t3tools/contracts/sourceControl";
 import { useLocation } from "@tanstack/react-router";
@@ -310,7 +313,7 @@ function CodeHosts({
           label={gt`Add code host`}
           options={available.map((item) => ({
             id: item.kind,
-            name: item.label,
+            name: sourceControlProviderName(item.kind, item.label),
             icon: hostIcon(item.kind),
             onOpen: () => onOpen(item.kind),
           }))}
@@ -351,7 +354,7 @@ function CodeHosts({
               key={item.kind}
               data-settings-list-item={listItemId(environmentId, item.kind)}
               icon={hostIcon(item.kind)}
-              name={item.label}
+              name={sourceControlProviderName(item.kind, item.label)}
               status={hostStatus(item)}
               detail={<HostAccount item={item} />}
               onOpen={() => onOpen(item.kind)}
@@ -395,7 +398,8 @@ function SourceControlHostPage({
   const canUpdateSettings = useAtomValue(
     serverEnvironment.updateSettings.permissionAtom(environmentId),
   );
-  useSettingsDetail(item.label, onBack);
+  const name = sourceControlProviderName(item.kind, item.label);
+  useSettingsDetail(name, onBack);
 
   const definition = sourceControlClients.find(item.kind);
   const credentials = definition?.credentials;
@@ -443,7 +447,7 @@ function SourceControlHostPage({
       >
         <SettingsDetailHead
           icon={<span className={SETTINGS_DETAIL_ICON_CLASS_NAME}>{hostIcon(item.kind)}</span>}
-          name={item.label}
+          name={name}
           detail={
             <>
               <SettingsStatusDot tone={status.tone} />
@@ -508,7 +512,7 @@ function SourceControlHostPage({
 
       <SettingsSection title={gt`New projects`}>
         <SettingsRow
-          title={gt`Offer ${{ label: item.label }}`}
+          title={gt`Offer ${{ label: name }}`}
           description={gt`Lists it as a place to clone from or publish to when you add a project.`}
           control={
             <Switch
@@ -520,7 +524,7 @@ function SourceControlHostPage({
                   input: { patch: { offeredSourceControlProviders: { [item.kind]: checked } } },
                 })
               }
-              aria-label={gt`Offer ${{ label: item.label }} when adding or publishing a project`}
+              aria-label={gt`Offer ${{ label: name }} when adding or publishing a project`}
             />
           }
         />
