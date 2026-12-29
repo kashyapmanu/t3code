@@ -69,7 +69,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
+      {/* The logo names the provider; only a sub-provider needs a second line. */}
       <ProviderInstanceIcon
         driverKind={props.driverKind}
         displayName={props.providerDisplayName}
@@ -104,11 +104,6 @@ export const ModelListRow = memo(function ModelListRow(props: {
             </span>
           </div>
           {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
-          {props.subProvider && props.showSubProvider ? (
-            <span className="max-w-1/2 shrink-0 truncate text-xs text-muted-foreground/70">
-              {props.subProvider}
-            </span>
-          ) : null}
           {props.showNewBadge ? (
             <span
               className="shrink-0 rounded border border-update/35 bg-update/15 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-update-foreground"
@@ -123,6 +118,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
             </Badge>
           ) : null}
         </div>
+        {props.showSubProvider && props.subProvider ? (
+          <div dir="auto" className="truncate text-xs leading-snug text-muted-foreground/70">
+            {props.subProvider}
+          </div>
+        ) : null}
         {props.notice ? (
           <div
             className="mt-1 text-xs font-normal leading-snug text-muted-foreground wrap-break-word"

@@ -215,6 +215,7 @@ export function ProviderInstanceDetail({
   projectOverride,
   secretSources,
   account,
+  codexCliSwitch,
   managedRuntime,
   acpProjects = NO_PROJECTS,
   hiddenModels,
@@ -248,6 +249,8 @@ export function ProviderInstanceDetail({
     /** Shown in place of the account while a key is used instead. */
     readonly keyRow: ReactNode;
   }) => ReactNode;
+  /** Moves Codex between its ChatGPT connection and the CLI's sign-in; null where neither applies. */
+  readonly codexCliSwitch: { readonly notice: ReactNode; readonly switchBack: ReactNode };
   /** Replaces the launch fields where T3 Code manages the runtime itself. */
   readonly managedRuntime: ReactNode;
   readonly acpProjects?: typeof NO_PROJECTS | undefined;
@@ -620,6 +623,7 @@ export function ProviderInstanceDetail({
         </SettingsSection>
 
         <div className="flex flex-col gap-2 empty:hidden">
+          {codexCliSwitch.notice}
           {projectOverride && accountRows && !resolveProviderInstanceEnabled(instance) ? (
             <SettingsNote
               action={
@@ -756,6 +760,7 @@ export function ProviderInstanceDetail({
           className="has-[>[data-slot=settings-group]:empty]:hidden"
         >
           {accountRows}
+          {codexCliSwitch.switchBack}
           {signInFieldCount > 0 && driverOption ? (
             <fieldset disabled={readOnly} className={cn("min-w-0", FORM_ROWS)}>
               <ProviderSettingsForm

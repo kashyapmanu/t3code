@@ -277,8 +277,8 @@ function noticeRank(item: ComposerBannerStackItem): number {
   if (item.id === HELD_COMPOSER_SEND_BANNER_ID) return 0;
   if (item.face) return 1;
   if (item.variant === "error") return 2;
-  if (item.variant === "warning") return 3;
-  return item.passive ? 5 : 4;
+  if (item.passive) return 5;
+  return item.variant === "warning" ? 3 : 4;
 }
 
 /**
