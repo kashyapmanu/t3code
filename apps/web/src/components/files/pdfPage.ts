@@ -215,7 +215,9 @@ export class PdfPage implements AnnotationPage {
     const left: T[] = [];
     const isTall = ({ from, to }: { from: number; to: number }) =>
       bottom(to) - top(from) > TALL * width;
-    for (const target of targets.toSorted((a, b) => pagesOf(a).from - pagesOf(b).from)) {
+    const queue = targets.toSorted((a, b) => pagesOf(a).from - pagesOf(b).from);
+    // Grows while it runs: what is left of a long mark waits for its turn.
+    for (const [index, target] of queue.entries()) {
       const { from, to: end, box } = pagesOf(target);
       const last = runs.at(-1);
       const to = Math.min(end, from + MAX_STACKED - 1);
@@ -231,9 +233,10 @@ export class PdfPage implements AnnotationPage {
         continue;
       }
       if (to < end) {
-        // A long mark goes on in the next picture.
+        // A long mark goes on next to the pages it starts on.
         const rest = box.y + box.height - top(to + 1);
-        left.push({
+        const later = queue.findIndex((next, at) => at > index && pagesOf(next).from > to);
+        queue.splice(later < 0 ? queue.length : later, 0, {
           ...target,
           box: { ...target.box, y: top(to + 1) - top(pageOf(target.frame)), height: rest },
         });

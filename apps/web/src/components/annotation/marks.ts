@@ -314,7 +314,7 @@ export function constrain(from: Point, to: Point, kind: ShapeKind | "pen"): Poin
   return { x: from.x + length * Math.cos(angle), y: from.y + length * Math.sin(angle) };
 }
 
-const MIN_TEXT_SIZE = 6;
+export const MIN_TEXT_SIZE = 6;
 
 export function resizeMark(mark: Mark, handle: Handle, to: Point, even: boolean): Mark {
   if ("from" in mark) {

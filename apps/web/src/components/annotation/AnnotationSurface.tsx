@@ -58,6 +58,7 @@ import {
   markBox,
   markHandles,
   markSpec,
+  MIN_TEXT_SIZE,
   moveMark,
   PAGE_FRAME,
   pinSpecs,
@@ -102,6 +103,8 @@ export interface AnnotationTarget {
   readonly marksOnly?: boolean;
   /** Stores the flattened file; `null` when it could not be stored. */
   readonly save?: (file: File) => Promise<EditedImage | null>;
+  /** Tells an attachment from others of the same name. */
+  readonly id?: string;
 }
 
 // All in screen pixels, so a stroke looks the same on a small image and on a huge one.
@@ -311,11 +314,9 @@ export function AnnotationSurface({
   );
   const view = pageState ?? imageSize;
   const layer = page?.layer?.element() ?? null;
-  // An edited attachment has no address, so its bytes tell it from others of the same name.
-  const bytes =
-    target.save && typeof target.file !== "function"
-      ? [target.file.size, target.file.lastModified]
-      : null;
+  // Saving an edit changes the size, so its drawing never comes back on top of itself.
+  const attachment =
+    target.id && typeof target.file !== "function" ? [target.id, target.file.size] : null;
   const draftKey = JSON.stringify([
     destination?.target,
     // Many pages rewrite their hash as you scroll.
@@ -323,7 +324,7 @@ export function AnnotationSurface({
     location,
     page ? null : imageSize,
     revision,
-    bytes,
+    attachment,
   ]);
 
   const [tool, setTool] = useState<AnnotationTool>(
@@ -515,8 +516,8 @@ export function AnnotationSurface({
   /** Restyles what is selected or being typed. Dragging through shades is one step to undo. */
   const restyle = (change: { color?: string; size?: number }) => {
     setStyle((current) => ({ ...current, ...change }));
-    const styled = (mark: Mark) =>
-      restyleMark(mark, {
+    const styled = (mark: Mark) => {
+      const next = restyleMark(mark, {
         ...(change.color ? { color: change.color } : {}),
         ...(change.size === undefined
           ? {}
@@ -526,6 +527,10 @@ export function AnnotationSurface({
                 (mark.kind === "highlight" ? HIGHLIGHT_WIDTHS : PEN_WIDTHS)[change.size]! * scale,
             }),
       });
+      return next.kind === "text" && change.size !== undefined
+        ? withText(next, next.text, 0)
+        : next;
+    };
     if (editing) {
       setEditing({ ...editing, mark: styled(editing.mark) as TextMark });
       return;
@@ -594,9 +599,13 @@ export function AnnotationSurface({
     );
   };
 
-  /** A label that grows past an edge moves back, so what is typed stays in view. */
+  /** A label that grows past an edge moves back, and one taller than the view gets smaller. */
   const withText = (mark: TextMark, text: string, typedHeight: number): TextMark => {
-    const next = { ...mark, text };
+    const sized = (size: number): TextMark => ({ ...mark, text, size });
+    let next = sized(mark.size);
+    // Smaller letters also wrap less, so a step at a time finds the largest that fit.
+    while (layoutText(next).height > view.height && next.size > MIN_TEXT_SIZE)
+      next = sized(Math.max(MIN_TEXT_SIZE, next.size * 0.95));
     const { x, y } = originOf(mark.frame);
     const typed = layoutText(next);
     const lowest = view.height - Math.max(typed.height, typedHeight * scale) - y;
