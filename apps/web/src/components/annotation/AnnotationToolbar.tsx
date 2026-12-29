@@ -450,7 +450,7 @@ export function AnnotationToolbar({
           >
             <Undo2Icon />
           </SharedTooltipTrigger>
-          <div className="hidden items-center @sm:flex">
+          <div className="hidden @sm:block">
             <SharedTooltipTrigger
               side="bottom"
               label={redoLabel}
@@ -466,6 +466,8 @@ export function AnnotationToolbar({
             >
               <Redo2Icon />
             </SharedTooltipTrigger>
+          </div>
+          <div className="hidden @xs:block">
             <SharedTooltipTrigger
               side="bottom"
               label={removeLabel}

@@ -55,7 +55,10 @@ export function textOutline(color: string): string {
 let measuring: CanvasRenderingContext2D | null = null;
 function measure(size: number) {
   measuring ??= document.createElement("canvas").getContext("2d");
-  if (measuring) measuring.font = textFont(size);
+  if (measuring) {
+    measuring.font = textFont(size);
+    measuring.direction = "ltr";
+  }
   return measuring;
 }
 
@@ -464,6 +467,7 @@ export function paintSpecs(context: Paint, specs: ReadonlyArray<MarkSpec>) {
     }
     context.font = spec.font;
     context.textAlign = "left";
+    context.direction = "ltr";
     context.lineWidth = spec.outlineWidth;
     context.strokeStyle = spec.outline;
     context.fillStyle = spec.color;
@@ -532,23 +536,54 @@ export interface Region {
 const REGION_INK = "#191919";
 const REGION_HALO = "#ffffff";
 
+const PIN_TEXT = 11;
+
 /** On the corner, clear of what is inside, unless the content ends there. */
-const pinCenter = (box: Rect, scale: number, half = 9 * scale): Point => ({
+const pinCenter = (box: Rect, scale: number, half: number): Point => ({
   x: Math.max(half + 2 * scale, box.x),
   y: Math.max(11 * scale, box.y),
 });
 
-export function hitsPin({ box }: Region, point: Point, scale: number) {
-  const { x, y } = pinCenter(box, scale);
-  return Math.hypot(point.x - x, point.y - y) <= 14 * scale;
+export interface Pin {
+  readonly number: number;
+  readonly center: Point;
+  /** Half the width, which grows with the digits. */
+  readonly half: number;
 }
+
+/** The numbers of the comments, side by side where they would cover each other. */
+export function layoutPins(regions: ReadonlyArray<Region>, scale: number): ReadonlyArray<Pin> {
+  const pins: Array<Pin & { readonly frame: string }> = [];
+  for (const [index, { frame, box }] of regions.entries()) {
+    const number = index + 1;
+    const size = PIN_TEXT * scale;
+    const text = measure(size)?.measureText(String(number)).width ?? size;
+    const half = Math.max(9 * scale, text / 2 + 5 * scale);
+    let center = pinCenter(box, scale, half);
+    for (let moved = true; moved;) {
+      const other = pins.find(
+        (pin) =>
+          pin.frame === frame &&
+          Math.abs(pin.center.y - center.y) < 18 * scale &&
+          Math.abs(pin.center.x - center.x) < pin.half + half,
+      );
+      if (other) center = { x: other.center.x + other.half + half + 3 * scale, y: center.y };
+      moved = other !== undefined;
+    }
+    pins.push({ frame, number, center, half });
+  }
+  return pins;
+}
+
+export const hitsPin = ({ center, half }: Pin, point: Point, scale: number) =>
+  Math.abs(point.x - center.x) <= half + 3 * scale && Math.abs(point.y - center.y) <= 12 * scale;
 
 /** The outline of a commented region, with its number once the comment is saved. */
 export function regionSpecs(
   { frame, box }: Region,
   id: string,
   scale: number,
-  number?: number,
+  pin?: Pin,
 ): ReadonlyArray<MarkSpec> {
   const path = boxPath({ id: 0, frame, color: "", width: 3 * scale, kind: "rect", box });
   const line = { frame, path, opacity: 1 };
@@ -556,14 +591,10 @@ export function regionSpecs(
     { ...line, id: `${id}-halo`, color: REGION_HALO, width: 4 * scale },
     { ...line, id: `${id}-line`, color: REGION_INK, width: 1.5 * scale },
   ];
-  if (number === undefined) return outline;
-  const text = String(number);
-  const size = 11 * scale;
-  const half = Math.max(
-    9 * scale,
-    (measure(size)?.measureText(text).width ?? size) / 2 + 5 * scale,
-  );
-  const center = pinCenter(box, scale, half);
+  if (!pin) return outline;
+  const { center, half } = pin;
+  const text = String(pin.number);
+  const size = PIN_TEXT * scale;
   const pill = `M${round(center.x - half + 9 * scale)} ${round(center.y)}H${round(center.x + half - 9 * scale + 0.01)}`;
   return [
     ...outline,

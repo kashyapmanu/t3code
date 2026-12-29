@@ -213,6 +213,7 @@ const GUEST_SCRIPT = `(() => {
           }));
           node.style.font = spec.font;
           node.style.whiteSpace = "pre";
+          node.style.direction = "ltr";
           node.style.paintOrder = "stroke";
           node.setAttribute("fill", spec.color);
           node.setAttribute("stroke", spec.outline);

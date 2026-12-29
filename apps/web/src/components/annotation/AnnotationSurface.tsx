@@ -51,6 +51,7 @@ import {
   eraseMarks,
   hitsMark,
   hitsPin,
+  layoutPins,
   layoutText,
   markBounds,
   markBox,
@@ -77,6 +78,13 @@ import {
   type ShapeKind,
   type TextMark,
 } from "./marks";
+import {
+  deleteDrawing,
+  nextMarkId,
+  readDrawing,
+  writeDrawing,
+  type SavedDrawing,
+} from "./savedDrawings";
 
 /** The stored result of an edit: the new bytes and a URL that shows them. */
 export interface EditedImage {
@@ -102,7 +110,8 @@ const ERASER_RADII = [6, 11, 20] as const;
 const HIT_MARGIN = 6;
 const MIN_SHAPE = 4;
 const PIN_SIZE = 64;
-const MIN_TEXT_WIDTH = 80;
+const MIN_TEXT_WIDTH = 240;
+const TEXT_MARGIN = 8;
 const HISTORY_LIMIT = 200;
 
 const StyleSchema = Schema.Struct({ color: Schema.String, size: Schema.Number });
@@ -113,16 +122,6 @@ interface History {
   readonly marks: ReadonlyArray<Mark>;
   readonly future: ReadonlyArray<ReadonlyArray<Mark>>;
 }
-
-let lastMarkId = 0;
-const nextMarkId = () => (lastMarkId += 1);
-
-// Closing the tools never throws a drawing away: it is back when the same thing is annotated again,
-// until the message with its picture is sent.
-const drawings = new Map<
-  string,
-  { readonly marks: ReadonlyArray<Mark>; readonly sent: ReadonlyMap<Mark, string> }
->();
 
 type Gesture =
   | { readonly kind: "ink"; mark: InkMark; readonly start: Point }
@@ -161,9 +160,6 @@ interface Press {
 type MarkPart = Target & { readonly mark: Mark };
 const partOf = (mark: Mark): MarkPart => ({ mark, frame: mark.frame, box: markBounds(mark) });
 
-/** Where the comments in the chat's draft were made. The draft says which of them still exist. */
-const savedRegions = new Map<string, Region & { readonly drawing: string }>();
-
 interface CommentDraft extends Region {
   readonly id: string;
   /** Set while a comment that is already in the draft is open again. */
@@ -174,10 +170,16 @@ interface CommentDraft extends Region {
 
 const SpecShape = memo(function SpecShape({ spec }: { readonly spec: MarkSpec }) {
   return "path" in spec ? (
-    <path d={spec.path} stroke={spec.color} strokeWidth={spec.width} opacity={spec.opacity} />
+    <path
+      d={spec.path}
+      stroke={spec.color}
+      strokeWidth={spec.width}
+      opacity={spec.opacity}
+      fill={spec.fill ? spec.color : "none"}
+    />
   ) : (
     <text
-      className="whitespace-pre [paint-order:stroke]"
+      className="whitespace-pre [direction:ltr] [paint-order:stroke]"
       fill={spec.color}
       stroke={spec.outline}
       strokeWidth={spec.outlineWidth}
@@ -220,6 +222,13 @@ function SpecLayer({
     </svg>
   );
 }
+
+const withPicture = (
+  sent: SavedDrawing["sent"],
+  marks: ReadonlyArray<Mark>,
+  id: string,
+): SavedDrawing["sent"] =>
+  new Map([...sent, ...marks.map((mark) => [mark, [...(sent.get(mark) ?? []), id]] as const)]);
 
 const subscribeNothing = () => () => {};
 const noPage = () => null;
@@ -328,27 +337,17 @@ export function AnnotationSurface({
   const drafted = useComposerDraftStore((store) =>
     destination ? store.getComposerDraft(destination.target)?.previewAnnotations : undefined,
   );
-  const comments = (drafted ?? []).flatMap((annotation) => {
-    const region = savedRegions.get(annotation.id);
-    return region?.drawing === draftKey ? [{ ...region, annotation }] : [];
+  const isDrafted = (id: string) => drafted?.some((annotation) => annotation.id === id) ?? false;
+  // Closing the tools never throws a drawing away: it is back when the same thing is annotated
+  // again, until the message with its picture is sent.
+  const [saved] = useState(() => readDrawing(draftKey, isDrafted));
+  const [pins, setPins] = useState(saved.pins);
+  const regions = (drafted ?? []).flatMap((annotation) => {
+    const region = pins.get(annotation.id);
+    return region ? [{ ...region, annotation }] : [];
   });
-  // The marks already in the chat, each with the annotation whose picture shows it.
-  const [sent, setSent] = useState<ReadonlyMap<Mark, string>>(
-    () =>
-      new Map(
-        [...(drawings.get(draftKey)?.sent ?? [])].filter(([, id]) =>
-          drafted?.some((annotation) => annotation.id === id),
-        ),
-      ),
-  );
-  const [history, setHistory] = useState<History>(() => {
-    const kept = drawings.get(draftKey);
-    return {
-      past: [],
-      marks: kept?.marks.filter((mark) => sent.has(mark) || !kept.sent.has(mark)) ?? [],
-      future: [],
-    };
-  });
+  const [sent, setSent] = useState(saved.sent);
+  const [history, setHistory] = useState<History>({ past: [], marks: saved.marks, future: [] });
   const [hovered, setHovered] = useState<Region | null>(null);
   const [over, setOver] = useState<"move" | "copy" | "pointer" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -371,13 +370,14 @@ export function AnnotationSurface({
   const shown = (live ?? history.marks).filter((mark) => mark.id !== editing?.mark.id);
   const selected = shown.find((mark) => mark.id === selectedId) ?? null;
   const color = editing?.mark.color ?? selected?.color ?? style.color;
+  const comments = layoutPins(regions, scale).map((pin, index) => ({ ...regions[index]!, pin }));
   const adds = !target.save && !!destination && history.marks.some((mark) => !sent.has(mark));
   const specs: ReadonlyArray<MarkSpec> = [
     ...shown.map(markSpec),
     ...comments.flatMap((region, index) =>
       region.annotation.id === comment?.id
         ? []
-        : regionSpecs(region, `c${index}`, scale, index + 1),
+        : regionSpecs(region, `c${index}`, scale, region.pin),
     ),
   ];
 
@@ -434,21 +434,19 @@ export function AnnotationSurface({
     };
   };
 
-  const keepDrawing = (marks: ReadonlyArray<Mark>, added: ReadonlyMap<Mark, string>) => {
-    if (marks.length > 0) drawings.set(draftKey, { marks, sent: added });
-    else drawings.delete(draftKey);
-  };
+  const keepDrawing = (marks: ReadonlyArray<Mark>, added = sent, places = pins) =>
+    writeDrawing(draftKey, { marks, sent: added, pins: places });
   /** Keeps a label that is still being typed with the drawing, however the tools get closed. */
   const editText = (mark: TextMark, isNew: boolean) => {
     setEditing({ mark, isNew });
     const others = historyRef.current.marks.filter(({ id }) => id !== mark.id);
-    keepDrawing(mark.text.trim() ? [...others, mark] : others, sent);
+    keepDrawing(mark.text.trim() ? [...others, mark] : others);
   };
   const write = (next: History) => {
     historyRef.current = next;
     setHistory(next);
     setFailed(null);
-    keepDrawing(next.marks, sent);
+    keepDrawing(next.marks);
   };
   const commit = (marks: ReadonlyArray<Mark>) => {
     restyling.current = null;
@@ -465,7 +463,7 @@ export function AnnotationSurface({
     const { marks } = historyRef.current;
     const text = mark.text.replace(/\s+$/, "");
     if (!text) {
-      keepDrawing(marks, sent);
+      keepDrawing(marks);
       if (!isNew) commit(marks.filter((candidate) => candidate.id !== mark.id));
       setSelectedId(null);
       return false;
@@ -543,10 +541,16 @@ export function AnnotationSurface({
 
   const removeComment = (id: string) => {
     if (!destination) return;
+    // What only that picture showed is not in the chat any more, but it was not deleted.
+    settle(
+      new Map(
+        [...sent].flatMap(([mark, ids]) => {
+          const others = ids.filter((other) => other !== id);
+          return others.length > 0 ? [[mark, others]] : [];
+        }),
+      ),
+    );
     useComposerDraftStore.getState().removePreviewAnnotation(destination.target, id);
-    savedRegions.delete(id);
-    // What only that picture showed is not in the chat any more.
-    settle(new Map([...sent].filter(([, picture]) => picture !== id)));
     setComment(null);
     focusSurface();
   };
@@ -569,7 +573,8 @@ export function AnnotationSurface({
       ? undefined
       : comments.findLast(
           (region) =>
-            showsAt(region.frame, point) && hitsPin(region, toFrame(point, region.frame), scale),
+            showsAt(region.frame, point) &&
+            hitsPin(region.pin, toFrame(point, region.frame), scale),
         );
 
   const overlaps = (mark: BoxMark, region: Region) => {
@@ -585,20 +590,27 @@ export function AnnotationSurface({
     );
   };
 
-  /** A label that grows past the bottom moves up, so what is typed stays in view. */
+  /** A label that grows past an edge moves back, so what is typed stays in view. */
   const withText = (mark: TextMark, text: string, typedHeight: number): TextMark => {
     const next = { ...mark, text };
-    const { y } = originOf(mark.frame);
-    const height = Math.max(layoutText(next).height, typedHeight * scale);
-    const lowest = view.height - height - y;
-    return { ...next, at: { ...mark.at, y: Math.max(-y, Math.min(mark.at.y, lowest)) } };
+    const { x, y } = originOf(mark.frame);
+    const typed = layoutText(next);
+    const lowest = view.height - Math.max(typed.height, typedHeight * scale) - y;
+    const rightmost = view.width - typed.width - TEXT_MARGIN * scale - x;
+    return {
+      ...next,
+      at: {
+        x: Math.max(-x, Math.min(mark.at.x, rightmost)),
+        y: Math.max(-y, Math.min(mark.at.y, lowest)),
+      },
+    };
   };
 
   const startText = (point: Point, frame: string) => {
     const origin = originOf(frame);
     const fontSize = Math.min(TEXT_SIZES[size]! * scale, view.height / 2);
     const height = fontSize * TEXT_LINE_HEIGHT;
-    const x = Math.max(0, Math.min(point.x, view.width - MIN_TEXT_WIDTH * scale));
+    const x = Math.max(0, Math.min(point.x, view.width - fontSize));
     const y = Math.max(0, Math.min(point.y - height / 2, view.height - height));
     const mark: TextMark = {
       kind: "text",
@@ -609,7 +621,11 @@ export function AnnotationSurface({
       size: fontSize,
       text: "",
       at: { x: x - origin.x, y: y - origin.y },
-      maxWidth: Math.max(fontSize * 2, view.width - x - 8 * scale),
+      maxWidth: Math.max(
+        fontSize * 2,
+        Math.min(MIN_TEXT_WIDTH * scale, view.width - 2 * TEXT_MARGIN * scale),
+        view.width - x - TEXT_MARGIN * scale,
+      ),
     };
     setSelectedId(null);
     setEditing({ mark, isNew: true });
@@ -1045,12 +1061,18 @@ export function AnnotationSurface({
     const place = region
       ? `top-left (${rect.x}, ${rect.y}), size ${rect.width}×${rect.height} in ${width}×${height} ${target.marksOnly ? "viewport" : "original"}${pictured ? `, outlined in the attached ${screenshot.width}×${screenshot.height} image` : ""}`
       : `user drawing over the full image, top-left (0, 0), size ${width}×${height}`;
+    const address = page?.address?.() ?? sourceName;
+    // A query can name the very person or key that a cover hides.
+    const source =
+      /^https?:/.test(address) && marks.some(({ kind }) => kind === "cover")
+        ? address.replace(/[?#].*$/, "")
+        : address;
     const stored = await storeRegionAnnotation(
       destination.target,
       {
         id,
-        pageUrl: page?.address?.() ?? sourceName,
-        pageTitle: sourceName.split(/[\\/]/).pop() || sourceName,
+        pageUrl: source,
+        pageTitle: source.split(/[\\/]/).pop() || source,
         comment: `${region ? `${text.trim()}\n` : ""}[${where ? `${where}, ` : ""}${place}]`,
         regions: [{ id, rect }],
         elements: [],
@@ -1064,9 +1086,10 @@ export function AnnotationSurface({
     return stored ? { id, shown, left } : null;
   };
 
-  const settle = (added: ReadonlyMap<Mark, string>) => {
+  const settle = (added: SavedDrawing["sent"], places = pins) => {
     setSent(added);
-    keepDrawing(historyRef.current.marks, added);
+    setPins(places);
+    keepDrawing(historyRef.current.marks, added, places);
   };
 
   const saveComment = async (text: string, send: boolean) => {
@@ -1101,10 +1124,11 @@ export function AnnotationSurface({
       setFailed("comment");
       return;
     }
-    savedRegions.set(comment.id, { frame: comment.frame, box: comment.box, drawing: draftKey });
     setComment(null);
-    if (!target.save)
-      settle(new Map([...stored.shown.map((mark) => [mark, stored.id] as const), ...sent]));
+    settle(
+      target.save ? sent : withPicture(sent, stored.shown, stored.id),
+      new Map([...pins, [comment.id, { frame: comment.frame, box: comment.box }]]),
+    );
     focusSurface();
   };
 
@@ -1131,7 +1155,7 @@ export function AnnotationSurface({
         ).catch(() => null));
       const edited = flat ? await target.save(flat).catch(() => null) : null;
       if (edited) {
-        drawings.delete(draftKey);
+        deleteDrawing(draftKey);
         return onSaved?.(edited);
       }
     } else {
@@ -1144,11 +1168,14 @@ export function AnnotationSurface({
         const left = result.left.filter(({ mark }) => !result.shown.includes(mark));
         if (left.length === parts.length && left.every((part) => parts.includes(part))) break;
         parts = left;
-        const before = added;
-        added = new Map(
-          marks
-            .filter((mark) => !left.some((part) => part.mark === mark))
-            .map((mark) => [mark, before.get(mark) ?? result.id]),
+        added = withPicture(
+          added,
+          marks.filter(
+            (mark) =>
+              result.shown.includes(mark) ||
+              (!added.has(mark) && !left.some((part) => part.mark === mark)),
+          ),
+          result.id,
         );
         settle(added);
       }
@@ -1158,6 +1185,17 @@ export function AnnotationSurface({
     setFailed("drawing");
     onSavingChange?.(false);
   };
+
+  /** What was sent, or removed from the draft, leaves the content too. */
+  const dropGone = useEffectEvent((ids: ReadonlySet<string>, added: SavedDrawing["sent"]) => {
+    const isGone = (mark: Mark) => added.get(mark)?.every((id) => !ids.has(id)) ?? false;
+    const { past, marks, future } = historyRef.current;
+    if (!marks.some(isGone)) return;
+    const keep = (step: ReadonlyArray<Mark>) => step.filter((mark) => !isGone(mark));
+    write({ past: past.map(keep), marks: keep(marks), future: future.map(keep) });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the composer draft, which the chat empties or edits while the tools are open
+  useEffect(() => dropGone(new Set(drafted?.map(({ id }) => id)), sent), [drafted, sent]);
 
   const handleKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
@@ -1503,14 +1541,16 @@ export function AnnotationSurface({
             }}
             key={editing.mark.id}
             aria-label={gt`Text label`}
-            dir="auto"
+            // The same side as in the finished mark, which starts on the left in every script.
+            dir="ltr"
             rows={1}
             spellCheck={false}
             value={editing.mark.text}
             className="absolute m-0 block max-h-full resize-none overflow-x-hidden overflow-y-auto scrollbar-none border-0 bg-transparent p-0 text-start whitespace-pre-wrap outline-none field-sizing-content [overflow-wrap:anywhere] [paint-order:stroke_fill] select-text"
             style={{
               ...placed(editing.mark.frame, { ...editing.mark.at, width: 0, height: 0 }),
-              width: undefined,
+              // Not squeezed by the edge it is about to move away from.
+              width: "max-content",
               height: undefined,
               minWidth: "2px",
               maxWidth: editing.mark.maxWidth / scale,
