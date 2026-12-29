@@ -1116,20 +1116,26 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-const sortableItemsByList = new WeakMap<readonly SidebarListItem[], readonly SidebarListItem[]>();
+type SortableItemsCache = WeakMap<readonly SidebarListItem[], readonly SidebarListItem[]>;
+const sortableItemsByList: SortableItemsCache = new WeakMap();
+const pinnedItemsByList: SortableItemsCache = new WeakMap();
 
 /**
  * Nothing sorts in Needs you or drops into it, so dragging sees the list from Pinned down. One
  * result per list: a new array each render would re-render every sortable row.
  */
-function sidebarSortableItems(items: readonly SidebarListItem[]) {
-  const known = sortableItemsByList.get(items);
+function sidebarSortableItems(items: readonly SidebarListItem[], pinnedOnly: boolean) {
+  const cache = pinnedOnly ? pinnedItemsByList : sortableItemsByList;
+  const known = cache.get(items);
   if (known) return known;
   const start = items.findIndex(
     (item) => item.kind === "marker" && item.marker === "pinned-header",
   );
-  const sortable = start > 0 ? items.slice(start) : items;
-  sortableItemsByList.set(items, sortable);
+  const end = pinnedOnly
+    ? items.findIndex((item) => item.kind === "marker" && item.marker === "pinned-divider") + 1
+    : items.length;
+  const sortable = start > 0 || end < items.length ? items.slice(Math.max(0, start), end) : items;
+  cache.set(items, sortable);
   return sortable;
 }
 
@@ -1313,6 +1319,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly contextDrag: boolean;
     /** The room the list needs so dnd-kit can scroll by the labels that open above the lifted row. */
     readonly labelRoom: "none" | "one" | "two";
+    /** The pointer is on a project folder the thread can move to. */
+    readonly overFolder: boolean;
     /** How far drop hints and a row turning into a card can reach past the list end. */
     readonly reach: number;
   } | null>(null);
@@ -2255,12 +2263,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   // Folder rows drag out to the composer or onto another project's folder. Folders own their
-  // order, so nothing sorts in the list.
+  // order, so only Pinned sorts in the list.
+  const sortsWhileDragged = (section: SidebarSection, selection: ReadonlySet<string> | undefined) =>
+    section !== "working" &&
+    (projectFolders === null ||
+      (section === "pinned" &&
+        [...(selection ?? [])].every((key) => sectionByThreadKey.get(key) === "pinned")));
+  const dragSorts =
+    dragState !== null && sortsWhileDragged(dragState.activeSection, dragState.selection);
   const isContextDrag =
-    projectFolders !== null ||
-    dragState?.contextDrag === true ||
-    dragState?.activeSection === "working";
-  const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
+    dragState === null ? projectFolders !== null : dragState.contextDrag || !dragSorts;
+  // Over a folder that takes the thread, the lifted row goes home so it does not cover the folder.
+  // The section labels stay, or the folder would move away from the pointer.
+  const rowsAtRest = isContextDrag || dragState?.overFolder === true;
+  const dragTargetSection = rowsAtRest ? null : (dragState?.targetSection ?? null);
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
@@ -2319,8 +2335,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) {
       return null;
     }
+    // A lifted pinned row lies between the pointer and the folder.
     const row = document
-      .elementFromPoint(point.x, point.y)
+      .elementsFromPoint(point.x, point.y)
+      .find((element) => element.closest("[data-project-folder]"))
       ?.closest<HTMLElement>("[data-project-folder]");
     const group = row
       ? projectGroupsRef.current.find((group) => group.projectKey === row.dataset.projectFolder)
@@ -2375,19 +2393,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
+    const folderMove = contextDrag ? null : resolveFolderMove(point);
+    const overFolder = folderMove !== null;
     const scroll = dragScrollRef.current;
     const updateDragState = () =>
       setDragState((current) =>
-        current === null || current.contextDrag === contextDrag
+        current === null ||
+        (current.contextDrag === contextDrag && current.overFolder === overFolder)
           ? current
-          : { ...current, contextDrag },
+          : { ...current, contextDrag, overFolder },
       );
     const returns = !contextDrag && scroll?.outside === true;
     const cardFrom = returns ? draggedListItem()?.getBoundingClientRect().top : undefined;
     // The list regains the labels' room before the scroll back, or a short list clamps it.
     if (returns) flushSync(updateDragState);
     else updateDragState();
-    const folderMove = contextDrag ? null : resolveFolderMove(point);
     showFolderMoveTarget(folderMove?.row ?? null);
     if (!contextDrag) {
       if (scroll?.outside) {
@@ -2642,9 +2662,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : "two";
     const extraMinHeight =
       labelRoom === "two" ? 2 * labelHeight : labelRoom === "one" ? labelHeight : 0;
+    const selected = useThreadSelectionStore.getState().selectedThreadKeys;
+    // Moving a thread outside the selection is about that thread, so the selection ends.
+    if (selected.size > 0 && !selected.has(activeKey)) clearSelection();
+    const selection =
+      selected.size > 1 && selected.has(activeKey) && !draggedGroup
+        ? new Set(orderedThreadKeys.filter((key) => selected.has(key)))
+        : undefined;
     // dnd-kit compensates for the headers above the lifted row once, on pickup.
     dragScrollRef.current =
-      viewport && projectFolders === null && activeSection !== "working"
+      viewport && sortsWhileDragged(activeSection, selection)
         ? {
             viewport,
             top: viewport.scrollTop,
@@ -2701,14 +2728,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         renderedSettledThreads.length === 0 ||
           (activeSection === "settled" && renderedSettledThreads.length === 1),
       );
-    const selected = useThreadSelectionStore.getState().selectedThreadKeys;
-    // Moving a thread outside the selection is about that thread, so the selection ends.
-    if (selected.size > 0 && !selected.has(activeKey)) clearSelection();
-    const selection =
-      selected.size > 1 && selected.has(activeKey) && !draggedGroup
-        ? new Set(orderedThreadKeys.filter((key) => selected.has(key)))
-        : undefined;
-    if (selection && selection.size > 1 && projectFolders === null && activeSection !== "working")
+    if (selection && selection.size > 1 && sortsWhileDragged(activeSection, selection))
       listMotionRef.current?.gather(activeKey, selection);
     setDragState({
       selection: selection && selection.size > 1 ? selection : undefined,
@@ -2718,6 +2738,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       targetGroup: outlines.get(activeKey)?.group.id ?? null,
       contextDrag: false,
       labelRoom,
+      overFolder: false,
       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
       // and the room the list gains for the labels.
       reach:
@@ -2869,7 +2890,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Update the local list too; threadByKey already omits rows moved into collapsed shelves.
     sidebarListItems = sidebarListItemsFresh;
   }
-  const sortableListItems = sidebarSortableItems(sidebarListItems);
+  // Nothing below Pinned takes a drop between folders, and the sorting strategy has no place for
+  // folder headers, so those rows stay out of it.
+  const sortableListItems = sidebarSortableItems(
+    sidebarListItems,
+    projectFolders !== null && dragSorts,
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
     if (
@@ -2981,16 +3007,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Threads move between rows, as opposed to a whole group or a drag out to a chat.
   const threadMoving = draggedKey !== undefined && !isContextDrag && !groupOutlines.has(draggedKey);
   // Holds while the drag is out over a chat, so the group lines do not flash at every crossing.
-  const threadLifted =
-    dragState !== null &&
-    projectFolders === null &&
-    dragState.activeSection !== "working" &&
-    !groupOutlines.has(dragState.activeKey);
+  const threadLifted = dragState !== null && dragSorts && !groupOutlines.has(dragState.activeKey);
   // The group the lifted thread shows it belongs to. Settling takes it out of its rows, unless it
   // is already in Settled.
   const liftedGroup =
     dragState === null ||
-    isContextDrag ||
+    rowsAtRest ||
     (dragState.targetSection === "settled" && dragState.activeSection !== "settled")
       ? null
       : dragState.targetGroup;
@@ -2999,7 +3021,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dragLineTarget =
     dragState === null
       ? null
-      : isContextDrag
+      : rowsAtRest
         ? (outlines.get(dragState.activeKey)?.id ?? null)
         : liftedGroup !== null
           ? `group:${dragState.targetSection ?? dragState.activeSection}:${liftedGroup}`
@@ -3010,7 +3032,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? {
           key: draggedKey,
           target: dragLineTarget,
-          outside: isContextDrag,
+          outside: rowsAtRest,
           layoutKey: sidebarListItemsKey,
         }
       : null;
@@ -3024,6 +3046,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = resolveSidebarDropTarget(sortableListItems, activeKey, overId);
     if (target === null) return null;
     const outline = groupOutlines.get(activeKey);
+    const listed = outline?.section ?? sectionByThreadKey.get(activeKey);
+    // Between folders, only a drag within Pinned changes the list.
+    if (projectFolders !== null && (listed !== "pinned" || target.section !== "pinned"))
+      return null;
     if (outline) {
       if (target.section !== outline.section) return null;
       const pinned = target.section === "pinned";
@@ -3058,7 +3084,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       };
     }
     const thread = threadByKey.get(activeKey);
-    const listed = sectionByThreadKey.get(activeKey);
     if (thread === undefined || listed === undefined) return null;
     // An unpinned member of a pinned group lists under Pinned. A drop there pins it.
     const source = listed === "pinned" && thread.pinnedAt == null ? "active" : listed;
@@ -3131,7 +3156,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const planSelectionDrop = (activeKey: string, overId: string) => {
     if (!dragSelection) return null;
     const target = resolveSidebarDropTarget(dropItems, activeKey, overId, true);
-    if (!target) return null;
+    if (!target || (projectFolders !== null && target.section !== "pinned")) return null;
     const members = [...dragSelection].flatMap((key) => {
       const thread = threadByKey.get(key);
       return thread && reorderableKeys.has(key) && sectionByThreadKey.get(key) !== "working"
@@ -3198,7 +3223,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // or unpinned, and a group that leaves Pinned also unpins the threads the list hides.
   const planGroupPin = (activeKey: string, overId: string) => {
     const outline = groupOutlines.get(activeKey);
-    if (!outline) return null;
+    if (!outline || projectFolders !== null) return null;
     const target = resolveSidebarDropTarget(sortableListItems, activeKey, overId);
     if (!target || target.section === "settled" || target.section === outline.section) return null;
     const pinned = target.section === "pinned";
@@ -3525,7 +3550,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (projectFolders !== null) return;
+    if (projectFolders !== null && !dragSorts) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
     const snoozeDrop =
@@ -4817,7 +4842,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {showThreadList ? (
             <DndContext
               sensors={dndSensors}
-              autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
+              autoScroll={rowsAtRest ? false : SIDEBAR_AUTO_SCROLL}
               collisionDetection={dndCollisionDetection}
               modifiers={dndModifiers}
               onDragStart={handleThreadDragStart}
@@ -4828,7 +4853,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 items={sortableListItems}
                 dragging={dragState !== null}
                 stacked={dragSelection}
-                enabled={!isContextDrag}
+                enabled={!rowsAtRest}
                 settledOrder={draggedSettledOrder}
                 settledExpanded={settledShelfExpanded}
                 settledVisibleCount={settledVisibleCount}
@@ -4893,7 +4918,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <MemoSortableThreadRow
                           key={threadKey}
                           sortableId={threadKey}
-                          contextDrag={isContextDrag}
+                          contextDrag={rowsAtRest}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
@@ -4914,7 +4939,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           hiddenBehind={outline?.collapsed ? outline.members.length - 1 : undefined}
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
-                            dragState?.activeKey === threadKey && !isContextDrag
+                            dragState?.activeKey === threadKey && !rowsAtRest
                               ? liftedGroup !== null
                               : null
                           }
@@ -4932,7 +4957,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           groupTint={groupTint(
                             // A lifted thread takes the color of the group it would join.
-                            (dragState?.activeKey === threadKey && !isContextDrag
+                            (dragState?.activeKey === threadKey && !rowsAtRest
                               ? liftedGroup !== null
                                 ? groupOutlinesByGroup.get(liftedGroup)
                                 : undefined
@@ -5076,7 +5101,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               outline !== draggedOutline &&
                               outlines.get(dragState.activeKey) !== outline
                             }
-                            contextDrag={isContextDrag}
+                            contextDrag={rowsAtRest}
                             draggable={
                               (item.section === "pinned" ||
                                 item.section === "active" ||
@@ -5351,7 +5376,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               className={cn(
                                 snoozedThreads.length === 0 && !foldersAtBottom && "mt-auto",
                                 // An empty shelf shows only as a place to drop on.
-                                from === null && settledCount === 0 && "invisible",
+                                (from === null || projectFolders !== null) &&
+                                  settledCount === 0 &&
+                                  "invisible",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
@@ -5375,6 +5402,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               label={gt({ context: "sidebar section" })`Settled`}
                               showHint={
                                 from !== null &&
+                                projectFolders === null &&
                                 (renderedSettledThreads.length === 0 ||
                                   (dragTargetSection !== null &&
                                     dragTargetSection !== "settled" &&
