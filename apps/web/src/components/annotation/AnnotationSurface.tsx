@@ -631,6 +631,20 @@ export function AnnotationSurface({
     );
   };
 
+  /** Moves a mark but keeps its middle in view, so nothing can be moved out of reach. */
+  const moveInView = (mark: Mark, dx: number, dy: number): Mark => {
+    const box = markBox(mark);
+    const origin = originOf(mark.frame);
+    const x = box.x + box.width / 2 + origin.x;
+    const y = box.y + box.height / 2 + origin.y;
+    // One that is scrolled past an edge already can only come back.
+    return moveMark(
+      mark,
+      Math.min(Math.max(0, view.width - x), Math.max(Math.min(0, -x), dx)),
+      Math.min(Math.max(0, view.height - y), Math.max(Math.min(0, -y), dy)),
+    );
+  };
+
   /** A narrower label has more lines: it moves up to keep them in view, and stops once it is full. */
   const inView = (before: Mark, mark: Mark, handle: Handle): Mark | null => {
     if (mark.kind !== "text" || (handle !== "e" && handle !== "w")) return mark;
@@ -719,22 +733,19 @@ export function AnnotationSurface({
           if (Math.abs(dx) > Math.abs(dy)) dy = 0;
           else dx = 0;
         }
-        if (!page) {
-          // Half of it always stays on the image, so nothing can be dragged out of reach.
-          const box = markBox(gesture.mark);
-          const x = box.x + box.width / 2;
-          const y = box.y + box.height / 2;
-          dx = Math.min(view.width - x, Math.max(-x, dx));
-          dy = Math.min(view.height - y, Math.max(-y, dy));
-        }
-        const moved = moveMark(gesture.mark, dx, dy);
+        const moved = moveInView(gesture.mark, dx, dy);
         press.marks = gesture.copies
           ? [...marks, moved]
           : marks.map((mark) => (mark.id === moved.id ? moved : mark));
         break;
       }
       case "resize": {
-        const to = { x: at.x - gesture.grab.x, y: at.y - gesture.grab.y };
+        // What is resized ends at the edge, where its handle can still be grabbed.
+        const { x, y } = originOf(press.frame);
+        const to = {
+          x: Math.max(-x, Math.min(view.width - x, at.x - gesture.grab.x)),
+          y: Math.max(-y, Math.min(view.height - y, at.y - gesture.grab.y)),
+        };
         const resized = inView(
           gesture.mark,
           resizeMark(gesture.mark, gesture.handle, to, even),
@@ -1326,7 +1337,7 @@ export function AnnotationSurface({
       const key = `${selected.id}:nudge`;
       const { marks, past } = historyRef.current;
       const next = marks.map((mark) =>
-        mark.id === selected.id ? moveMark(mark, arrow[0] * distance, arrow[1] * distance) : mark,
+        mark.id === selected.id ? moveInView(mark, arrow[0] * distance, arrow[1] * distance) : mark,
       );
       if (restyling.current === key) write({ past, marks: next, future: [] });
       else commit(next);
