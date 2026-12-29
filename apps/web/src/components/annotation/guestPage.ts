@@ -60,7 +60,7 @@ const GUEST_SCRIPT = `(() => {
     for (let node = el; node !== document.documentElement; ) {
       const above = node.parentNode;
       if (!above) { steps.unshift("detached-" + ++count); break; }
-      steps.unshift([...above.children].indexOf(node));
+      steps.unshift([...above.children].indexOf(node) + ":" + node.localName);
       if (above.host) steps.unshift("#");
       node = above.host ?? above;
     }
@@ -72,8 +72,13 @@ const GUEST_SCRIPT = `(() => {
     let el = areas.get(id);
     if (el?.isConnected) return el;
     el = document.documentElement;
-    for (const step of id.replace("@", "").split("/"))
-      el = step === "#" ? el?.shadowRoot : el?.children?.[step];
+    for (const step of id.replace("@", "").split("/")) {
+      const [index, name] = step.split(":");
+      el = step === "#" ? el?.shadowRoot : el?.children?.[index];
+      if (name && el?.localName !== name) el = null;
+    }
+    // The page can have changed since, and something else can be at that place.
+    if (el && !(id.startsWith("@") ? sticks(el) : scrolls(el, "y") || scrolls(el, "x"))) el = null;
     areas.set(id, el);
     return el;
   };
@@ -89,9 +94,9 @@ const GUEST_SCRIPT = `(() => {
     const el = areaOf(id);
     if (!el || !el.isConnected)
       return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, scrollX: 0, scrollY: 0 };
-    const sticks = id.startsWith("@");
-    for (let at = sticks ? parent(el) : el; at; at = parent(at)) {
-      if (sticks && getComputedStyle(el).position === "fixed") break;
+    const stuck = id.startsWith("@");
+    for (let at = stuck ? parent(el) : el; at; at = parent(at)) {
+      if (stuck && getComputedStyle(el).position === "fixed") break;
       if (at === el || clips(at)) {
         const box = at.getBoundingClientRect();
         const left = box.left + at.clientLeft, top = box.top + at.clientTop;
@@ -105,7 +110,7 @@ const GUEST_SCRIPT = `(() => {
       if (getComputedStyle(at).position === "fixed") break;
     }
     const box = el.getBoundingClientRect();
-    if (sticks) return { x: box.left, y: box.top, ...seen, scrollX: 0, scrollY: 0 };
+    if (stuck) return { x: box.left, y: box.top, ...seen, scrollX: 0, scrollY: 0 };
     return { x: box.left + el.clientLeft - el.scrollLeft, y: box.top + el.clientTop - el.scrollTop, ...seen,
       scrollX: el.scrollLeft, scrollY: el.scrollTop };
   };
@@ -171,6 +176,7 @@ const GUEST_SCRIPT = `(() => {
       ? /auto|scroll|overlay/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1
       : /auto|scroll|overlay/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1;
   };
+  const sticks = (el) => /fixed|sticky/.test(getComputedStyle(el).position);
   const describe = (el) => {
     const name = el.tagName.toLowerCase();
     const id = el.id ? "#" + el.id : "";
@@ -189,7 +195,7 @@ const GUEST_SCRIPT = `(() => {
       let frame = "page";
       for (let el = target; el; el = parent(el)) {
         if (scrolls(el, "y") || scrolls(el, "x")) { frame = idOf(el, ""); break; }
-        if (/fixed|sticky/.test(getComputedStyle(el).position)) { frame = idOf(el, "@"); break; }
+        if (sticks(el)) { frame = idOf(el, "@"); break; }
       }
       let element = null;
       if (target && target !== document.documentElement && target !== document.body) {
@@ -278,6 +284,10 @@ const GUEST_SCRIPT = `(() => {
       held.clear();
       moved();
       await this.painted();
+    },
+    lost(frames) {
+      moved();
+      return frames.filter((id) => id !== "page" && !areaOf(id)?.isConnected);
     },
     painted: () => Promise.race([
       new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -487,6 +497,10 @@ export class GuestPage implements AnnotationPage {
       | null;
     if (spot) this.accept(spot.state);
     return spot ?? null;
+  }
+
+  async lost(frames: ReadonlyArray<string>) {
+    return (await this.call(`lost(${JSON.stringify(frames)})`)) as ReadonlyArray<string>;
   }
 
   /** Scrolls what is under the pointer. Moves that arrive while one is applied join the next. */

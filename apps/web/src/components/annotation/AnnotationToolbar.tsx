@@ -305,7 +305,6 @@ export function AnnotationToolbar({
   removes,
   adds,
   busy,
-  failed,
   floating,
   onTool,
   onColor,
@@ -330,7 +329,6 @@ export function AnnotationToolbar({
   /** Whether finishing puts something new in the chat, which the button then says. */
   readonly adds: boolean;
   readonly busy: boolean;
-  readonly failed: string | null;
   /** On its own over a full-screen image instead of filling a panel's header. */
   readonly floating: boolean;
   readonly onTool: (tool: AnnotationTool) => void;
@@ -501,14 +499,6 @@ export function AnnotationToolbar({
           gt`Done`
         )}
       </Button>
-      {failed ? (
-        <p
-          role="alert"
-          className="absolute top-full left-1/2 z-10 mt-2 w-max max-w-full -translate-x-1/2 rounded-md border border-border bg-popover px-2 py-1 text-xs text-destructive shadow-sm"
-        >
-          {failed}
-        </p>
-      ) : null}
     </div>
   );
 }

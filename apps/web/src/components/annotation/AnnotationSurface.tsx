@@ -353,7 +353,7 @@ export function AnnotationSurface({
   const [hovered, setHovered] = useState<Region | null>(null);
   const [over, setOver] = useState<"move" | "copy" | "pointer" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"drawing" | "comment" | null>(null);
+  const [failed, setFailed] = useState<"comment" | "cover" | null>(null);
   const [voiceSetup, setVoiceSetup] = useState(false);
   const [cover, setCover] = useState<string | null>(null);
   // Content units per screen pixel.
@@ -372,11 +372,10 @@ export function AnnotationSurface({
   const shown = (live ?? history.marks).filter((mark) => mark.id !== editing?.mark.id);
   const selected = shown.find((mark) => mark.id === selectedId) ?? null;
   const color = editing?.mark.color ?? selected?.color ?? style.color;
-  const comments = layoutPins(
-    regions,
-    scale,
-    (frame) => view.width - (pageState?.frames[frame]?.x ?? 0),
-  ).map((pin, index) => ({ ...regions[index]!, pin }));
+  const comments = layoutPins(regions, scale, (frame) => {
+    const area = pageState?.frames[frame];
+    return area ? Math.min(view.width, area.right) - area.x : view.width;
+  }).map((pin, index) => ({ ...regions[index]!, pin }));
   const idle = comments.filter(({ annotation }) => annotation.id !== comment?.id);
   const adds = !target.save && !!destination && history.marks.some((mark) => !sent.has(mark));
   const specs: ReadonlyArray<MarkSpec> = [
@@ -1091,6 +1090,18 @@ export function AnnotationSurface({
     return stored ? { id, shown, left } : null;
   };
 
+  const lostCover = gt`The page changed and lost a cover. Cover it again.`;
+  /** Whether every cover is still over the page. One that is not must not go unnoticed. */
+  const coversHold = async () => {
+    const isCover = ({ kind }: Mark) => kind === "cover";
+    const { marks } = historyRef.current;
+    if (!page?.lost || !marks.some(isCover)) return true;
+    const lost = await page.lost(marks.filter(isCover).map(({ frame }) => frame));
+    if (lost.length === 0) return true;
+    commit(marks.filter((mark) => !isCover(mark) || !lost.includes(mark.frame)));
+    return false;
+  };
+
   const settle = (added: SavedDrawing["sent"], places = pins) => {
     setSent(added);
     setPins(places);
@@ -1122,11 +1133,12 @@ export function AnnotationSurface({
     setBusy(true);
     setFailed(null);
     onSavingChange?.(true);
-    const stored = await deliver(comment, text, send, []).catch(() => null);
+    const held = await coversHold().catch(() => false);
+    const stored = held && (await deliver(comment, text, send, []).catch(() => null));
     setBusy(false);
     onSavingChange?.(false);
     if (!stored) {
-      setFailed("comment");
+      setFailed(held ? "comment" : "cover");
       return;
     }
     setComment(null);
@@ -1175,6 +1187,13 @@ export function AnnotationSurface({
       }
     } else {
       // One picture holds only so much of a long page, so the rest goes in the next.
+      const held = await coversHold().catch(() => false);
+      if (!held) {
+        setBusy(false);
+        toastManager.add({ type: "error", title: lostCover });
+        onSavingChange?.(false);
+        return;
+      }
       let parts = marks.filter((mark) => !sent.has(mark)).map(partOf);
       let added = sent;
       while (parts.length > 0) {
@@ -1197,7 +1216,10 @@ export function AnnotationSurface({
       if (parts.length === 0) return onAdded();
     }
     setBusy(false);
-    setFailed("drawing");
+    toastManager.add({
+      type: "error",
+      title: gt`The drawing could not be saved. Try again.`,
+    });
     onSavingChange?.(false);
   };
 
@@ -1407,7 +1429,6 @@ export function AnnotationSurface({
       canRedo={history.future.length > 0}
       adds={adds || (!target.save && !!destination && !!editing?.mark.text.trim())}
       busy={busy || !!comment?.open}
-      failed={failed === "drawing" ? gt`The drawing could not be saved. Try again.` : null}
       floating={!inPanel}
       onTool={(next) => {
         selectTool(next);
@@ -1642,9 +1663,9 @@ export function AnnotationSurface({
                 focusSurface();
               }}
             />
-            {failed === "comment" ? (
+            {failed === "comment" || failed === "cover" ? (
               <span role="alert" className="text-xs text-destructive">
-                {gt`Your comment could not be added. Try again.`}
+                {failed === "cover" ? lostCover : gt`Your comment could not be added. Try again.`}
               </span>
             ) : null}
           </PopoverPopup>

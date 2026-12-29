@@ -69,6 +69,8 @@ export interface AnnotationPage {
   readonly zoom?: (event: WheelEvent) => void;
   show(specs: ReadonlyArray<MarkSpec>): void;
   locate(point: Point): Promise<PageSpot | null>;
+  /** Which frames the content does not have any more, when it can change under the marks. */
+  lost?(frames: ReadonlyArray<string>): Promise<ReadonlyArray<string>>;
   scroll(point: Point, dx: number, dy: number): void;
   /**
    * Photographs the content with its marks, as many of the targets as one picture can hold. `cover`

@@ -63,8 +63,8 @@ export function readDrawing(key: string, isDrafted: (id: string) => boolean): Sa
 export function writeDrawing(key: string, drawing: SavedDrawing) {
   const { marks, sent, pins } = drawing;
   if (marks.length === 0 && pins.size === 0) return deleteDrawing(key);
-  if (!drawings.has(key)) trimDrawings();
   drawings.set(key, drawing);
+  if (localStorage.getItem(PREFIX + key) === null) trimDrawings();
   const stored: StoredDrawing = {
     at: Date.now(),
     marks,
