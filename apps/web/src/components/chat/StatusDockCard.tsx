@@ -1,4 +1,4 @@
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -11,6 +11,7 @@ import {
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Kbd } from "../ui/kbd";
 import { ESCAPE_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import "./StatusDock.css";
@@ -117,7 +118,7 @@ export function useCloseOnEscape(ref: RefObject<HTMLElement | null>, active: boo
 
 /** What an open pill or card shows over its bar. */
 const DOCK_BODY =
-  '[data-activity="details"], [data-dock-behind], [data-dock-card] > [data-slot="collapsible-panel"], [data-dock-stop]';
+  '[data-activity="details"], [data-dock-behind], [data-dock-card] > [data-slot="collapsible-panel"], [data-dock-stop], [data-activity="question-header"]';
 // Fast first, like the frame, so the content is gone before the edges cut into it.
 const DOCK_LEAVE = { duration: 170, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" };
 
@@ -206,7 +207,9 @@ export function StatusDockCard({
   toggleTitle,
   actions,
   wide = false,
+  question,
   children,
+  open,
   ...props
 }: Omit<ComponentProps<typeof Collapsible>, "className" | "render"> & {
   icon: ReactNode;
@@ -217,16 +220,109 @@ export function StatusDockCard({
   toggleTitle?: string;
   actions?: ReactNode;
   wide?: boolean;
+  /** Draws a question card, with its own header and Minimize control and its question in the pill. */
+  question?: {
+    /** Short label of the open card's first row. */
+    cardLabel: ReactNode;
+    cardLabelDir?: "ltr" | "rtl" | undefined;
+    /** Text of the open card's Minimize control. */
+    minimizeLabel: string;
+    /** Accessible name of the minimized pill. */
+    pillLabel: string;
+  };
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const focusInsideOnToggleRef = useRef(false);
+  const previousOpenRef = useRef(open);
   useCloseOnEscape(ref, true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves focus between the minimized pill and the open card
+  useEffect(() => {
+    if (previousOpenRef.current === open) return;
+    previousOpenRef.current = open;
+    const focusInside = focusInsideOnToggleRef.current;
+    focusInsideOnToggleRef.current = false;
+    if (!question || !focusInside) return;
+    ref.current
+      ?.querySelector<HTMLElement>(open ? '[data-activity="minimize"]' : '[data-activity="main"]')
+      ?.focus();
+  }, [open, question]);
+  const rememberFocusInside = () => {
+    const active = ref.current?.ownerDocument.activeElement ?? null;
+    focusInsideOnToggleRef.current = ref.current?.contains(active) ?? false;
+  };
+  if (question) {
+    return (
+      <Collapsible
+        ref={ref}
+        data-dock-card=""
+        data-wide={wide ? "" : undefined}
+        className="group/dock"
+        open={open}
+        {...props}
+      >
+        {open ? (
+          <div data-activity="question-header">
+            {icon}
+            <span
+              data-activity="question-label"
+              className="text-xs text-muted-foreground"
+              dir={question.cardLabelDir}
+            >
+              {question.cardLabel}
+            </span>
+            <CollapsibleTrigger
+              type="button"
+              data-activity="minimize"
+              className="select-none"
+              aria-label={question.minimizeLabel}
+              onClick={rememberFocusInside}
+            >
+              <ChevronDownIcon aria-hidden />
+              <span>{question.minimizeLabel}</span>
+              <Kbd aria-hidden>Esc</Kbd>
+            </CollapsibleTrigger>
+            {position ? (
+              <span className="shrink-0 text-muted-foreground tabular-nums">{position}</span>
+            ) : null}
+            {actions ? <span className="flex shrink-0 items-center">{actions}</span> : null}
+          </div>
+        ) : null}
+        {/* The frame moves to the new size, so the panel itself must not. */}
+        <CollapsiblePanel animate={false}>
+          <div className="text-sm">{children}</div>
+        </CollapsiblePanel>
+        {!open ? (
+          <div data-activity="summary">
+            <CollapsibleTrigger
+              type="button"
+              data-activity="main"
+              className="select-none"
+              title={toggleTitle}
+              aria-label={question.pillLabel}
+              onClick={rememberFocusInside}
+            >
+              {icon}
+              <span className="truncate" dir="auto">
+                {label}
+              </span>
+              {position ? (
+                <span className="shrink-0 text-muted-foreground tabular-nums">{position}</span>
+              ) : null}
+              <ChevronUpIcon aria-hidden className="text-muted-foreground" />
+            </CollapsibleTrigger>
+          </div>
+        ) : null}
+      </Collapsible>
+    );
+  }
   return (
     <Collapsible
       ref={ref}
       data-dock-card=""
       data-wide={wide ? "" : undefined}
       className="group/dock"
+      open={open}
       {...props}
     >
       {/* The frame moves to the new size, so the panel itself must not. */}
