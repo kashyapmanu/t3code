@@ -861,9 +861,7 @@ export function PreviewView({
   // Pages rewrite their query and hash while they are scrolled; only another page ends the session.
   if (frame && (frame.tabId !== runtimeTabId || pageAddress(frame.url) !== pageAddress(url)))
     setFrame(null);
-  const handleMarkup = async (action: "comment" | "draw") => {
-    if (!runtimeTabId || capturePending.current || frame) return;
-    capturePending.current = true;
+  const openMarkup = async (runtimeTabId: string, action: "comment" | "draw") => {
     try {
       const guest = isServerTab
         ? null
@@ -914,9 +912,13 @@ export function PreviewView({
       });
     } catch {
       toastManager.add({ type: "error", title: gt`Could not open annotation tools` });
-    } finally {
-      capturePending.current = false;
     }
+  };
+  const handleMarkup = async (action: "comment" | "draw") => {
+    if (!runtimeTabId || capturePending.current || frame) return;
+    capturePending.current = true;
+    await openMarkup(runtimeTabId, action);
+    capturePending.current = false;
   };
 
   const hiddenThread = use(HiddenThreadContext);
