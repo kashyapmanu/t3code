@@ -6,7 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { PlayIcon, RotateCwIcon } from "lucide-react";
 import { useGT } from "gt-react";
-import { use, useRef, useState, type CSSProperties } from "react";
+import { use, useState, type CSSProperties } from "react";
 
 import { observeIntersection } from "../../lib/observeIntersection";
 import { cn } from "../../lib/utils";
@@ -80,10 +80,9 @@ export function MediaVideoPlayer({
     readonly timeSeconds: number;
     readonly comment: boolean;
   } | null>(null);
-  const [frameReady, setFrameReady] = useState(false);
+  const [readyVideo, setReadyVideo] = useState<HTMLVideoElement | null>(null);
   const [captureError, setCaptureError] = useState(false);
   const [corsAttempt, setCorsAttempt] = useState(true);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const src = playbackSource?.src ?? latestSrc;
   const sourceRevision = playbackSource === null ? revision : playbackSource.revision;
   const failed = src !== null ? failedSrc === src : sourceFailed;
@@ -92,7 +91,7 @@ export function MediaVideoPlayer({
   const [captureSource, setCaptureSource] = useState(src);
   if (src !== captureSource) {
     setCaptureSource(src);
-    setFrameReady(false);
+    setReadyVideo(null);
     setCaptureError(false);
     setCorsAttempt(true);
     setAnnotationCapture(null);
@@ -111,8 +110,8 @@ export function MediaVideoPlayer({
   }
 
   // Retry and failure remount the element, so its listeners live and die with it.
+  // Writing a ref in here stops React Compiler from caching it, and every render would pause the video.
   const attachVideo = (video: HTMLVideoElement) => {
-    videoRef.current = video;
     // A thread pop-out has its own document.
     const document = video.ownerDocument;
     const pauseWhenHidden = () => {
@@ -152,12 +151,11 @@ export function MediaVideoPlayer({
       });
       // A detached element's pause event never reaches onPause.
       setPlaying(false);
-      if (videoRef.current === video) videoRef.current = null;
     };
   };
 
   const annotateFrame = async (comment = true) => {
-    const video = videoRef.current;
+    const video = readyVideo;
     if (
       !video ||
       !video.paused ||
@@ -201,7 +199,7 @@ export function MediaVideoPlayer({
     const file = new File([blob], `${stem}-${timeSeconds.toFixed(3)}s.png`, {
       type: "image/png",
     });
-    if (videoRef.current !== video) return;
+    if (!video.isConnected) return;
     if (annotationDestination) setAnnotationCapture({ file, timeSeconds, comment });
     setCaptureError(false);
   };
@@ -241,7 +239,7 @@ export function MediaVideoPlayer({
     !failed &&
     !playing &&
     corsAttempt &&
-    frameReady ? (
+    readyVideo ? (
       <span className="flex items-center gap-1">
         {(
           [
@@ -327,12 +325,12 @@ export function MediaVideoPlayer({
             if (video.videoWidth > 0 && video.videoHeight > 0) {
               onNaturalDimensions?.({ width: video.videoWidth, height: video.videoHeight });
             }
-            setFrameReady(video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA);
+            setReadyVideo(video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? video : null);
             if (sourceRevision !== null) setPlaybackSource({ src, revision: sourceRevision });
           }}
-          onLoadedData={() => setFrameReady(true)}
+          onLoadedData={(event) => setReadyVideo(event.currentTarget)}
           onKeyDown={(event) => {
-            if (!annotationDestination || playing || !corsAttempt || !frameReady) return;
+            if (!annotationDestination || playing || !corsAttempt || !readyVideo) return;
             if (!matchesKeybindingShortcut(event.nativeEvent, shortcut, navigator.platform)) return;
             event.preventDefault();
             event.stopPropagation();
@@ -346,13 +344,13 @@ export function MediaVideoPlayer({
           onEnded={() => setPlaying(false)}
           onError={() => {
             if (annotationDestination && corsAttempt) {
-              setFrameReady(false);
+              setReadyVideo(null);
               setCorsAttempt(false);
               setLoadAttempt((current) => current + 1);
               return;
             }
             setPlaying(false);
-            setFrameReady(false);
+            setReadyVideo(null);
             setPlaybackSource(null);
             if (latestSrc === null || src === latestSrc) setFailedSrc(src);
           }}
