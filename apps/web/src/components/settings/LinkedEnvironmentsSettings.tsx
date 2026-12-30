@@ -25,8 +25,9 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { PlusIcon, ServerIcon } from "lucide-react";
-import { getMessages, T, useGT, useMessages, Var } from "gt-react";
+import { getMessages, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { textDirection } from "../../textDirection";
 
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -99,6 +100,9 @@ const linkFailureToast = (title: string, failure: unknown, message: string) =>
       failure._tag === "PeerLinkError",
   );
 
+/** A machine that links to its short-lived VMs has thousands of links, too many rows to draw at once. */
+const LINKS_PER_PAGE = 100;
+
 export function LinkedEnvironmentsSettings({
   environmentId,
   environmentLabel,
@@ -125,6 +129,7 @@ export function LinkedEnvironmentsSettings({
       refreshOnShow: true,
     },
   );
+  const [shown, setShown] = useState(LINKS_PER_PAGE);
   const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(environmentId));
   const search = searchableSetting("linked-environments");
   const [linking, setLinking] = useState<"one" | "several" | null>(null);
@@ -192,13 +197,38 @@ export function LinkedEnvironmentsSettings({
           </T>
         </SettingsEmpty>
       ) : (
-        links.data.links.map((link) => (
-          <LinkedEnvironmentRow
-            key={link.environmentId}
-            environmentId={environmentId}
-            link={link}
-          />
-        ))
+        <>
+          {links.data.links.slice(0, shown).map((link) => (
+            <LinkedEnvironmentRow
+              key={link.environmentId}
+              environmentId={environmentId}
+              link={link}
+            />
+          ))}
+          {links.data.links.length > shown ? (
+            <div className="grid py-3">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={(event) => {
+                  const lastRow = event.currentTarget.parentElement?.previousElementSibling;
+                  flushSync(() => setShown(shown + LINKS_PER_PAGE));
+                  // The new rows are before the button, so without this Tab would skip them.
+                  const firstNewRow = lastRow?.nextElementSibling;
+                  if (firstNewRow instanceof HTMLElement) firstNewRow.focus();
+                }}
+              >
+                {gt`${plural(
+                  { count: links.data.links.length - shown },
+                  {
+                    one: part`Show more (${{ count: links.data.links.length - shown }} left)`,
+                    other: part`Show more (${{ count: links.data.links.length - shown }} left)`,
+                  },
+                )}`}
+              </Button>
+            </div>
+          ) : null}
+        </>
       )}
       <LinkEnvironmentDialog
         environmentId={environmentId}
@@ -231,6 +261,7 @@ function LinkedEnvironmentRow({
   const failed = health.kind === "expired" || health.kind === "failing";
   return (
     <SettingsItem
+      tabIndex={-1}
       icon={<ServerIcon aria-hidden />}
       name={link.label}
       status={{

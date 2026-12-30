@@ -108,8 +108,8 @@ function KeepRunningInTrayRow() {
       devicePreference
       description={
         navigator.platform.toLowerCase().includes("linux")
-          ? gt`Closing the window keeps T3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon. If your desktop has no system tray, closing the window quits T3 Code.`
-          : gt`Closing the window keeps T3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon.`
+          ? gt`Keep T3 Code in the system tray when closed. Quits normally if no tray exists.`
+          : gt`Keep T3 Code in the system tray when closed so agents stay active.`
       }
       status={permissionMessage}
       control={
@@ -158,7 +158,7 @@ function FoldBackgroundUpdatesRow() {
     <SettingsRow
       {...searchableSetting("fold-background-updates")}
       devicePreference
-      description={gt`Fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.`}
+      description={gt`Collapse short subagent and PR updates once a newer reply arrives.`}
       control={
         <Switch
           checked={settings.foldBackgroundUpdates}
