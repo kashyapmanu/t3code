@@ -2,6 +2,8 @@ import { type ReactNode, use, useDeferredValue, useLayoutEffect, useState } from
 import { createPortal } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { usePortalContainer } from "../ui/portal-container";
+import { cn } from "~/lib/utils";
+import { composerSurfaceTokens } from "./ComposerSurface";
 import { HiddenThreadContext } from "./backgroundThread";
 
 type ComposerCommandMenuPosition = {
@@ -31,12 +33,12 @@ export function DeferredComposerCommandMenuLayer({
 
 export function ComposerCommandMenuLayer(props: {
   anchor: HTMLElement | null;
-  slashQuery?: string | undefined;
+  compact?: boolean;
   children: ReactNode;
   /** Keeps the 96px floor past the window top: the stash then loses its header, not its entries. */
   canOverflowTop?: boolean;
 }) {
-  const { anchor, slashQuery, canOverflowTop = false } = props;
+  const { anchor, compact, canOverflowTop = false } = props;
   const [position, setPosition] = useState<ComposerCommandMenuPosition | null>(null);
   const portalContainer = usePortalContainer();
   const hiddenThread = use(HiddenThreadContext);
@@ -59,40 +61,6 @@ export function ComposerCommandMenuLayer(props: {
         view.getComputedStyle(form ?? anchor).getPropertyValue("--chat-composer-drawer-inset"),
       );
       const drawerInset = drawerInsetRem * rootFontSizePx;
-      if (slashQuery !== undefined) {
-        const selection = view.getSelection();
-        const node = selection?.focusNode;
-        const offset = (selection?.focusOffset ?? 0) - slashQuery.length - 1;
-        let x = rect.left + rootFontSizePx;
-        let y = rect.top;
-        if (
-          node?.nodeType === 3 &&
-          form?.contains(node) &&
-          offset >= 0 &&
-          node.textContent?.[offset] === "/"
-        ) {
-          const range = view.document.createRange();
-          range.setStart(node, offset);
-          range.setEnd(node, offset + 1);
-          const slash = range.getBoundingClientRect();
-          if (slash.width) {
-            x = slash.left;
-            y = slash.top;
-          }
-        }
-        const width = Math.min(320, rect.width, view.innerWidth - 24);
-        const edge = Math.max(108, Math.min(y, rect.top) - 8);
-        const next = {
-          width,
-          left: Math.max(rect.left, Math.min(x - 16, rect.right - width)),
-          bottom: view.innerHeight - edge,
-          maxHeight: edge - 12,
-        };
-        setPosition((current) =>
-          current && composerCommandMenuPositionsEqual(current, next) ? current : next,
-        );
-        return;
-      }
       const width = rect.width - drawerInset * 2;
       if (width <= 0) {
         setPosition(null);
@@ -108,7 +76,7 @@ export function ComposerCommandMenuLayer(props: {
         bottom: canOverflowTop ? bottom : Math.min(bottom, view.innerHeight - maxHeight),
         left: rect.left + drawerInset,
         maxHeight,
-        width,
+        width: compact ? Math.min(width, 312) : width,
       };
       setPosition((current) =>
         current && composerCommandMenuPositionsEqual(current, next) ? current : next,
@@ -130,14 +98,17 @@ export function ComposerCommandMenuLayer(props: {
       view.removeEventListener("resize", updatePosition);
       view.removeEventListener("scroll", updatePosition, true);
     };
-  }, [anchor, canOverflowTop, slashQuery]);
+  }, [anchor, canOverflowTop, compact]);
 
   if (!anchor || !position || hiddenThread) return null;
 
   return createPortal(
     // An open modal (such as a sheet at z-(--z-sheet)) marks the page aria-hidden; hide with it so z-50 can't paint over.
     <div
-      className="pointer-events-auto fixed z-50 flex flex-col aria-hidden:hidden"
+      className={cn(
+        "pointer-events-auto fixed z-50 flex flex-col aria-hidden:hidden",
+        compact && composerSurfaceTokens,
+      )}
       data-composer-drawer-layer="true"
       style={{
         bottom: position.bottom,

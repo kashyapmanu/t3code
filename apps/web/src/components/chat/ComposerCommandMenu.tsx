@@ -148,6 +148,7 @@ function isOwnFocusTarget(list: HTMLElement, listId: string, node: EventTarget |
 }
 
 export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
+  slashOverview?: boolean;
   listId: string;
   composerFormRef: RefObject<HTMLFormElement | null>;
   items: ComposerCommandItem[];
@@ -291,9 +292,13 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       }}
     >
       <ComposerBanner.Surface
-        detached={props.triggerKind === "slash-command"}
         ref={listRef}
-        className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4"
+        className={cn(
+          "flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4",
+          props.triggerKind === "slash-command" &&
+            "overflow-visible before:border-(--chat-composer-contrast-outline)",
+        )}
+        data-slash-menu={props.triggerKind === "slash-command" ? "" : undefined}
         data-composer-command-drawer="true"
         onScrollCapture={(event) => {
           // Keeping the highlighted row in view must not close the tooltip it just opened.
@@ -313,7 +318,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
               props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
             }
             className="min-h-0 scroll-pb-6"
-            scrollAreaClassName={props.triggerKind === "slash-command" ? "max-h-88" : "max-h-72"}
+            scrollAreaClassName={props.triggerKind === "slash-command" ? "max-h-100" : "max-h-72"}
           >
             <CommandGroup
               ref={
@@ -340,15 +345,21 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                 ) : (
                   props.items.map((item, index) => {
                     const row = renderRow({ item, index });
-                    return props.triggerKind === "slash-command" &&
-                      item.type === "skill" &&
-                      props.items[index - 1]?.id === "slash-page:commands" ? (
+                    if (!props.slashOverview) return row;
+                    const skill = item.type === "skill";
+                    if (index && (!skill || props.items[index - 1]?.type === "skill")) return row;
+                    return (
                       <Fragment key={item.id}>
-                        <div aria-hidden className="mx-2 my-1 h-px bg-border/60" />
+                        <div
+                          className={cn(
+                            "mx-2 py-1.5 text-xs font-medium text-secondary-label",
+                            index > 0 && "mt-1 border-t border-border/60 pt-2",
+                          )}
+                        >
+                          {m(LISTBOX_LABEL_BY_TRIGGER[skill ? "skill" : "slash-command"])}
+                        </div>
                         {row}
                       </Fragment>
-                    ) : (
-                      row
                     );
                   })
                 )}

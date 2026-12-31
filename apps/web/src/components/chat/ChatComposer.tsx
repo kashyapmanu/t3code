@@ -5478,13 +5478,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     : ""}
                 </div>
                 <DeferredComposerCommandMenuLayer
-                  slashQuery={
-                    composerTriggerKind === "slash-command" ? composerTrigger?.query : undefined
-                  }
+                  compact={composerTriggerKind === "slash-command"}
                   open={composerSuggestionsVisible}
                   anchor={composerMenuAnchor}
                 >
                   <ComposerCommandMenu
+                    slashOverview={browsing && slashPage === "home"}
                     listId={composerSuggestionListId}
                     composerFormRef={composerFormRef}
                     items={composerMenuItems}
