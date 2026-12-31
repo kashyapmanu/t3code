@@ -5478,7 +5478,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     : ""}
                 </div>
                 <DeferredComposerCommandMenuLayer
-                  compact={composerTriggerKind === "slash-command"}
+                  compact={composerTriggerKind !== "pull-request"}
                   open={composerSuggestionsVisible}
                   anchor={composerMenuAnchor}
                 >

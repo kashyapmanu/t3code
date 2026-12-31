@@ -42,7 +42,6 @@ import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../compo
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-import { Badge } from "../ui/badge";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -163,6 +162,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const compact = props.triggerKind !== "pull-request";
   const { highlight, searchKey } = props;
   const activeItemId = useComposerMenuActiveItemId(highlight, props.items, searchKey);
   const listRef = useRef<HTMLDivElement>(null);
@@ -249,13 +249,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   }, [props.listId, setDescriptionDismissed]);
 
   const virtualized = props.items.length > MAX_PLAIN_ROWS;
-  const pinnedIndices = () =>
-    [
-      // aria-activedescendant names the highlighted row even when it is scrolled away.
-      props.items.findIndex((item) => item.id === activeItemId),
-      // Badges make skill rows taller. One measured skill row gives the list the height of the rest.
-      props.items.findIndex((item) => item.type === "skill"),
-    ].filter((index) => index >= 0);
+  // Keep the aria-activedescendant mounted even when the highlight scrolls offscreen.
+  const activeIndex = virtualized ? props.items.findIndex((item) => item.id === activeItemId) : -1;
   // Rows subscribe to the highlight themselves: a list row re-renders whenever this changes.
   const renderRow = ({ item, index }: { item: ComposerCommandItem; index: number }) => (
     <HighlightableMenuItem
@@ -295,10 +290,9 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
         ref={listRef}
         className={cn(
           "flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4",
-          props.triggerKind === "slash-command" &&
-            "overflow-visible before:border-(--chat-composer-contrast-outline)",
+          compact && "overflow-visible before:border-(--chat-composer-contrast-outline)",
         )}
-        data-slash-menu={props.triggerKind === "slash-command" ? "" : undefined}
+        data-compact-suggestions={compact ? "" : undefined}
         data-composer-command-drawer="true"
         onScrollCapture={(event) => {
           // Keeping the highlighted row in view must not close the tooltip it just opened.
@@ -318,7 +312,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
               props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
             }
             className="min-h-0 scroll-pb-6"
-            scrollAreaClassName={props.triggerKind === "slash-command" ? "max-h-100" : "max-h-72"}
+            scrollAreaClassName={compact ? "max-h-100" : "max-h-72"}
           >
             <CommandGroup
               ref={
@@ -338,9 +332,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                     keyExtractor={(item) => item.id}
                     renderItem={renderRow}
                     extraData={renderRow}
-                    getItemType={(item) => (item.type === "skill" ? "skill" : "other")}
                     estimatedItemSize={28}
-                    alwaysRender={{ indices: pinnedIndices() }}
+                    alwaysRender={{ indices: activeIndex < 0 ? [] : [activeIndex] }}
                   />
                 ) : (
                   props.items.map((item, index) => {
@@ -424,10 +417,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   onSelect: (item: ComposerCommandItem) => void;
 }) {
   const m = useMessages();
-  const skillSourceKind =
-    props.item.type === "skill" ? resolveProviderSkillSourceKind(props.item.skill) : null;
-  const isSlashSkill =
-    props.triggerKind === "slash-command" && props.item.type === "skill" ? props.item.skill : null;
+  const item = props.item;
+  const skillSourceKind = item.type === "skill" ? resolveProviderSkillSourceKind(item.skill) : null;
+  const detail = item.type === "path" ? item.path : item.description;
   const pullRequestPresentation =
     props.item.type === "pull-request" ? resolvePullRequestState(props.item.pullRequest, m) : null;
   const rowRef = useRef<HTMLDivElement>(null);
@@ -501,21 +493,32 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           className={cn("size-4 shrink-0", pullRequestPresentation.toneClassName)}
         />
       ) : null}
-      {props.triggerKind === "slash-command" ? (
+      {props.triggerKind !== "pull-request" ? (
         <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
           {props.item.type === "slash-page" && props.item.page === "home" ? (
             <ArrowLeftIcon className="size-3.5" />
           ) : null}
-          <span
-            className={cn("truncate", props.item.type === "slash-page" && "text-secondary-label")}
-          >
-            {isSlashSkill ? formatProviderSkillDisplayName(isSlashSkill) : props.item.label}
-          </span>
+          {item.type === "path" ? (
+            <PathLabel name={item.label} file={item.pathKind === "file"} />
+          ) : (
+            <span className={cn("truncate", item.type === "slash-page" && "text-secondary-label")}>
+              {item.type === "skill" ? formatProviderSkillDisplayName(item.skill) : item.label}
+            </span>
+          )}
           {props.item.type === "slash-page" && props.item.page !== "home" ? (
             <ChevronRightIcon className="ml-auto size-3.5 text-secondary-label" />
           ) : null}
-          {props.isActive && props.item.description ? (
-            <SlashDescription text={props.item.description} anchor={rowRef} />
+          {skillSourceKind ? <SkillSource kind={skillSourceKind} /> : null}
+          {item.type === "path" && item.description ? (
+            <span
+              className="ml-auto max-w-[44%] shrink-0 truncate text-2xs text-secondary-label"
+              dir="ltr"
+            >
+              {item.description}
+            </span>
+          ) : null}
+          {props.isActive && detail ? (
+            <SuggestionDescription text={detail} anchor={rowRef} />
           ) : null}
         </span>
       ) : (
@@ -524,19 +527,29 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             {props.item.label}
           </span>
           <ItemDescription item={props.item} isActive={props.isActive} />
-          {skillSourceKind ? (
-            <SkillSourceBadge
-              kind={skillSourceKind}
-              showSkillSuffix={props.triggerKind === "skill"}
-            />
-          ) : null}
         </span>
       )}
     </CommandItem>
   );
 });
 
-function SlashDescription({
+function PathLabel({ name, file }: { name: string; file: boolean }) {
+  const dot = file ? name.lastIndexOf(".") : -1;
+  if (dot <= 0)
+    return (
+      <span dir="ltr" className="truncate">
+        {name}
+      </span>
+    );
+  return (
+    <span dir="ltr" className="flex min-w-0">
+      <span className="truncate">{name.slice(0, dot)}</span>
+      <span className="max-w-[45%] shrink-0 truncate">{name.slice(dot)}</span>
+    </span>
+  );
+}
+
+function SuggestionDescription({
   text,
   anchor,
 }: {
@@ -546,9 +559,7 @@ function SlashDescription({
   const dismissed = use(DescriptionDismissedContext);
   return (
     <Tooltip open={!dismissed}>
-      <TooltipTrigger tabIndex={-1} render={<span className="sr-only" />}>
-        {text}
-      </TooltipTrigger>
+      <TooltipTrigger tabIndex={-1} render={<span className="sr-only" aria-label={text} />} />
       <TooltipPopup instantPosition anchor={anchor} sideOffset={14} side="right" align="start">
         {text}
       </TooltipPopup>
@@ -650,14 +661,17 @@ const SKILL_SOURCE_LABEL_BY_KIND: Record<
   },
 };
 
-function SkillSourceBadge(props: { kind: ProviderSkillSourceKind; showSkillSuffix: boolean }) {
+function SkillSource(props: { kind: ProviderSkillSourceKind }) {
   const m = useMessages();
   const Icon = SKILL_SOURCE_ICON_BY_KIND[props.kind];
   const labels = SKILL_SOURCE_LABEL_BY_KIND[props.kind];
   return (
-    <Badge className="ms-auto" variant="secondary">
-      <Icon aria-hidden="true" className="text-current" />
-      {m(props.showSkillSuffix ? labels.skillLabel : labels.label)}
-    </Badge>
+    <span className="ml-auto flex max-w-[42%] shrink-0 items-center gap-1 text-2xs text-secondary-label">
+      <Icon aria-hidden="true" className="size-3 shrink-0" />
+      <span className="truncate" aria-hidden="true">
+        {m(labels.label)}
+      </span>
+      <span className="sr-only">{m(labels.skillLabel)}</span>
+    </span>
   );
 }
