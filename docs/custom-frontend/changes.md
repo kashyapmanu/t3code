@@ -11,6 +11,10 @@ top right part of the newest one.
 Don't reword a line once it is published: it would show up as new again. Add missing ones as text.
 Updates that only keep up with T3 Code don't need an entry.
 
+## December 31, 2026: Your own shortcut and update schedule
+
+- On Mac, use `t3-frontend shortcut` to change or disable the switch shortcut and `t3-frontend check-interval` to set the minutes between GitHub checks. Both choices survive updates
+
 ## December 29, 2026: Running work comes first
 
 - Running subagents and side chats come first in the thread panel. Finished agents and other chats fold under a line of their own
