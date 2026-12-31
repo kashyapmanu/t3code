@@ -370,7 +370,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       <ComposerBanner.Scroll className="flex flex-col">
         <ComposerBanner.Children render={<ul role="list" />} aria-label={gt`Stashed prompts`}>
           {needle && entries.length === 0 ? (
-            <li className="flex min-h-7 items-center justify-center px-2 text-secondary-label">{gt`No results found.`}</li>
+            <li className="px-2 pt-2.5 pb-4 text-center text-secondary-label">{gt`No results found.`}</li>
           ) : (
             entries.map((entry) => {
               const { text: snippet, direction } = stashEntrySnippet(entry, m, modelKeys);
