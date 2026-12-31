@@ -11,6 +11,10 @@ top right part of the newest one.
 Don't reword a line once it is published: it would show up as new again. Add missing ones as text.
 Updates that only keep up with T3 Code don't need an entry.
 
+## December 31, 2026: A steadier Stash
+
+- The Stash label and count now appear together without flashing when you save a prompt
+
 ## December 31, 2026: Faster ways to compose
 
 - Browse commands with /, skills with $ and files with @ in one compact menu
