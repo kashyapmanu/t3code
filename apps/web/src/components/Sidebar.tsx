@@ -87,7 +87,15 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, ListFilterIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { showThreadUndoGroup, type ThreadUndoOptions } from "../hooks/showThreadUndoNotice";
+import {
+  ArchiveIcon,
+  ChevronDownIcon,
+  ListFilterIcon,
+  PlusIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import {
   memo,
   useEffect,
@@ -1082,6 +1090,66 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
   };
+}
+
+function useArchiveSettled(
+  settledThreads: readonly EnvironmentThreadShell[],
+  settledThreadKeysRef: { readonly current: ReadonlySet<string> },
+  archiveThread: ReturnType<typeof useThreadActions>["archiveThread"],
+  confirmThreadArchive: boolean,
+) {
+  const gt = useGT();
+  const [archivingSettled, setArchivingSettled] = useState(false);
+  const archiveSettled = useStableCallback(async (single?: ScopedThreadRef) => {
+    const api = readLocalApi();
+    if (!api || archivingSettled) return;
+    const targets = settledThreads.filter(
+      (thread) =>
+        (!single || threadShellKey(thread) === scopedThreadKey(single)) &&
+        threadRuntimeCanArchive(thread.runtime) &&
+        canOperateThreads([thread]),
+    );
+    const count = targets.length;
+    const first = targets[0];
+    if (!first) return;
+    setArchivingSettled(true);
+    const notices: ThreadUndoOptions[] = [];
+    try {
+      if (!single || confirmThreadArchive) {
+        const confirmed = await settlePromise(() =>
+          api.dialogs.confirm(
+            single
+              ? gt`Archive thread "${{ title: first.title }}"?`
+              : gt`Archive loaded settled threads (${{ count }})?`,
+          ),
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) return;
+      }
+      for (const thread of targets) {
+        const ref = scopeThreadRef(thread.environmentId, thread.id);
+        const live = readThreadShell(ref);
+        if (
+          !live ||
+          live.settledOverride !== "settled" ||
+          !settledThreadKeysRef.current.has(threadShellKey(thread)) ||
+          !canOperateThreads([live]) ||
+          !threadRuntimeCanArchive(live.runtime)
+        )
+          continue;
+        await archiveThread(ref, { notices });
+      }
+      const failed = count - notices.length;
+      if (failed)
+        toastManager.add(
+          stackedThreadToast({ type: "error", title: gt`Threads not archived: ${{ failed }}` }),
+        );
+    } finally {
+      showThreadUndoGroup(notices);
+      setArchivingSettled(false);
+    }
+  });
+
+  return { archivingSettled, archiveSettled };
 }
 
 function canOperateThreads(
@@ -4232,6 +4300,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const { archivingSettled, archiveSettled } = useArchiveSettled(
+    settledThreads,
+    settledThreadKeysRef,
+    archiveThread,
+    confirmThreadArchive,
+  );
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -5081,6 +5155,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onContextMenu={handleThreadContextMenu}
                           onSettle={attemptSettleStable}
                           onActionSweepStart={startActionSweep}
+                          onArchiveSettled={
+                            !archivingSettled && threadRuntimeCanArchive(thread.runtime)
+                              ? archiveSettled
+                              : undefined
+                          }
                           onUnsettle={attemptUnsettle}
                           onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
@@ -5427,6 +5506,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
+                              action={
+                                settledThreads.some(
+                                  (thread) =>
+                                    threadRuntimeCanArchive(thread.runtime) &&
+                                    canOperateThreads([thread]),
+                                ) ? (
+                                  <SharedTooltipTrigger
+                                    side="right"
+                                    label={gt`Archive settled threads`}
+                                    render={
+                                      <button
+                                        type="button"
+                                        disabled={archivingSettled}
+                                        aria-label={gt`Archive settled threads`}
+                                        onClick={() => void archiveSettled()}
+                                        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground opacity-0 transition-opacity group-hover/shelf:opacity-100 hover:text-sidebar-foreground focus-visible:opacity-100 disabled:cursor-wait disabled:opacity-50 pointer-coarse:opacity-100"
+                                      />
+                                    }
+                                  >
+                                    <ArchiveIcon className="size-3.5" />
+                                  </SharedTooltipTrigger>
+                                ) : null
+                              }
                               isDropTarget={dragTargetSection === "settled"}
                               toggle={{
                                 expanded: settledShelfExpanded,

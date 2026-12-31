@@ -27,7 +27,7 @@ After a stop or restart, choose **Resume** in an empty composer to release pause
 
 ## Prompt stash
 
-On web and desktop, `Cmd/Ctrl+S` stashes a draft after uploads finish. Press it in an empty composer to restore. Uploaded files require the original environment and expire after 24 hours. Choose **Attach again** if needed. Use Up and Down in an empty composer to recall sent prompts.
+On web and desktop, `Cmd/Ctrl+S` stashes a draft after uploads finish. Press it in an empty composer to restore a single draft. With several drafts, type to filter by prompt or attachment name, use the arrow keys to choose a draft, and press Enter to restore it. Escape clears the search or closes the list. On Mac, press `Cmd+W` with the list open and search closed to delete the highlighted prompt. Uploaded files require the original environment and expire after 24 hours. Choose **Attach again** if needed. Use Up and Down in an empty composer to recall sent prompts.
 
 ## Edit an earlier prompt
 

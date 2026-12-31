@@ -56,6 +56,7 @@ import {
   PinOffIcon,
   SquarePenIcon,
   TerminalIcon,
+  ArchiveIcon,
   Undo2Icon,
   UnplugIcon,
   XIcon,
@@ -1070,6 +1071,7 @@ type SidebarThreadRowProps = {
     action: SidebarSweepAction,
     event: PointerEvent,
   ) => void;
+  onArchiveSettled?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onUnsettle: (threadRef: ScopedThreadRef) => void;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
@@ -2242,7 +2244,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
                     hoverControlRenders &&
-                      ((variantAction === "settle" && showSnoozeButton) || outline) &&
+                      ((variantAction === "settle" && showSnoozeButton) ||
+                        variantAction === "unsettle" ||
+                        outline) &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
@@ -2282,28 +2286,44 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <AlarmClockOffIcon className="mb-px size-3" />
                   </button>
                 ) : variantAction === "unsettle" ? (
-                  <SharedTooltipTrigger
-                    side="right"
-                    render={
-                      <button
-                        type="button"
-                        aria-label={gt`Un-settle thread`}
-                        onClick={handleUnsettleClick}
-                        onPointerDown={handleActionPointerDown}
-                        className={cn(
-                          "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                          controlsTakeRoom,
-                        )}
-                      />
-                    }
-                    label={
-                      <>
-                        <T>Un-settle thread</T>
-                      </>
-                    }
-                  >
-                    <Undo2Icon className="mb-px size-3.5" />
-                  </SharedTooltipTrigger>
+                  <span className="pointer-events-none absolute inset-y-0 right-0 -mr-1 flex opacity-0 transition-opacity group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100 focus-within:pointer-events-auto focus-within:static focus-within:opacity-100">
+                    {canOperateThread && props.onArchiveSettled ? (
+                      <SharedTooltipTrigger
+                        side="right"
+                        label={gt`Archive thread`}
+                        render={
+                          <button
+                            type="button"
+                            aria-label={gt`Archive thread`}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              event.preventDefault();
+                              props.onArchiveSettled?.(threadRef);
+                            }}
+                            className="inline-flex cursor-pointer items-center rounded-md px-1.5 text-muted-foreground hover:text-foreground"
+                          />
+                        }
+                      >
+                        <ArchiveIcon className="size-3.5" />
+                      </SharedTooltipTrigger>
+                    ) : null}
+                    <SharedTooltipTrigger
+                      side="right"
+                      label={gt`Un-settle thread`}
+                      render={
+                        <button
+                          type="button"
+                          aria-label={gt`Un-settle thread`}
+                          onClick={handleUnsettleClick}
+                          onPointerDown={handleActionPointerDown}
+                          className="inline-flex cursor-pointer items-center rounded-md px-1.5 text-muted-foreground hover:text-foreground"
+                        />
+                      }
+                    >
+                      <Undo2Icon className="size-3.5" />
+                    </SharedTooltipTrigger>
+                  </span>
                 ) : (
                   <span
                     className={cn(
