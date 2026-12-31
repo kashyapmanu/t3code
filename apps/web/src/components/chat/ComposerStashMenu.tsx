@@ -20,6 +20,7 @@ import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, type TextDirection } from "~/textDirection";
 import { type PromptStashEntry } from "../../promptStashStore";
+import { isStashCloseKey } from "./composerEventScope";
 import { ComposerBanner } from "./ComposerBanner";
 import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
 
@@ -303,20 +304,19 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       onRestore(highlightedEntry);
       return;
     }
-    if (
-      target !== search.current &&
+    const closeKey = isStashCloseKey(event);
+    const deleteKey =
       event.key === "Backspace" &&
       (event.metaKey || event.ctrlKey) &&
       !event.shiftKey &&
-      !event.altKey
-    ) {
-      if (!highlightedEntry) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.repeat) return;
-      suppressHeldKey("Backspace", composerFormRef.current);
-      handleDelete(highlightedEntry);
-    }
+      !event.altKey;
+    if (!closeKey && !deleteKey) return;
+    if (deleteKey && (target === search.current || !highlightedEntry)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat || !highlightedEntry || (closeKey && searching)) return;
+    if (deleteKey) suppressHeldKey("Backspace", composerFormRef.current);
+    handleDelete(highlightedEntry);
   });
 
   const focusOnOpen = useEffectEvent(() => {
