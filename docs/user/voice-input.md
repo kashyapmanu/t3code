@@ -2,6 +2,8 @@
 
 Press the microphone or `mod+shift+d` on web or desktop. **Stop** lets you review the draft. **Send** finishes and submits immediately. Escape discards. Browser recording needs HTTPS or localhost. Use desktop for remote HTTP hosts.
 
+In Better T3 on Mac, tap Right ⌘ alone to start dictating and tap it again to stop. In **Settings → Keybindings → Composer → Tap to toggle dictation**, choose Right ⌘, Right ⌥, Right ⌃ or Off for this device. The regular dictation shortcut keeps its own tap and hold behavior.
+
 ## Choose where audio goes
 
 Open **Settings → Voice → Transcribe with** (**Transcribe on** on mobile).
