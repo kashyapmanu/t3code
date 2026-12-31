@@ -1212,8 +1212,11 @@ function DictationTapRow() {
     ["off", gt`Off`],
   ] as const;
   return (
-    <div className="flex items-center justify-between gap-3 py-1.5">
-      <div className="flex items-center gap-2">
+    <div
+      data-slot="settings-row"
+      className="flex min-h-8 items-center justify-between gap-4 py-1.5"
+    >
+      <div className="flex min-w-0 items-center gap-2">
         <h3 className="text-sm font-medium">{label}</h3>
         {key !== defaultTapKey && <SourceBadge source="Custom" />}
       </div>
@@ -1223,7 +1226,7 @@ function DictationTapRow() {
           if (next) setKey(next);
         }}
       >
-        <SelectTrigger size="sm" aria-label={label}>
+        <SelectTrigger size="sm" className="w-32 shrink-0" aria-label={label}>
           <SelectValue>{options.find(([value]) => value === key)?.[1]}</SelectValue>
         </SelectTrigger>
         <SelectPopup align="end" alignItemWithTrigger={false}>
