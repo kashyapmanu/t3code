@@ -1114,7 +1114,7 @@ function useArchiveSettled(
     if (!first) return;
     setArchivingSettled(true);
     const notices: ThreadUndoOptions[] = [];
-    try {
+    const archive = async () => {
       if (!single || confirmThreadArchive) {
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
@@ -1143,10 +1143,12 @@ function useArchiveSettled(
         toastManager.add(
           stackedThreadToast({ type: "error", title: gt`Threads not archived: ${{ failed }}` }),
         );
-    } finally {
+    };
+    // A .finally() call: the React Compiler cannot compile try/finally.
+    await archive().finally(() => {
       showThreadUndoGroup(notices);
       setArchivingSettled(false);
-    }
+    });
   });
 
   return { archivingSettled, archiveSettled };
