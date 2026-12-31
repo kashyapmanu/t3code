@@ -172,6 +172,9 @@ import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threa
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
+import { rankSlashSkills } from "@t3tools/client-runtime/providerSkills";
+import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
+
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
@@ -1648,7 +1651,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const {
-    items: composerMenuItems,
+    items: matches,
     settledTrigger: settledComposerTrigger,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
@@ -1680,6 +1683,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
+
+  const [slashPage, setSlashPage] = useState<"commands" | "skills" | "home">("home");
+  const browsing = composerTrigger?.kind === "slash-command" && composerTrigger.query === "";
+  if (!browsing && slashPage !== "home") setSlashPage("home");
+  const composerMenuItems = browsing ? slashOverview(matches, slashPage, gt) : matches;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- search results from the server decide whether text typed past a space is still a name
   useLayoutEffect(() => {
@@ -2751,6 +2759,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
+    if (item.type === "slash-page") {
+      clearComposerHighlight();
+      setSlashPage(item.page);
+      return;
+    }
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
@@ -2904,6 +2917,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
       });
       if (applied) {
+        writeLocalStorageValue(
+          SLASH_HISTORY,
+          (history) => [item.id, ...history].slice(0, 40),
+          [],
+          SlashHistory,
+        );
         clearComposerHighlight();
       }
       return;
@@ -3459,7 +3478,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerCursor,
       setComposerTrigger,
       clearComposerHighlight,
-      dismissComposerTrigger,
+      dismissComposerTrigger: (trigger) => {
+        if (slashPage !== "home") {
+          setSlashPage("home");
+          clearComposerHighlight();
+        } else dismissComposerTrigger(trigger);
+      },
       nudgeComposerMenuHighlight,
       onSelectComposerItem,
       resolveActiveComposerTrigger,
@@ -5454,6 +5478,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     : ""}
                 </div>
                 <DeferredComposerCommandMenuLayer
+                  slashQuery={
+                    composerTriggerKind === "slash-command" ? composerTrigger?.query : undefined
+                  }
                   open={composerSuggestionsVisible}
                   anchor={composerMenuAnchor}
                 >
@@ -5806,3 +5833,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     </>
   );
 });
+
+const SLASH_HISTORY = "better-t3:slash-skills:v1";
+const SlashHistory = Schema.Array(Schema.String);
+function slashOverview(
+  items: ComposerCommandItem[],
+  page: "commands" | "skills" | "home",
+  gt: ReturnType<typeof useGT>,
+): ComposerCommandItem[] {
+  const skills = rankSlashSkills(
+    items.filter((item) => item.type === "skill"),
+    readLocalStorageValue(SLASH_HISTORY, [], SlashHistory),
+  );
+  const commands = items.filter((item) => item.type !== "skill");
+  const link = (target: typeof page, label: string): ComposerCommandItem => ({
+    type: "slash-page",
+    page: target,
+    id: "slash-page:" + target,
+    label,
+    description: "",
+  });
+  if (page !== "home") return [...(page === "skills" ? skills : commands), link("home", gt`Back`)];
+  return [
+    ...commands.slice(0, 4),
+    ...(commands.length > 4 ? [link("commands", gt`All commands`)] : []),
+    ...skills.slice(0, 4),
+    ...(skills.length > 4 ? [link("skills", gt`All skills`)] : []),
+  ];
+}

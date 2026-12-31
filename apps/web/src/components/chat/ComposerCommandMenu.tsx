@@ -11,6 +11,8 @@ import type { ProjectEntry } from "@t3tools/contracts/project";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import {
+  ChevronRightIcon,
+  ArrowLeftIcon,
   BlocksIcon,
   FolderIcon,
   MessagesSquareIcon,
@@ -23,6 +25,7 @@ import { LegendList } from "@legendapp/list/react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   type ComponentProps,
+  Fragment,
   createContext,
   memo,
   use,
@@ -54,6 +57,13 @@ import {
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
+  | {
+      type: "slash-page";
+      page: "commands" | "skills" | "home";
+      id: string;
+      label: string;
+      description: string;
+    }
   | {
       id: string;
       type: "path";
@@ -281,6 +291,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       }}
     >
       <ComposerBanner.Surface
+        detached={props.triggerKind === "slash-command"}
         ref={listRef}
         className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4"
         data-composer-command-drawer="true"
@@ -302,7 +313,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
               props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
             }
             className="min-h-0 scroll-pb-6"
-            scrollAreaClassName="max-h-72"
+            scrollAreaClassName={props.triggerKind === "slash-command" ? "max-h-88" : "max-h-72"}
           >
             <CommandGroup
               ref={
@@ -327,7 +338,19 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                     alwaysRender={{ indices: pinnedIndices() }}
                   />
                 ) : (
-                  props.items.map((item, index) => renderRow({ item, index }))
+                  props.items.map((item, index) => {
+                    const row = renderRow({ item, index });
+                    return props.triggerKind === "slash-command" &&
+                      item.type === "skill" &&
+                      props.items[index - 1]?.id === "slash-page:commands" ? (
+                      <Fragment key={item.id}>
+                        <div aria-hidden className="mx-2 my-1 h-px bg-border/60" />
+                        {row}
+                      </Fragment>
+                    ) : (
+                      row
+                    );
+                  })
                 )}
               </DescriptionDismissedContext>
             </CommandGroup>
@@ -467,28 +490,60 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           className={cn("size-4 shrink-0", pullRequestPresentation.toneClassName)}
         />
       ) : null}
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
-          {isSlashSkill ? (
-            <>
-              <span className="text-secondary-label">/skill:</span>
-              {formatProviderSkillDisplayName(isSlashSkill)}
-            </>
-          ) : (
-            props.item.label
-          )}
+      {props.triggerKind === "slash-command" ? (
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+          {props.item.type === "slash-page" && props.item.page === "home" ? (
+            <ArrowLeftIcon className="size-3.5" />
+          ) : null}
+          <span
+            className={cn("truncate", props.item.type === "slash-page" && "text-secondary-label")}
+          >
+            {isSlashSkill ? formatProviderSkillDisplayName(isSlashSkill) : props.item.label}
+          </span>
+          {props.item.type === "slash-page" && props.item.page !== "home" ? (
+            <ChevronRightIcon className="ml-auto size-3.5 text-secondary-label" />
+          ) : null}
+          {props.isActive && props.item.description ? (
+            <SlashDescription text={props.item.description} anchor={rowRef} />
+          ) : null}
         </span>
-        <ItemDescription item={props.item} isActive={props.isActive} />
-        {skillSourceKind ? (
-          <SkillSourceBadge
-            kind={skillSourceKind}
-            showSkillSuffix={props.triggerKind === "skill"}
-          />
-        ) : null}
-      </span>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
+            {props.item.label}
+          </span>
+          <ItemDescription item={props.item} isActive={props.isActive} />
+          {skillSourceKind ? (
+            <SkillSourceBadge
+              kind={skillSourceKind}
+              showSkillSuffix={props.triggerKind === "skill"}
+            />
+          ) : null}
+        </span>
+      )}
     </CommandItem>
   );
 });
+
+function SlashDescription({
+  text,
+  anchor,
+}: {
+  text: string;
+  anchor: RefObject<HTMLDivElement | null>;
+}) {
+  const dismissed = use(DescriptionDismissedContext);
+  return (
+    <Tooltip open={!dismissed}>
+      <TooltipTrigger tabIndex={-1} render={<span className="sr-only" />}>
+        {text}
+      </TooltipTrigger>
+      <TooltipPopup instantPosition anchor={anchor} sideOffset={14} side="right" align="start">
+        {text}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** Only the highlighted row can open a tooltip, so the others mount none once theirs has faded out. */
 function ItemDescription({ item, isActive }: { item: ComposerCommandItem; isActive: boolean }) {
