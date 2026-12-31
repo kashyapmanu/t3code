@@ -209,7 +209,8 @@ body, [data-app-sidebar] > * {
   border-radius: 16px !important;
   box-shadow: var(--horizon-composer-shadow) !important;
 }
-[data-compact-suggestions]::before {
+[data-compact-suggestions]::before,
+[data-composer-stash-drawer]::before {
   background: var(--app-theme-surface-raised) !important;
   border-color: transparent !important;
   box-shadow: var(--horizon-composer-shadow) !important;

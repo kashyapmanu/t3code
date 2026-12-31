@@ -106,7 +106,7 @@ export function ComposerCommandMenuLayer(props: {
     // An open modal (such as a sheet at z-(--z-sheet)) marks the page aria-hidden; hide with it so z-50 can't paint over.
     <div
       className={cn(
-        "pointer-events-auto fixed z-50 flex flex-col aria-hidden:hidden",
+        "pointer-events-none fixed z-50 flex flex-col aria-hidden:hidden *:pointer-events-auto",
         compact && composerSurfaceTokens,
       )}
       data-composer-drawer-layer="true"
