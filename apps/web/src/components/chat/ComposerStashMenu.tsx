@@ -13,7 +13,7 @@ import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineToke
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { Input } from "../ui/input";
 import { KbdShortcut } from "../ui/kbd";
-import { composerSurfaceTokens } from "./ComposerSurface";
+import { stashSurface } from "./ComposerSurface";
 import { RelativeTime } from "../RelativeTime";
 import type { MessageResolver } from "~/i18n/messages";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
@@ -361,8 +361,8 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       ref={drawerRef}
       tabIndex={-1}
       className={cn(
-        composerSurfaceTokens,
-        "pointer-events-auto ml-auto flex min-h-0 w-full flex-col px-2 py-2 focus:outline-none before:border-(--chat-composer-contrast-outline) after:shrink-0",
+        stashSurface,
+        "pointer-events-auto flex min-h-0 w-full flex-col focus:outline-none after:shrink-0",
         allEntries.length ? "max-w-96" : "max-w-64",
       )}
       data-composer-stash-drawer="true"
@@ -370,7 +370,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       <ComposerBanner.Scroll className="flex flex-col">
         <ComposerBanner.Children render={<ul role="list" />} aria-label={gt`Stashed prompts`}>
           {needle && entries.length === 0 ? (
-            <li className="px-2 py-3 text-center text-secondary-label">{gt`No results found.`}</li>
+            <li className="flex min-h-7 items-center justify-center px-2 text-secondary-label">{gt`No results found.`}</li>
           ) : (
             entries.map((entry) => {
               const { text: snippet, direction } = stashEntrySnippet(entry, m, modelKeys);
@@ -471,7 +471,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
         </ComposerBanner.Children>
       </ComposerBanner.Scroll>
       {searching ? (
-        <div className="mt-1 flex min-w-0 shrink-0 items-center border-t border-border/50 ps-2 pt-1 text-secondary-label">
+        <div className="relative mt-px flex min-h-7 min-w-0 shrink-0 items-center ps-2 pe-0.5 text-secondary-label before:absolute before:inset-x-2 before:bottom-full before:h-px before:bg-border/50">
           <SearchIcon aria-hidden className="size-3 shrink-0" />
           <Input
             ref={search}

@@ -3,6 +3,7 @@ import { BookmarkIcon } from "lucide-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
+import { stashSurface } from "./ComposerSurface";
 import { ComposerBanner } from "./ComposerBanner";
 
 export const ComposerStashBadge = memo(function ComposerStashBadge(props: {
@@ -20,7 +21,7 @@ export const ComposerStashBadge = memo(function ComposerStashBadge(props: {
       // Remounting the count per stash restarts its CSS pulse; no timer has to end it.
       key={props.pulseKey}
       className={cn(
-        "text-muted-foreground",
+        "text-secondary-label text-2xs",
         pulsed &&
           "animate-stash-pulse-count transition-[opacity,translate] duration-180 ease-out starting:translate-y-0.5 starting:opacity-0 motion-reduce:transition-none",
       )}
@@ -31,10 +32,9 @@ export const ComposerStashBadge = memo(function ComposerStashBadge(props: {
 
   return (
     <ComposerBanner.Root
-      density="comfortable"
       width="content"
       data-composer-shoulder-tab
-      className="ml-auto"
+      className={cn(stashSurface, props.menuOpen && "opacity-0 pointer-events-none")}
     >
       <ComposerBanner.Row
         render={<button type="button" />}
@@ -42,9 +42,7 @@ export const ComposerStashBadge = memo(function ComposerStashBadge(props: {
         aria-label={gt`Stashed prompts: ${{ count: props.count }}. Open stash.`}
         aria-expanded={props.menuOpen}
         className={cn(
-          "transition-colors duration-200",
-          props.menuOpen && "pointer-events-none",
-          props.menuOpen ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+          "min-h-7 text-secondary-label transition-colors duration-200 hover:text-foreground",
           // The button keeps its identity (focus, hover) across stashes. Swapping between two
           // identical keyframes restarts the row's animation instead.
           pulsed &&

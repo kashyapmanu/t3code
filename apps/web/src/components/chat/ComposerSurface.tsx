@@ -10,6 +10,11 @@ export const composerSurfaceTokens = cn(
   "dark:[html[data-theme-id=t3-chat]_&]:[--chat-composer-highlight:color-mix(in_srgb,#432d48_12%,transparent)] dark:[html[data-theme-id=t3-chat]_&]:[--chat-composer-outline:#241e28]",
 );
 
+export const stashSurface = cn(
+  composerSurfaceTokens,
+  "ml-auto p-1.5 before:border-(--chat-composer-contrast-outline)",
+);
+
 function Shell({ className, ...props }: ComponentProps<"div">) {
   return (
     <div

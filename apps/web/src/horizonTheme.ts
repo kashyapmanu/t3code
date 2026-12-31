@@ -210,7 +210,8 @@ body, [data-app-sidebar] > * {
   box-shadow: var(--horizon-composer-shadow) !important;
 }
 [data-compact-suggestions]::before,
-[data-composer-stash-drawer]::before {
+[data-composer-stash-drawer]::before,
+[data-composer-shoulder-tab]::before {
   background: var(--app-theme-surface-raised) !important;
   border-color: transparent !important;
   box-shadow: var(--horizon-composer-shadow) !important;
