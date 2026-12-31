@@ -12,7 +12,7 @@ export const composerSurfaceTokens = cn(
 
 export const stashSurface = cn(
   composerSurfaceTokens,
-  "ml-auto p-1.5 before:border-(--chat-composer-contrast-outline)",
+  "ml-auto [--stash-inset:--spacing(1.5)] [--stash-radius:calc(var(--radius-2xl)-var(--stash-inset))] p-(--stash-inset) before:border-(--chat-composer-contrast-outline)",
 );
 
 function Shell({ className, ...props }: ComponentProps<"div">) {

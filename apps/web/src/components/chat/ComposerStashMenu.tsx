@@ -381,7 +381,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                   data-stash-entry={entry.id}
                   data-highlighted={highlightedEntry?.id === entry.id || undefined}
                   className={cn(
-                    "relative rounded-lg px-0.5 py-0.5",
+                    "relative rounded-(--stash-radius) px-0.5 py-0.5",
                     highlightedEntry?.id === entry.id &&
                       "bg-foreground/5 dark:bg-foreground/8 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
                   )}
@@ -391,10 +391,16 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                   onFocus={() => setHighlightedId(entry.id)}
                 >
                   <ComposerBanner.Content>
-                    <Tooltip>
+                    <Tooltip
+                      onOpenChange={(open, details) => {
+                        if (!open) return;
+                        const label = details.trigger?.firstElementChild;
+                        if (label && label.scrollWidth <= label.clientWidth) details.cancel();
+                      }}
+                    >
                       <TooltipTrigger
                         render={<button type="button" />}
-                        className="min-w-0 flex-1 cursor-pointer text-start text-foreground outline-none before:absolute before:inset-0 before:rounded-lg focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring"
+                        className="min-w-0 flex-1 cursor-pointer text-start text-foreground outline-none before:absolute before:inset-0 before:rounded-(--stash-radius) focus-visible:before:ring-2 focus-visible:before:ring-inset focus-visible:before:ring-ring"
                         data-stash-restore={entry.id}
                         dir={direction}
                         aria-label={gt`Restore stashed prompt: ${{ snippet }}`}
@@ -457,6 +463,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                         <RelativeTime timestamp={entry.createdAt} />
                       </time>
                       <ComposerBanner.Dismiss
+                        variant="quiet-destructive"
                         className="z-10 col-start-1 row-start-1 pointer-fine:pointer-events-none pointer-fine:opacity-0 pointer-fine:group-data-highlighted/banner-row:group-hover/banner-row:pointer-events-auto pointer-fine:group-data-highlighted/banner-row:group-hover/banner-row:opacity-100 pointer-fine:group-focus-within/banner-row:pointer-events-auto pointer-fine:group-focus-within/banner-row:opacity-100"
                         aria-label={gt`Delete stashed prompt`}
                         onPointerDown={(event) => event.preventDefault()}
@@ -486,6 +493,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
             onChange={(event) => filter(event.currentTarget.value)}
           />
           <ComposerBanner.Dismiss
+            variant="quiet"
             aria-label={gt`Clear search`}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
@@ -502,7 +510,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
           aria-label={gt`Close stash`}
           onPointerDown={(event) => event.preventDefault()}
           onClick={onClose}
-          className="min-h-7 text-secondary-label"
+          className="min-h-7 text-secondary-label [&:is(button)]:rounded-(--stash-radius)"
         >
           <ComposerBanner.Icon>
             <BookmarkIcon />

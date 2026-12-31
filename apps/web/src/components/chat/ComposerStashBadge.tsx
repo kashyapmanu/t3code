@@ -42,7 +42,7 @@ export const ComposerStashBadge = memo(function ComposerStashBadge(props: {
         aria-label={gt`Stashed prompts: ${{ count: props.count }}. Open stash.`}
         aria-expanded={props.menuOpen}
         className={cn(
-          "min-h-7 text-secondary-label transition-colors duration-200 hover:text-foreground",
+          "min-h-7 text-secondary-label hover:text-foreground [&:is(button)]:rounded-(--stash-radius)",
           // The button keeps its identity (focus, hover) across stashes. Swapping between two
           // identical keyframes restarts the row's animation instead.
           pulsed &&
