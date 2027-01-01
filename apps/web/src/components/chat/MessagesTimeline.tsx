@@ -339,6 +339,7 @@ interface MessagesTimelineProps {
   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
   subagentRequests?: TimelineRowSharedState["subagentRequests"];
   workflowAgents?: MessagesTimelineRowsInput["workflowAgents"];
+  pendingBackgroundTasks?: MessagesTimelineRowsInput["pendingBackgroundTasks"];
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,
@@ -523,6 +524,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onOpenThread,
   subagentRequests,
   workflowAgents,
+  pendingBackgroundTasks,
   renderHtmlRender,
   turnItemSource,
   parentThreadLink = null,
@@ -863,6 +865,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     expandedRunIds,
     subagentRequests,
     workflowAgents,
+    pendingBackgroundTasks,
     expandedAttemptIds: visibleExpandedAttemptIds,
     expandedWorkGroupIds: paintedExpandedWorkGroupIds,
     isWorking,
