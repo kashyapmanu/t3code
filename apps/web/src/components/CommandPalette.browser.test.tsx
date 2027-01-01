@@ -1,3 +1,5 @@
+import "~/index.css";
+
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -345,6 +347,11 @@ describe("CommandPalette open intents", () => {
   ])(
     "%s copy prefers selected search text over the highlighted thread",
     async (platform, modifier) => {
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      await using _viewport = {
+        [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+      };
+      await page.viewport(800, 600);
       using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
       // Its linked PR must not replace the thread the user picked.
       setupThreadWithLinkedPullRequest();
@@ -364,7 +371,15 @@ describe("CommandPalette open intents", () => {
 
       input.setSelectionRange(1, 1);
       await userEvent.keyboard("{Shift>}{ArrowRight>3/}{/Shift}");
-      await expect.element(page.getByText("Copy thread", { exact: true })).not.toBeInTheDocument();
+      await expect.element(page.getByText("Copy thread", { exact: true })).not.toBeVisible();
+      await expect
+        .poll(() =>
+          page
+            .getByText("Copy thread", { exact: true })
+            .element()
+            .parentElement?.getAttribute("aria-hidden"),
+        )
+        .toBe("true");
       const copy = new KeyboardEvent("keydown", {
         key: "c",
         metaKey: modifier === "Meta",

@@ -61,6 +61,7 @@ export interface ThreadDockActivity {
 const MAX_AGENT_ROWS = 4;
 
 const STEP_DWELL_MS = 1000;
+const THINKING_DWELL_MS = 500;
 
 function useSettledStep(step: ThreadDockStep | null): ThreadDockStep | null {
   const [shown, setShown] = useState<{ step: ThreadDockStep | null; at: number }>(() => ({
@@ -76,7 +77,12 @@ function useSettledStep(step: ThreadDockStep | null): ThreadDockStep | null {
     if (key === shownKey) return;
     const remaining =
       shown.step?.kind === "tool" ? STEP_DWELL_MS - (performance.now() - shown.at) : 0;
-    const delay = key === "thinking" || key === undefined ? STEP_DWELL_MS : Math.max(0, remaining);
+    const delay =
+      key === "thinking"
+        ? THINKING_DWELL_MS
+        : key === undefined
+          ? STEP_DWELL_MS
+          : Math.max(0, remaining);
     const timer = window.setTimeout(show, delay);
     return () => window.clearTimeout(timer);
   }, [key, shownKey, shown]);
