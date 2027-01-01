@@ -57,6 +57,7 @@ import {
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
+import { useQueuedSkillRestartNotice } from "./chat/useSendQueuedRun";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -3221,6 +3222,12 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const queuedSkillRestartItem = useQueuedSkillRestartNotice({
+    environmentId,
+    threadId,
+    projection: serverProjection,
+    editingRunId: queuedRunEdit.editingRunId,
+  });
   const codexCliNotice = useCodexCliNotice({
     environmentId,
     provider: activeProviderStatus,
@@ -3230,6 +3237,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
+    const queuedSkillRestartItems = queuedSkillRestartItem === null ? [] : [queuedSkillRestartItem];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
       draftDefaultModelSelection ??
@@ -3313,6 +3321,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...heldSendItems,
+        ...queuedSkillRestartItems,
         ...systemComposerBannerItems,
         ...handoffItems,
       ];
@@ -3327,6 +3336,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...heldSendItems,
+      ...queuedSkillRestartItems,
       ...systemComposerBannerItems,
       ...handoffItems,
       branchMismatchBannerItem(

@@ -12,7 +12,7 @@ import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createRef, Profiler, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
@@ -104,16 +104,73 @@ vi.mock(import("../../assets/assetUrls"), async (importOriginal) => ({
 }));
 
 import "~/index.css";
-import { ToastProvider } from "../ui/toast";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
 
 import { act, render as renderUi } from "../../../test/render";
 import { makeStreamingTimelineFixture, makeThreadProjectionFixture } from "../../test-fixtures";
+import { DockNotices } from "./ComposerBannerStack";
 import { QueuedRunsControl, type QueuedRunsControlHandle } from "./QueuedRunsControl";
+import { useQueuedSkillRestartNotice } from "./useSendQueuedRun";
+
+function skillRestartProjection() {
+  const workflow = state.workflow as {
+    readonly activeRun?: { readonly id: RunId; readonly activeAttemptId?: string } | null;
+    readonly queuedRuns?: ReadonlyArray<{
+      readonly run: { readonly id: RunId; readonly userMessageId?: string };
+    }>;
+  };
+  return {
+    runs: [
+      ...(workflow?.activeRun
+        ? [
+            {
+              id: workflow.activeRun.id,
+              status: "running",
+              activeAttemptId: workflow.activeRun.activeAttemptId ?? null,
+            },
+          ]
+        : []),
+      ...(workflow?.queuedRuns ?? []).map(({ run }) => ({
+        id: run.id,
+        status: "queued",
+        userMessageId: run.userMessageId ?? "message:queued",
+      })),
+    ],
+    messages: [],
+  } as never;
+}
+
+function QueuedSkillRestartNotice(props: {
+  readonly environmentId: ComponentProps<typeof QueuedRunsControl>["environmentId"];
+  readonly threadId: ComponentProps<typeof QueuedRunsControl>["threadId"];
+  readonly projection?: Parameters<typeof useQueuedSkillRestartNotice>[0]["projection"];
+  readonly editingRunId?: RunId | null;
+}) {
+  const item = useQueuedSkillRestartNotice({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    projection: props.projection ?? skillRestartProjection(),
+    editingRunId: props.editingRunId ?? null,
+  });
+  return item ? <DockNotices items={[item]} /> : null;
+}
 
 function setup() {
   state.workflow = null;
   state.command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+}
+
+function skillRequiresNewTurn() {
+  return AsyncResult.failure(
+    Cause.fail(
+      new OrchestrationV2DispatchCommandError({
+        commandId: CommandId.make("cmd:steer"),
+        commandType: "queued-message.promote-to-steer",
+        message: "Skill requires a new turn",
+        code: SKILL_REQUIRES_NEW_TURN_CODE,
+      }),
+    ),
+  );
 }
 
 const baseProps = {
@@ -270,14 +327,20 @@ it("keeps a blocked skill confirmation available and blocks edits during the sen
     .mockReturnValueOnce(retry.promise);
   const ref = createRef<QueuedRunsControlHandle>();
   await using _screen = await renderUi(
-    <ToastProvider position="bottom-left">
+    <div data-chat-column data-side-chat-pane>
       <QueuedRunsControl {...baseProps} ref={ref} />
-    </ToastProvider>,
+      <QueuedSkillRestartNotice
+        environmentId={baseProps.environmentId}
+        threadId={baseProps.threadId}
+        projection={skillRestartProjection()}
+      />
+    </div>,
   );
   await act(async () => {
     ref.current?.steerNext(false);
   });
   const confirm = page.getByRole("button", { name: "Stop turn and send" });
+  await expect.element(confirm).toBeVisible();
   await page.getByRole("button", { name: "Remove queued message" }).nth(1).click();
   await confirm.click();
   expect(state.command).toHaveBeenCalledTimes(2);
@@ -288,12 +351,112 @@ it("keeps a blocked skill confirmation available and blocks edits during the sen
   await expect.element(edit).toBeEnabled();
   await confirm.click();
   expect(state.command).toHaveBeenCalledTimes(3);
+  await expect.element(confirm).not.toBeInTheDocument();
   expect(ref.current?.editLatest(false)).toBe(false);
   await expect.element(edit).toBeDisabled();
   await act(async () => {
     retry.resolve(AsyncResult.success(undefined));
   });
   await expect.element(edit).toBeEnabled();
+});
+
+it("keeps the queued skill choice in its own thread until kept, escaped, edited, or the turn or queue row ends", async () => {
+  setup();
+  const runId = RunId.make("run:queued");
+  const workflow = (
+    overrides: {
+      readonly activeRun?: { readonly id: RunId; readonly activeAttemptId?: string } | null;
+      readonly queuedRuns?: ReadonlyArray<unknown>;
+    } = {},
+  ) => ({
+    activeRun: { id: RunId.make("run:active"), activeAttemptId: "attempt:active" },
+    canPromoteToSteer: true,
+    queuedRuns: [
+      {
+        run: { id: runId, userMessageId: "message:queued" },
+        text: "$review",
+        attachments: [],
+      },
+    ],
+    ...overrides,
+  });
+  state.command.mockResolvedValue(skillRequiresNewTurn());
+  const ref = createRef<QueuedRunsControlHandle>();
+  const view = ({
+    threadId = baseProps.threadId,
+    editingRunId = null,
+  }: {
+    threadId?: ComponentProps<typeof QueuedRunsControl>["threadId"];
+    editingRunId?: RunId | null;
+  } = {}) => (
+    <div data-chat-column data-side-chat-pane>
+      <QueuedRunsControl {...baseProps} ref={ref} threadId={threadId} editingRunId={editingRunId} />
+      <QueuedSkillRestartNotice
+        environmentId={baseProps.environmentId}
+        threadId={threadId}
+        projection={skillRestartProjection()}
+        editingRunId={editingRunId}
+      />
+    </div>
+  );
+  state.workflow = workflow();
+  await using screen = await renderUi(view());
+  const trigger = async () => {
+    await act(async () => {
+      ref.current?.steerNext(false);
+    });
+  };
+  await trigger();
+  const confirm = page.getByRole("button", { name: "Stop turn and send" });
+  await expect.element(confirm).toBeVisible();
+
+  await screen.rerender(view({ threadId: "thread:other" as never }));
+  await expect.element(confirm).not.toBeInTheDocument();
+  await screen.rerender(view());
+  await expect.element(confirm).toBeVisible();
+
+  await screen.rerender(view({ editingRunId: runId }));
+  await expect.element(confirm).not.toBeInTheDocument();
+  await screen.rerender(view());
+  await expect.element(confirm).not.toBeInTheDocument();
+
+  state.workflow = workflow();
+  await screen.rerender(view());
+  await trigger();
+  await expect.element(confirm).toBeVisible();
+  state.workflow = workflow({ activeRun: null });
+  await screen.rerender(view());
+  await expect.element(confirm).not.toBeInTheDocument();
+
+  state.workflow = workflow();
+  await screen.rerender(view());
+  await trigger();
+  await expect.element(confirm).toBeVisible();
+  state.workflow = workflow({ queuedRuns: [] });
+  await screen.rerender(view());
+  await expect.element(confirm).not.toBeInTheDocument();
+
+  state.workflow = workflow();
+  await screen.rerender(view());
+  await trigger();
+  await expect.element(confirm).toBeVisible();
+  await page.getByRole("button", { name: "Keep queued" }).click();
+  await expect.element(confirm).not.toBeInTheDocument();
+
+  state.workflow = workflow();
+  await screen.rerender(view());
+  await trigger();
+  await expect.element(confirm).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect.element(confirm).not.toBeInTheDocument();
+
+  state.workflow = workflow();
+  await screen.rerender(view());
+  await trigger();
+  await expect.element(confirm).toBeVisible();
+  (confirm.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(confirm).not.toBeInTheDocument();
 });
 
 it("shows a queued code fragment with its first line's indentation", async () => {
