@@ -385,6 +385,7 @@ import {
 import { DraftDots } from "./chat/DraftDots";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { DraftProjectControl } from "./chat/DraftProjectControl";
+import { MediaAnnotationContext } from "./chat/MediaAnnotationContext";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import { pendingDraftWork } from "./chat/pendingDraftWork";
 import {
@@ -4243,6 +4244,7 @@ export default function ChatView(props: ChatViewProps) {
   const workspaceFileDropHandlers = makeWorkspaceFileDropHandlers({
     setDragActive: setIsWorkspaceFileDragActive,
     addFiles: addDroppedFilesToComposer,
+    ...(canAttachPreviewFile ? { addMedia: onAttachPreviewFile } : {}),
     addFolders: addDroppedFoldersToComposer,
     addReference: addDroppedReferenceToComposer,
     onUnreadyImages: handleUnreadyDroppedImagesStable,
@@ -5147,7 +5149,21 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      <ComposerHandleContext value={composerRef}>{content}</ComposerHandleContext>
+      <ComposerHandleContext value={composerRef}>
+        <MediaAnnotationContext
+          value={
+            canOperateThread && !isProviderSubagent
+              ? {
+                  target: composerDraftTarget,
+                  environmentId: activeThread.environmentId,
+                  onSend: sendPreviewAnnotationStable,
+                }
+              : null
+          }
+        >
+          {content}
+        </MediaAnnotationContext>
+      </ComposerHandleContext>
     </FileMetadataThreadProvider>
   );
 }

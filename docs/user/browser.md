@@ -1,8 +1,13 @@
 # Built-in browser
 
-Open **Browser** in the right panel or select a dev server in **Servers**. Use the toolbar to pick an element, annotate a region for your prompt or record a flow. Set viewport, recording options, default profile and link handling in **Settings → Browser**.
+Open **Browser** in the right panel or select a dev server in **Servers**. Use the toolbar to comment on or draw on a page, and record a flow. Set viewport, recording options, default profile and link handling in **Settings → Browser**.
 
 Web and mobile stream tabs from the [host](./remote-access.md#browser-host-setup). Streamed tabs can't use your device's passkeys. On desktop, [forward remote ports](./remote-access.md#browser-on-a-remote-environment) to use your own browser.
+
+## Comment, draw, and record
+
+- **Comment and Annotate**: Click an element or drag over a region to comment on it, or draw on the page with pens, shapes, and text. Marks stay on the page while it scrolls, and everything you mark reaches the composer as chips with a picture. Click a comment's number to change or delete it, and use **Cover up** to hide private details from the picture. Closing the tools keeps your drawing until you send the message.
+- **Screen recordings**: Record browser interactions directly from the tab toolbar. Configure **Browser recording frame rate**, **Show key presses in recordings**, and **Show mouse presses in recordings** in **Settings → Browser**.
 
 ## Agent browser access
 

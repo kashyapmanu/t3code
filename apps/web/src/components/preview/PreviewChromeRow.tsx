@@ -1,13 +1,7 @@
+import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { SURFACE_SUBHEADER_CLASS } from "~/components/surfaceSubheader";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Camera,
-  ExternalLink,
-  MessageSquarePlusIcon,
-  PictureInPicture2,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, ExternalLink, PictureInPicture2 } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -45,8 +39,8 @@ interface Props {
   onPictureInPicture?: (() => void) | undefined;
   pictureInPicture?: boolean | undefined;
   pictureInPictureDisabled?: boolean | undefined;
-  onPickElement?: (() => void) | undefined;
-  pickActive?: boolean | undefined;
+  onMarkup?: ((action: "comment" | "draw") => void) | undefined;
+
   pickDisabled?: boolean | undefined;
   pickDisabledReason?: string | undefined;
   trailingActions?: ReactNode;
@@ -75,8 +69,7 @@ export function PreviewChromeRow({
   onPictureInPicture,
   pictureInPicture,
   pictureInPictureDisabled,
-  onPickElement,
-  pickActive,
+  onMarkup,
   pickDisabled,
   pickDisabledReason,
   trailingActions,
@@ -224,33 +217,30 @@ export function PreviewChromeRow({
           ) : null}
         </InputGroup>
 
-        {onPickElement ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                variant={pickActive ? "secondary" : "ghost"}
-                size="icon-xs"
-                onClick={pickDisabled ? undefined : onPickElement}
-                aria-disabled={pickDisabled || undefined}
-                aria-description={
-                  pickDisabled && pickDisabledReason ? pickDisabledReason : undefined
-                }
-                aria-label={pickActive ? gt`Cancel annotation` : gt`Annotate preview`}
-                aria-pressed={pickActive ? "true" : "false"}
-                type="button"
-              />
-            }
-            label={
-              pickDisabled && pickDisabledReason
-                ? pickDisabledReason
-                : pickActive
-                  ? gt`Cancel annotation (Esc)`
-                  : gt`Annotate elements, regions, and drawings`
-            }
-          >
-            <MessageSquarePlusIcon className={cn(pickActive && "text-foreground")} />
-          </SharedTooltipTrigger>
-        ) : null}
+        {onMarkup &&
+          (
+            [
+              ["comment", gt`Comment on a region`, RegionCommentIcon],
+              ["draw", gt`Annotate`, DrawOnMediaIcon],
+            ] as const
+          ).map(([action, label, Icon]) => (
+            <SharedTooltipTrigger
+              key={action}
+              label={pickDisabled && pickDisabledReason ? pickDisabledReason : label}
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={label}
+                  aria-disabled={pickDisabled || undefined}
+                  onClick={pickDisabled ? undefined : () => onMarkup(action)}
+                />
+              }
+            >
+              <Icon aria-hidden />
+            </SharedTooltipTrigger>
+          ))}
         {onCapture ? (
           <SharedTooltipTrigger
             render={

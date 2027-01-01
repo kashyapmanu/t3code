@@ -297,6 +297,54 @@ describe("PreviewView", () => {
       </ComposerHandleContext>,
     );
 
+  it("edits the browser in place without capturing on entry", async () => {
+    setup();
+    await using _screen = await renderWithComposer({});
+    mocks.captureScreenshot.mockClear();
+    const panel = document.querySelector<HTMLElement>("[data-preview-view]")!;
+    panel.style.height = "540px";
+    panel.style.width = "390px";
+    const host = document.createElement("div");
+    host.style.cssText = "position:relative;width:390px;height:500px;flex:none";
+    const guest = document.createElement("webview");
+    guest.dataset.previewTab = TEST_RUNTIME_TAB_ID;
+    // A frame stands in for the guest page, so the injected script really runs.
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+    frame.srcdoc =
+      '<body style="margin:0"><button style="margin:300px 0 2000px 40px">Buy</button></body>';
+    host.append(frame);
+    guest.executeJavaScript = (async (script: string) =>
+      (frame.contentWindow as typeof window).eval(script)) as typeof guest.executeJavaScript;
+    host.append(guest);
+    panel.append(host);
+    await vi.waitFor(() => expect(frame.contentDocument?.querySelector("button")).not.toBeNull());
+    await expect.element(page.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Comment on a region" }));
+    const surface = page.getByRole("application", { name: /^Draw on/ });
+    await expect.element(surface).toHaveFocus();
+    // A click comments on the element under it, and the region follows the page as it scrolls.
+    await userEvent.click(surface, { position: { x: 50, y: 310 } });
+    await expect.element(page.getByRole("textbox", { name: "Region comment" })).toBeVisible();
+    const region = surface.element().querySelector<HTMLElement>(".outline-transparent")!;
+    const before = region.getBoundingClientRect();
+    expect(before.height).toBeLessThan(40);
+    surface
+      .element()
+      .dispatchEvent(new WheelEvent("wheel", { deltaY: 200, bubbles: true, cancelable: true }));
+    await vi.waitFor(() =>
+      expect(region.getBoundingClientRect().top).toBeCloseTo(before.top - 200, 0),
+    );
+    expect(frame.contentWindow!.scrollY).toBe(200);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByRole("button", { name: "Pen (D)" }));
+    expect(mocks.pickElement).not.toHaveBeenCalled();
+    await expect
+      .element(page.getByRole("dialog", { name: "Expanded image preview" }))
+      .not.toBeInTheDocument();
+    expect(mocks.captureScreenshot).not.toHaveBeenCalled();
+  });
+
   it.each([
     { kind: "screenshot", capture: "Capture screenshot", saved: "Screenshot saved" },
   ] as const)("stages a saved $kind in its chat from Attach to chat", async (capture) => {

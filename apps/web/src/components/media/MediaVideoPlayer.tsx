@@ -1,9 +1,13 @@
 import { parseUrl } from "@t3tools/shared/url";
+import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
+import { createPortal } from "react-dom";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { PlayIcon, RotateCwIcon } from "lucide-react";
 import { useGT } from "gt-react";
-import { useState, type CSSProperties } from "react";
+import { use, useState, type CSSProperties } from "react";
 
 import { observeIntersection } from "../../lib/observeIntersection";
 import { cn } from "../../lib/utils";
@@ -12,9 +16,14 @@ import { focusFullscreenVideo } from "../../lib/videoFullscreenFocus";
 import { MediaStillButton, MediaUnavailableText } from "./MediaUnavailable";
 import { OpenMediaLink } from "./OpenMediaLink";
 import { MediaActions, type MediaActionSource } from "./MediaActions";
+import { MediaAnnotationContext } from "../chat/MediaAnnotationContext";
+import { MediaAnnotationDialog } from "../chat/MediaAnnotationDialog";
+import { useRegionShortcut } from "../files/regionShortcut";
+import { Button } from "../ui/button";
 
 interface MediaVideoPlayerProps {
   readonly src: string | null;
+  readonly actionsTarget?: HTMLElement | null;
   readonly label: string;
   readonly sourceFailed?: boolean | undefined;
   readonly unavailableDetail?: string | undefined;
@@ -53,8 +62,11 @@ export function MediaVideoPlayer({
   onNaturalDimensions,
   onRetry,
   actionsSource,
+  actionsTarget,
 }: MediaVideoPlayerProps) {
   const gt = useGT();
+  const annotationDestination = use(MediaAnnotationContext);
+  const { shortcut } = useRegionShortcut();
   const [playbackSource, setPlaybackSource] = useState<{
     src: string;
     revision: string | null;
@@ -65,15 +77,33 @@ export function MediaVideoPlayer({
   const [retrying, setRetrying] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [preloadedSrc, setPreloadedSrc] = useState<string | null>(null);
+  const [annotationCapture, setAnnotationCapture] = useState<{
+    readonly file: File;
+    readonly timeSeconds: number;
+    readonly comment: boolean;
+  } | null>(null);
+  const [readyVideo, setReadyVideo] = useState<HTMLVideoElement | null>(null);
+  const [captureError, setCaptureError] = useState(false);
+  const [corsAttempt, setCorsAttempt] = useState(true);
   const src = playbackSource?.src ?? latestSrc;
   const sourceRevision = playbackSource === null ? revision : playbackSource.revision;
   const requestCors =
+    (!annotationDestination || corsAttempt) &&
     src !== noCorsSrc &&
     src !== null &&
     /^https?:/i.test(src) &&
     parseUrl(src)?.origin !== window.location.origin;
   const failed = src !== null ? failedSrc === src : sourceFailed;
   const preloaded = preloadedSrc === src || typeof IntersectionObserver === "undefined";
+
+  const [captureSource, setCaptureSource] = useState(src);
+  if (src !== captureSource) {
+    setCaptureSource(src);
+    setReadyVideo(null);
+    setCaptureError(false);
+    setCorsAttempt(true);
+    setAnnotationCapture(null);
+  }
 
   // Re-signing must not reload a loaded source. Changed files load once playback pauses.
   if (
@@ -88,6 +118,7 @@ export function MediaVideoPlayer({
   }
 
   // Retry and failure remount the element, so its listeners live and die with it.
+  // Writing a ref in here stops React Compiler from caching it, and every render would pause the video.
   const attachVideo = (video: HTMLVideoElement) => {
     // A thread pop-out has its own document.
     const document = video.ownerDocument;
@@ -131,6 +162,56 @@ export function MediaVideoPlayer({
     };
   };
 
+  const annotateFrame = async (comment = true) => {
+    const video = readyVideo;
+    if (
+      !video ||
+      !video.paused ||
+      video.seeking ||
+      video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+    ) {
+      setCaptureError(true);
+      return;
+    }
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) {
+      setCaptureError(true);
+      return;
+    }
+    const timeSeconds = video.currentTime;
+    const canvas = video.ownerDocument.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      setCaptureError(true);
+      return;
+    }
+    try {
+      context.drawImage(video, 0, 0, width, height);
+    } catch {
+      // Cross-origin media without CORS headers cannot be copied to a canvas.
+      setCaptureError(true);
+      return;
+    }
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/png"),
+    ).catch(() => null);
+    if (!blob) {
+      setCaptureError(true);
+      return;
+    }
+    const stem =
+      (label || "video").replace(/[^a-z0-9._-]+/gi, "-").replace(/^-|-$/g, "") || "video";
+    const file = new File([blob], `${stem}-${timeSeconds.toFixed(3)}s.png`, {
+      type: "image/png",
+    });
+    if (!video.isConnected) return;
+    if (annotationDestination) setAnnotationCapture({ file, timeSeconds, comment });
+    setCaptureError(false);
+  };
+
   // On the wrapper, not the video: re-running the video's ref callback would pause playback.
   const observePreload = (player: HTMLSpanElement) => {
     if (src === null || failed || preload === "metadata" || preloaded) return;
@@ -159,6 +240,43 @@ export function MediaVideoPlayer({
     setRetrying(false);
   };
 
+  const annotateButton =
+    annotationDestination &&
+    !onOpen &&
+    src !== null &&
+    !failed &&
+    !playing &&
+    corsAttempt &&
+    readyVideo ? (
+      <span className="flex items-center gap-1">
+        {(
+          [
+            [true, gt`Comment on a region`, RegionCommentIcon],
+            [false, gt`Annotate this frame`, DrawOnMediaIcon],
+          ] as const
+        ).map(([comment, label, Icon]) => (
+          <SharedTooltipTrigger
+            key={label}
+            label={label}
+            render={
+              <Button
+                type="button"
+                size={actionsTarget ? "icon" : "icon-sm-pill"}
+                variant={actionsTarget ? "media-action" : "media-close"}
+                aria-label={label}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void annotateFrame(comment);
+                }}
+              />
+            }
+          >
+            <Icon aria-hidden />
+          </SharedTooltipTrigger>
+        ))}
+      </span>
+    ) : null;
   const player = (
     <span
       ref={observePreload}
@@ -215,7 +333,16 @@ export function MediaVideoPlayer({
             if (video.videoWidth > 0 && video.videoHeight > 0) {
               onNaturalDimensions?.({ width: video.videoWidth, height: video.videoHeight });
             }
+            setReadyVideo(video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? video : null);
             if (sourceRevision !== null) setPlaybackSource({ src, revision: sourceRevision });
+          }}
+          onLoadedData={(event) => setReadyVideo(event.currentTarget)}
+          onKeyDown={(event) => {
+            if (!annotationDestination || playing || !corsAttempt || !readyVideo) return;
+            if (!matchesKeybindingShortcut(event.nativeEvent, shortcut, navigator.platform)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            void annotateFrame();
           }}
           onPlay={() => {
             setPlaying(true);
@@ -224,12 +351,19 @@ export function MediaVideoPlayer({
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
           onError={() => {
+            if (annotationDestination && corsAttempt) {
+              setReadyVideo(null);
+              setCorsAttempt(false);
+              setLoadAttempt((current) => current + 1);
+              return;
+            }
             // External hosts can allow playback without allowing canvas access.
             if (requestCors && !actionsSource?.asset) {
               setNoCorsSrc(src);
               return;
             }
             setPlaying(false);
+            setReadyVideo(null);
             setPlaybackSource(null);
             if (latestSrc === null || src === latestSrc) setFailedSrc(src);
           }}
@@ -258,7 +392,40 @@ export function MediaVideoPlayer({
           </span>
         </button>
       ) : null}
+      {actionsTarget === undefined && annotateButton ? (
+        <span className="absolute right-2 top-2 z-10">{annotateButton}</span>
+      ) : null}
+      {captureError ? (
+        <span
+          role="alert"
+          className="absolute right-2 top-11 z-10 rounded-md bg-black/75 px-2 py-1 text-2xs text-white"
+        >
+          {gt`Unable to capture this frame. Try pausing the video again.`}
+        </span>
+      ) : null}
     </span>
   );
-  return actionsSource ? <MediaActions source={actionsSource}>{player}</MediaActions> : player;
+  const content = actionsSource ? (
+    <MediaActions source={actionsSource}>{player}</MediaActions>
+  ) : (
+    player
+  );
+  return (
+    <>
+      {content}
+      {actionsTarget && annotateButton ? createPortal(annotateButton, actionsTarget) : null}
+      {annotationCapture && annotationDestination ? (
+        <MediaAnnotationDialog
+          threadRef={annotationDestination.target}
+          environmentId={annotationDestination.environmentId}
+          onSend={annotationDestination.onSend}
+          file={annotationCapture.file}
+          sourceName={label}
+          timeSeconds={annotationCapture.timeSeconds}
+          onClose={() => setAnnotationCapture(null)}
+          startInComment={annotationCapture.comment}
+        />
+      ) : null}
+    </>
+  );
 }

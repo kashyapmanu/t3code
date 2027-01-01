@@ -1,3 +1,6 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { MediaAnnotationContext } from "./MediaAnnotationContext";
 import { lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -12,6 +15,76 @@ import { ExpandedImageDialog } from "./ExpandedImageDialog";
 import { ZoomableImage } from "./ZoomableImage";
 
 describe("ExpandedImageDialog", () => {
+  it("pairs a comment on a generated image with the marked pixels and original coordinates", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 320;
+    const src = canvas.toDataURL();
+    const target = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("image-comment"),
+    };
+    const close = vi.fn();
+    await using screen = await render(
+      <MediaAnnotationContext value={{ target, environmentId: target.environmentId }}>
+        <ExpandedImageDialog
+          preview={{ images: [{ src, name: "generated.png" }], index: 0 }}
+          onClose={close}
+        />
+      </MediaAnnotationContext>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    const overlay = screen.getByRole("application", { name: "Draw on generated.png" });
+    await expect.element(overlay).toBeVisible();
+    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const drag = async (x: number, y: number, dx: number, dy: number) => {
+      const box = overlay.element().getBoundingClientRect();
+      const mouse = (
+        type: "mousePressed" | "mouseMoved" | "mouseReleased",
+        left: number,
+        top: number,
+      ) =>
+        cdp().send("Input.dispatchMouseEvent", {
+          type,
+          x: frame.left + box.left + (left * box.width) / 480,
+          y: frame.top + box.top + (top * box.height) / 320,
+          button: "left",
+          buttons: type === "mouseReleased" ? 0 : 1,
+          clickCount: 1,
+        });
+      await mouse("mousePressed", x, y);
+      await mouse("mouseMoved", x + dx, y + dy);
+      await mouse("mouseReleased", x + dx, y + dy);
+    };
+    await drag(60, 80, 120, 0);
+    await userEvent.click(screen.getByRole("button", { name: /^Comment/ }));
+    await drag(70, 55, 120, 60);
+    const input = screen.getByRole("textbox", { name: "Region comment" });
+    await expect.element(input).toBeVisible();
+    await userEvent.fill(input, "Move this line");
+    await drag(40, 40, 180, 80);
+    await expect.element(input).toHaveValue("Move this line");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("Comment 1 added to chat")).toBeInTheDocument();
+    // The drawing stays, ready for the next comment.
+    expect(overlay.element().querySelectorAll("svg[viewBox] > path").length).toBeGreaterThan(0);
+    expect(close).not.toHaveBeenCalled();
+    const draft = useComposerDraftStore.getState().getComposerDraft(target);
+    const annotation = draft?.previewAnnotations[0];
+    expect(annotation?.pageUrl).toBe("generated.png");
+    expect(annotation?.comment).toContain("Move this line");
+    expect(annotation?.regions[0]?.rect.x).toBeCloseTo(40, 0);
+    expect(draft?.images).toHaveLength(1);
+    expect(draft?.images[0]?.id).toBe(annotation?.id);
+    const bitmap = await createImageBitmap(draft!.images[0]!.file);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    expect(ctx.getImageData(100, 80, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(ctx.getImageData(40, 65, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(ctx.getImageData(280, 200, 1, 1).data[3]).toBe(0);
+  });
+
   it("cancels unfinished images when advancing and closing the gallery", async () => {
     const session = cdp();
     // Await the CDP events themselves: on a busy runner they arrive later than waitFor's 1s.
@@ -103,7 +176,7 @@ describe("ExpandedImageDialog", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
-    const overlay = screen.getByRole("img", { name: "Draw on shot.png" });
+    const overlay = screen.getByRole("application", { name: "Draw on shot.png" });
     await expect.element(overlay).toBeVisible();
     const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
@@ -115,7 +188,7 @@ describe("ExpandedImageDialog", () => {
         buttons: type === "mouseReleased" ? 0 : 1,
         clickCount: 1,
       });
-    const strokeCount = () => overlay.element().querySelectorAll(":scope > path").length;
+    const strokeCount = () => overlay.element().querySelectorAll("svg[viewBox] > path").length;
     const drawStroke = async (yOffset: number) => {
       const before = strokeCount();
       const box = overlay.element().getBoundingClientRect();
@@ -124,18 +197,18 @@ describe("ExpandedImageDialog", () => {
       await mouse("mouseReleased", box.left + 40, box.top + yOffset);
       await vi.waitFor(() => expect(strokeCount()).toBe(before + 1));
     };
-    const erase = screen.getByRole("button", { name: "Erase a stroke (E)" });
+    const erase = screen.getByRole("button", { name: "Eraser (E)" });
     const done = screen.getByRole("button", { name: "Done" });
 
     for (const yOffset of [12, 36]) await drawStroke(yOffset);
 
     await userEvent.click(erase);
-    await expect.element(erase).toHaveFocus();
+    await expect.element(overlay).toHaveFocus();
     const box = overlay.element().getBoundingClientRect();
     await mouse("mousePressed", box.left + 25, box.top + 36);
     await mouse("mouseReleased", box.left + 25, box.top + 36);
     await vi.waitFor(() => expect(strokeCount()).toBe(1));
-    await expect.element(done).toHaveFocus();
+    await expect.element(overlay).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
@@ -160,7 +233,7 @@ describe("ExpandedImageDialog", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
-    const overlay = screen.getByRole("img", { name: "Draw on shot.png" });
+    const overlay = screen.getByRole("application", { name: "Draw on shot.png" });
     await expect.element(overlay).toBeVisible();
     const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
@@ -172,7 +245,7 @@ describe("ExpandedImageDialog", () => {
         buttons: type === "mouseReleased" ? 0 : 1,
         clickCount: 1,
       });
-    const strokeCount = () => overlay.element().querySelectorAll(":scope > path").length;
+    const strokeCount = () => overlay.element().querySelectorAll("svg[viewBox] > path").length;
     const drawStroke = async () => {
       const before = strokeCount();
       const box = overlay.element().getBoundingClientRect();
@@ -218,7 +291,7 @@ describe("ExpandedImageDialog", () => {
     // Tool letters follow the layout the same way: Russian types "у" on physical KeyE.
     await press("у", "KeyE", 69, 0);
     await expect
-      .element(screen.getByRole("button", { name: "Erase a stroke (E)" }))
+      .element(screen.getByRole("button", { name: "Eraser (E)" }))
       .toHaveAttribute("aria-pressed", "true");
   });
 
@@ -257,8 +330,8 @@ describe("ExpandedImageDialog", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
-    await userEvent.click(screen.getByRole("button", { name: "Add a text label (T)" }));
-    const overlay = screen.getByRole("img", { name: "Draw on shot.png" });
+    await userEvent.click(screen.getByRole("button", { name: "Text (T)" }));
+    const overlay = screen.getByRole("application", { name: "Draw on shot.png" });
     await expect.element(overlay).toBeVisible();
     const box = overlay.element().getBoundingClientRect();
     const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
@@ -281,13 +354,14 @@ describe("ExpandedImageDialog", () => {
 
     const input = screen.getByRole("textbox", { name: "Text label" });
     await userEvent.type(input, "Bug");
-    await userEvent.click(screen.getByRole("radio", { name: "Red" }));
+    await userEvent.click(screen.getByRole("button", { name: "Color and size" }));
+    await userEvent.click(page.getByRole("button", { name: "Blue" }));
     await userEvent.type(input, " here");
+    await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => {
       const label = overlay.element().querySelector("text");
       expect(label?.textContent).toBe("Bug here");
-      expect(label?.getAttribute("fill")).toBe("#ef4444");
-      expect(label?.getAttribute("stroke")).toBe("rgba(0,0,0,0.6)");
+      expect(label?.getAttribute("fill")).toBe("#3b82f6");
     });
 
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -312,8 +386,8 @@ describe("ExpandedImageDialog", () => {
       if (r > 180 && g < 120 && b < 120) redPixels += 1;
       else if (b > 150 && r < 120) bluePixels += 1;
     }
-    expect(redPixels).toBeGreaterThan(0);
-    expect(bluePixels).toBe(0);
+    expect(bluePixels).toBeGreaterThan(0);
+    expect(redPixels).toBe(0);
   });
 
   it("handles image annotation keyboard shortcuts in a thread pop-out", async () => {
@@ -359,11 +433,11 @@ describe("ExpandedImageDialog", () => {
     });
 
     const overlay = await vi.waitFor(() => {
-      const svg = popoutWindow.document.querySelector<SVGSVGElement>(
-        'svg[aria-label="Draw on shot.png"]',
+      const surface = popoutWindow.document.querySelector<HTMLElement>(
+        '[aria-label="Draw on shot.png"]',
       );
-      if (svg === null) throw new Error("waiting for annotation overlay");
-      return svg;
+      if (surface === null) throw new Error("waiting for annotation overlay");
+      return surface;
     });
 
     const PopoutKeyboardEvent = (popoutWindow as typeof window).KeyboardEvent;
@@ -377,65 +451,53 @@ describe("ExpandedImageDialog", () => {
 
     // Tool shortcut `t` switches to Text tool in the pop-out.
     const textTool = popoutWindow.document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Add a text label (T)"]',
+      'button[aria-label="Text (T)"]',
     );
     if (textTool === null) throw new Error("expected Text tool button");
     expect(textTool.getAttribute("aria-pressed")).toBe("false");
     await press("t");
     expect(textTool.getAttribute("aria-pressed")).toBe("true");
 
-    // Clicking the canvas opens the text label input; Escape cancels only the label.
+    // Clicking the canvas opens the text label; Escape cancels only the label.
+    // Dispatched events have no active pointer to capture.
+    overlay.setPointerCapture = () => {};
     const box = overlay.getBoundingClientRect();
-    await act(async () => {
-      overlay.dispatchEvent(
-        new PopoutPointerEvent("pointerdown", {
-          button: 0,
-          buttons: 1,
-          pointerId: 1,
-          clientX: box.left + 40,
-          clientY: box.top + 40,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
-    const labelInput = popoutWindow.document.querySelector<HTMLInputElement>(
-      'input[aria-label="Text label"]',
-    );
-    if (labelInput === null) throw new Error("expected text label input");
+    const labelSelector = 'textarea[aria-label="Text label"]';
+    const placeLabel = async (pointerId: number) => {
+      await act(async () => {
+        for (const type of ["pointerdown", "pointerup"])
+          overlay.dispatchEvent(
+            new PopoutPointerEvent(type, {
+              button: 0,
+              buttons: type === "pointerdown" ? 1 : 0,
+              pointerId,
+              clientX: box.left + 40,
+              clientY: box.top + 40,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+      });
+      const label = popoutWindow.document.querySelector<HTMLTextAreaElement>(labelSelector);
+      if (label === null) throw new Error("expected text label");
+      return label;
+    };
+    await placeLabel(1);
     await press("Escape");
-    expect(popoutWindow.document.querySelector('input[aria-label="Text label"]')).toBeNull();
-    expect(
-      popoutWindow.document.querySelector('svg[aria-label="Draw on shot.png"]'),
-    ).not.toBeNull();
+    expect(popoutWindow.document.querySelector(labelSelector)).toBeNull();
+    expect(overlay.isConnected).toBe(true);
 
     // Committing a text label and pressing Mod+Z undoes it in the pop-out.
-    const setInputValue = Object.getOwnPropertyDescriptor(
-      (popoutWindow as typeof window).HTMLInputElement.prototype,
+    const setValue = Object.getOwnPropertyDescriptor(
+      (popoutWindow as typeof window).HTMLTextAreaElement.prototype,
       "value",
     )?.set;
-    if (!setInputValue) throw new Error("expected pop-out HTMLInputElement value setter");
+    if (!setValue) throw new Error("expected pop-out HTMLTextAreaElement value setter");
     const PopoutEvent = (popoutWindow as typeof window).Event;
+    const label = await placeLabel(2);
     await act(async () => {
-      overlay.dispatchEvent(
-        new PopoutPointerEvent("pointerdown", {
-          button: 0,
-          buttons: 1,
-          pointerId: 2,
-          clientX: box.left + 40,
-          clientY: box.top + 40,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
-    const secondInput = popoutWindow.document.querySelector<HTMLInputElement>(
-      'input[aria-label="Text label"]',
-    );
-    if (secondInput === null) throw new Error("expected second text label input");
-    await act(async () => {
-      setInputValue.call(secondInput, "Note");
-      secondInput.dispatchEvent(new PopoutEvent("input", { bubbles: true }));
+      setValue.call(label, "Note");
+      label.dispatchEvent(new PopoutEvent("input", { bubbles: true }));
     });
     await press("Enter");
     expect(overlay.querySelector("text")?.textContent).toBe("Note");

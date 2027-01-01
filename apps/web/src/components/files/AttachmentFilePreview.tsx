@@ -1,3 +1,4 @@
+import { AddToChatIcon, RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { SURFACE_SUBHEADER_CLASS } from "~/components/surfaceSubheader";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { useAtomValue } from "@effect/atom-react";
@@ -23,7 +24,6 @@ import {
   ChevronRightIcon,
   DownloadIcon,
   FolderOpenIcon,
-  MessageSquarePlusIcon,
   Trash2Icon,
   WrapTextIcon,
   XIcon,
@@ -141,6 +141,8 @@ export function AttachmentFilePreview(props: {
    */
   actionsTarget?: HTMLElement | null | undefined;
   hideSave?: boolean | undefined;
+  onRegionComment?: (() => void) | undefined;
+  onAnnotate?: (() => void) | undefined;
 }) {
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(props.asset?.environmentId ?? null));
   const isLocalFile = !!props.file || isClientHost;
@@ -545,6 +547,7 @@ export function AttachmentFilePreview(props: {
       name={props.name}
       mimeType={props.mimeType}
       isLocalFile={isLocalFile}
+      onAnnotate={props.onAnnotate}
       onError={setError}
     />
   ) : (
@@ -680,7 +683,17 @@ export function AttachmentFilePreview(props: {
               .finally(() => setAttaching(false));
           }}
         >
-          <MessageSquarePlusIcon className="size-3.5" />
+          <AddToChatIcon className="size-3.5" />
+        </FileSurfaceAction>
+      ) : null}
+      {props.onRegionComment ? (
+        <FileSurfaceAction label={gt`Comment on a region`} onPress={props.onRegionComment}>
+          <RegionCommentIcon className="size-3.5" />
+        </FileSurfaceAction>
+      ) : null}
+      {props.onAnnotate ? (
+        <FileSurfaceAction label={gt`Annotate`} onPress={props.onAnnotate}>
+          <DrawOnMediaIcon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}
       {props.onRemove ? (
