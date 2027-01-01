@@ -379,9 +379,9 @@ describe("summarizeToolGroup steps that did not happen", () => {
     ["Changed 3 files", [edit("a", "inProgress"), edit("b", "stopped"), edit("c")]],
     ["1 skipped command", [command("failed", { toolNonExecutionKind: "user-rejected" })]],
     ["Ran 1 command", [command("failed", { exitCode: 1 }), command("declined")]],
-    ["Tried to change 1 file", [unapprovedEdit("a")]],
+    ["1 failed edit", [unapprovedEdit("a")]],
     ["Changed 1 file", [unapprovedEdit("a"), edit("b")]],
-    ["Tried to run 1 command", [command("stopped", awaitingApproval)]],
+    ["1 skipped command", [command("stopped", awaitingApproval)]],
     // Claude also says "user-rejected" for a command that Stop cut off while it ran.
     [
       "Ran 2 commands",
