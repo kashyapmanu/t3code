@@ -30,7 +30,6 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarGitHubActivity } from "./SidebarGitHubActivity";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
-import { SidebarRebuildPill } from "./SidebarRebuildPill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -223,7 +222,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
       <SidebarRunningServers />
-      <SidebarRebuildPill />
       <SidebarUpdatePill />
     </SidebarMenu>
   );

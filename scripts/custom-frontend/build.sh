@@ -5,7 +5,7 @@ unset CDPATH
 
 usage() {
   cat <<'HELP'
-Usage: build.sh [--target DIR] [--force] [--ui-changes N]
+Usage: build.sh [--target DIR] [--force]
        build.sh --rollback [--target DIR]
 
 Builds apps/web for the installed T3 Code app and installs it into DIR
@@ -13,7 +13,6 @@ Builds apps/web for the installed T3 Code app and installs it into DIR
 
   --target DIR  install into (or roll back) DIR
   --force       build even if the installed release isn't merged into HEAD
-  --ui-changes N  let the app offer to explore N visible changes
   --rollback    swap DIR with DIR.prev
   --help        show this help
 
@@ -30,7 +29,6 @@ repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 target="$repo-build"
 force=0
 rollback=0
-ui_changes=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --target)
@@ -39,11 +37,6 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --force) force=1 ;;
-    --ui-changes)
-      [[ ${2:-} =~ ^[0-9]+$ ]] || die "--ui-changes needs a number"
-      ui_changes=$2
-      shift
-      ;;
     --rollback) rollback=1 ;;
     -h | --help)
       usage
@@ -190,7 +183,6 @@ for file in "$repo"/.env "$repo"/.env.local "$repo"/apps/web/.env*; do
     die "remove VITE_HTTP_URL and VITE_WS_URL from $file"
 done
 unset VITE_HTTP_URL VITE_WS_URL NODE_ENV T3CODE_BUILT_DEV T3CODE_SINGLE_ORIGIN_DEV
-export VITE_CUSTOM_FRONTEND_UI_CHANGES="$ui_changes"
 export APP_VERSION="$version" VITE_RELEASE_CHANNEL=nightly T3CODE_WEB_SOURCEMAP=0
 
 cd "$repo"

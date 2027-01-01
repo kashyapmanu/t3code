@@ -59,14 +59,14 @@ It installs into the sibling `<repo>-build` folder, or the one given with `--tar
 reloads. The build it replaces stays in `<folder>.prev`; `--rollback` swaps the two. `--force` builds
 when the installed release isn't merged yet, but does not skip the typecheck. `--help` lists the rest.
 
-## Rebuilding from the app's notice
+## Rebuilding with the skill
 
-When the installed app is newer than the build, a hammer button appears above Settings, and its
-popup offers **Rebuild**. It starts an agent in this checkout with the model picked there. For that
-agent:
+The app doesn't say when it is newer than the build. After a nightly update, run the
+[rebuild-custom-frontend](../../.agents/skills/rebuild-custom-frontend/SKILL.md) skill in a chat in
+this checkout. For its agent:
 
-1. Keep a task list with these four steps, since the popup shows it: merge the nightly, resolve
-   conflicts, run checks, build and install.
+1. Keep a task list with these four steps: merge the nightly, resolve conflicts, run checks, build
+   and install.
 2. Check that the checkout is clean and on the fork's branch. If it holds unfinished work, stop and ask.
 3. Fetch the release tag from `upstream` and merge it in a sibling worktree, following "Merge" and
    "Check" above. The app shows the old build meanwhile. Don't restyle new features yet: they are
@@ -74,8 +74,7 @@ agent:
 4. Compare the two releases' web UI and list what someone can see or use differently. Leave out
    fixes nobody would notice. The list may be empty.
 5. Fast-forward the fork's branch, run `vp i`, then
-   `scripts/custom-frontend/build.sh --ui-changes N`, where N is the length of that list. The app
-   reloads by itself.
+   `scripts/custom-frontend/build.sh`. The app reloads by itself.
 6. Push the fork's branch to `origin`, without force, and remove the worktree.
 
 ### Explore the new UI

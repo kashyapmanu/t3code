@@ -15,7 +15,6 @@ import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
-import { resolveMainCheckout } from "../../scripts/lib/main-checkout";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
@@ -534,10 +533,6 @@ export default defineConfig(({ command, mode }) => {
       ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
-      // Set here, not in build.sh: any other build would silently lose the Rebuild button.
-      "import.meta.env.VITE_CUSTOM_FRONTEND_REPO": JSON.stringify(
-        command === "build" ? resolveMainCheckout(`${import.meta.dirname}/../..`) : "",
-      ),
     },
     resolve: {
       tsconfigPaths: true,
