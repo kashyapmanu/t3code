@@ -1,33 +1,20 @@
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
-import {
-  resolveProviderSkillSourceKind,
-  type ProviderSkillSourceKind,
-} from "@t3tools/client-runtime/providerSkills";
+import type { ProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProjectEntry } from "@t3tools/contracts/project";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
-import {
-  ChevronRightIcon,
-  ArrowLeftIcon,
-  BlocksIcon,
-  FolderIcon,
-  MessagesSquareIcon,
-  PackageIcon,
-  SettingsIcon,
-  UserRoundIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { CornerDownLeftIcon, MessagesSquareIcon } from "lucide-react";
 import { LegendList } from "@legendapp/list/react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   type ComponentProps,
-  Fragment,
   createContext,
   memo,
+  type ReactNode,
   use,
   useEffect,
   useEffectEvent,
@@ -53,12 +40,14 @@ import {
   resolveComposerMenuActiveItemId,
   useComposerMenuActiveItemId,
 } from "./composerMenuHighlight";
+import type { ComposerMenuGroupKey } from "./composerMenuGroups";
+import { findComposerMenuMatch } from "./composerMenuMatches";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
   | {
-      type: "slash-page";
-      page: "commands" | "skills" | "home";
+      type: "more";
+      group: ComposerMenuGroupKey;
       id: string;
       label: string;
       description: string;
@@ -133,6 +122,12 @@ export type ComposerCommandItem =
 
 // Mounting every row only gets slow well past this; below it, plain rows cost less than a list.
 const MAX_PLAIN_ROWS = 50;
+const DESCRIPTION_TOOLTIP_DELAY_MS = 650;
+
+const GROUP_ROW_CLASS_NAME =
+  "grid grid-cols-[70px_minmax(0,1fr)] @min-[621px]/composer-menu:grid-cols-[82px_minmax(0,1fr)] @max-[470px]/composer-menu:block";
+const GROUP_LABEL_CLASS_NAME =
+  "block pt-1.5 pl-2 text-2xs leading-4 text-secondary-label @max-[470px]/composer-menu:px-2 @max-[470px]/composer-menu:pt-0.75 @max-[470px]/composer-menu:pb-1";
 
 /** Whether the highlighted row's description tooltip was closed. Only that row reads it. */
 const DescriptionDismissedContext = createContext(false);
@@ -147,7 +142,6 @@ function isOwnFocusTarget(list: HTMLElement, listId: string, node: EventTarget |
 }
 
 export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
-  slashOverview?: boolean;
   listId: string;
   composerFormRef: RefObject<HTMLFormElement | null>;
   items: ComposerCommandItem[];
@@ -157,6 +151,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   emptyStateText?: string;
   highlight: ComposerMenuHighlight;
   searchKey: string | null;
+  groupStarts: ReadonlyMap<string, ComposerMenuGroupKey>;
+  query: string;
   onSelect: (item: ComposerCommandItem) => void;
   onDismiss: () => void;
 }) {
@@ -178,20 +174,42 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     setDismissedItemId(dismissed ? activeItemId : null),
   );
 
-  const setHighlightedItem = (itemId: string | null) =>
-    highlight.setState({ highlightedItemId: itemId, highlightedSearchKey: searchKey });
-  const onPointerHighlight = (itemId: string) => {
+  const setHighlightedItem = useStableCallback((itemId: string | null) =>
+    highlight.setState({ highlightedItemId: itemId, highlightedSearchKey: searchKey }),
+  );
+  const onPointerHighlight = useStableCallback((itemId: string) => {
     pointerHighlightedItemIdRef.current = itemId;
-    setHighlightedItem(itemId);
-  };
+    highlight.setState({ highlightedItemId: itemId, highlightedSearchKey: searchKey });
+  });
 
-  const onRowHighlighted = (itemId: string, row: HTMLElement) => {
+  const onRowHighlighted = useStableCallback((itemId: string, row: HTMLElement) => {
     const pointerHighlightedItemId = pointerHighlightedItemIdRef.current;
     pointerHighlightedItemIdRef.current = null;
-    if (pointerHighlightedItemId !== itemId) row.scrollIntoView({ block: "nearest" });
-    highlightScrollTopRef.current =
-      row.closest('[data-slot="scroll-area-viewport"]')?.scrollTop ?? null;
-  };
+    const viewport = row.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    if (pointerHighlightedItemId !== itemId) {
+      if (viewport && itemId === props.items[0]?.id) viewport.scrollTop = 0;
+      else row.scrollIntoView({ block: "nearest" });
+    }
+    highlightScrollTopRef.current = viewport?.scrollTop ?? null;
+  });
+
+  const groupLabels = new Map<ComposerMenuGroupKey, string>();
+  for (const groupKey of props.groupStarts.values()) {
+    if (!groupLabels.has(groupKey)) groupLabels.set(groupKey, m(GROUP_LABEL_BY_KEY[groupKey]));
+  }
+  const rowGroupKeys = new Map<string, ComposerMenuGroupKey>();
+  let currentGroup: ComposerMenuGroupKey | undefined;
+  for (const item of props.items) {
+    const group = props.groupStarts.get(item.id);
+    if (group !== undefined) currentGroup = group;
+    if (currentGroup !== undefined) rowGroupKeys.set(item.id, currentGroup);
+  }
+  const showSearchingFiles =
+    props.isLoading &&
+    props.triggerKind === "path" &&
+    props.items.length > 0 &&
+    !groupLabels.has("files");
+  const showPathHint = props.triggerKind === "path" && props.query.trim().length === 0;
 
   // Passive so the editor has published aria-controls for the new highlight in its own layout effect.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a highlight that arrives while focus is elsewhere keeps its tooltip closed
@@ -252,25 +270,30 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   // Keep the aria-activedescendant mounted even when the highlight scrolls offscreen.
   const activeIndex = virtualized ? props.items.findIndex((item) => item.id === activeItemId) : -1;
   // Rows subscribe to the highlight themselves: a list row re-renders whenever this changes.
-  const renderRow = ({ item, index }: { item: ComposerCommandItem; index: number }) => (
-    <HighlightableMenuItem
-      key={item.id}
-      highlight={highlight}
-      items={props.items}
-      searchKey={searchKey}
-      index={index}
-      itemCount={props.items.length}
-      optionId={composerSuggestionOptionId(props.listId, item.id)}
-      item={item}
-      triggerKind={props.triggerKind}
-      resolvedTheme={props.resolvedTheme}
-      onDescriptionDismissedChange={setDescriptionDismissed}
-      onHighlighted={onRowHighlighted}
-      onPointerHighlight={onPointerHighlight}
-      onSelect={props.onSelect}
-    />
-  );
-
+  const renderRow = ({ item, index }: { item: ComposerCommandItem; index: number }) => {
+    const groupKey = rowGroupKeys.get(item.id);
+    return (
+      <HighlightableMenuItem
+        key={item.id}
+        highlight={highlight}
+        items={props.items}
+        searchKey={searchKey}
+        index={index}
+        itemCount={props.items.length}
+        optionId={composerSuggestionOptionId(props.listId, item.id)}
+        item={item}
+        triggerKind={props.triggerKind}
+        resolvedTheme={props.resolvedTheme}
+        query={props.query}
+        groupLabel={groupKey === undefined ? undefined : groupLabels.get(groupKey)}
+        startsGroup={props.groupStarts.has(item.id)}
+        onDescriptionDismissedChange={setDescriptionDismissed}
+        onHighlighted={onRowHighlighted}
+        onPointerHighlight={onPointerHighlight}
+        onSelect={props.onSelect}
+      />
+    );
+  };
   return (
     <Command
       autoHighlight={false}
@@ -290,7 +313,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
         ref={listRef}
         className={cn(
           "flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4",
-          compact && "overflow-visible before:border-(--chat-composer-contrast-outline)",
+          compact &&
+            "@container/composer-menu overflow-visible before:border-(--chat-composer-contrast-outline)",
         )}
         data-compact-suggestions={compact ? "" : undefined}
         data-composer-command-drawer="true"
@@ -334,27 +358,25 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                     extraData={renderRow}
                     estimatedItemSize={28}
                     alwaysRender={{ indices: activeIndex < 0 ? [] : [activeIndex] }}
+                    ListFooterComponent={
+                      showSearchingFiles ? (
+                        <SearchingFilesRow
+                          label={m(FILES_GROUP_LABEL)}
+                          searching={m(SEARCHING_LABEL)}
+                        />
+                      ) : null
+                    }
                   />
                 ) : (
-                  props.items.map((item, index) => {
-                    const row = renderRow({ item, index });
-                    if (!props.slashOverview) return row;
-                    const skill = item.type === "skill";
-                    if (index && (!skill || props.items[index - 1]?.type === "skill")) return row;
-                    return (
-                      <Fragment key={item.id}>
-                        <div
-                          className={cn(
-                            "mx-2 py-1.5 text-xs font-medium text-secondary-label",
-                            index > 0 && "mt-1 border-t border-border/60 pt-2",
-                          )}
-                        >
-                          {m(LISTBOX_LABEL_BY_TRIGGER[skill ? "skill" : "slash-command"])}
-                        </div>
-                        {row}
-                      </Fragment>
-                    );
-                  })
+                  <>
+                    {props.items.map((item, index) => renderRow({ item, index }))}
+                    {showSearchingFiles ? (
+                      <SearchingFilesRow
+                        label={m(FILES_GROUP_LABEL)}
+                        searching={m(SEARCHING_LABEL)}
+                      />
+                    ) : null}
+                  </>
                 )}
               </DescriptionDismissedContext>
             </CommandGroup>
@@ -377,10 +399,26 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             </p>
           </div>
         )}
+        {showPathHint ? (
+          <p className="mx-4 shrink-0 border-t border-border/60 pt-2 pb-2.5 text-xs leading-4 text-secondary-label">
+            {m(PATH_MENU_HINT)}
+          </p>
+        ) : null}
       </ComposerBanner.Surface>
     </Command>
   );
 });
+
+function SearchingFilesRow({ label, searching }: { label: string; searching: string }) {
+  return (
+    <div className={cn(GROUP_ROW_CLASS_NAME, "pt-2.5 @max-[470px]/composer-menu:pt-2")}>
+      <span className={GROUP_LABEL_CLASS_NAME}>{label}</span>
+      <div className="flex h-7 min-w-0 items-center px-2 text-xs text-secondary-label @max-[470px]/composer-menu:h-10.5">
+        {searching}
+      </div>
+    </div>
+  );
+}
 
 function HighlightableMenuItem({
   highlight,
@@ -410,6 +448,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   item: ComposerCommandItem;
   triggerKind: ComposerTriggerKind | null;
   resolvedTheme: "light" | "dark";
+  query: string;
+  groupLabel: string | undefined;
+  startsGroup: boolean;
   isActive: boolean;
   onDescriptionDismissedChange: (dismissed: boolean) => void;
   onHighlighted: (itemId: string, row: HTMLElement) => void;
@@ -418,8 +459,6 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
 }) {
   const m = useMessages();
   const item = props.item;
-  const skillSourceKind = item.type === "skill" ? resolveProviderSkillSourceKind(item.skill) : null;
-  const detail = item.type === "path" ? item.path : item.description;
   const pullRequestPresentation =
     props.item.type === "pull-request" ? resolvePullRequestState(props.item.pullRequest, m) : null;
   const rowRef = useRef<HTMLDivElement>(null);
@@ -431,7 +470,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
     if (props.isActive && row) queueMicrotask(() => onHighlighted(props.item.id, row));
   }, [props.isActive, props.item.id]);
 
-  return (
+  const renderOption = (children: ReactNode, className?: string) => (
     <CommandItem
       ref={rowRef}
       render={<div id={props.optionId} />}
@@ -440,9 +479,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       aria-posinset={props.index + 1}
       aria-setsize={props.itemCount}
       aria-selected={props.isActive}
+      aria-description={props.groupLabel}
       value={props.item.id}
       data-composer-item-id={props.item.id}
       active={props.isActive}
+      className={className}
       onMouseMove={() => {
         if (!props.isActive) props.onPointerHighlight(props.item.id);
       }}
@@ -459,120 +500,231 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         props.onSelect(props.item);
       }}
     >
-      {props.item.type === "path" ? (
-        <PierreEntryIcon
-          pathValue={props.item.path}
-          kind={props.item.pathKind}
-          theme={props.resolvedTheme}
-        />
-      ) : null}
-      {props.item.type === "thread" ? (
-        <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
-      ) : null}
-      {props.item.type === "environment" ? (
-        <EnvironmentMachineIcon
-          kind={props.item.machine}
-          aria-hidden="true"
-          className="size-4 shrink-0 text-secondary-label"
-        />
-      ) : null}
-      {props.item.type === "model" ? (
-        <ProviderInstanceIcon
-          driverKind={props.item.driverKind}
-          displayName={props.item.providerDisplayName}
-          acpRegistryAgentId={props.item.acpRegistryAgentId}
-          acpRegistryIconUrl={props.item.acpRegistryIconUrl}
-          className="size-4 shrink-0"
-          iconClassName="size-4"
-        />
-      ) : null}
-      {pullRequestPresentation ? (
-        <pullRequestPresentation.Icon
-          role="img"
-          aria-label={pullRequestPresentation.label}
-          className={cn("size-4 shrink-0", pullRequestPresentation.toneClassName)}
-        />
-      ) : null}
-      {props.triggerKind !== "pull-request" ? (
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-xs">
-          {props.item.type === "slash-page" && props.item.page === "home" ? (
-            <ArrowLeftIcon className="size-3.5" />
-          ) : null}
-          {item.type === "path" ? (
-            <PathLabel name={item.label} file={item.pathKind === "file"} />
-          ) : (
-            <span className={cn("truncate", item.type === "slash-page" && "text-secondary-label")}>
-              {item.type === "skill" ? formatProviderSkillDisplayName(item.skill) : item.label}
-            </span>
-          )}
-          {props.item.type === "slash-page" && props.item.page !== "home" ? (
-            <ChevronRightIcon className="ml-auto size-3.5 text-secondary-label" />
-          ) : null}
-          {skillSourceKind ? <SkillSource kind={skillSourceKind} /> : null}
-          {item.type === "path" && item.description ? (
-            <span
-              className="ml-auto max-w-[44%] shrink-0 truncate text-2xs text-secondary-label"
-              dir="ltr"
-            >
-              {item.description}
-            </span>
-          ) : null}
-          {props.isActive && detail ? (
-            <SuggestionDescription text={detail} anchor={rowRef} />
-          ) : null}
-        </span>
-      ) : (
+      {children}
+    </CommandItem>
+  );
+
+  if (props.triggerKind === "pull-request") {
+    return renderOption(
+      <>
+        {pullRequestPresentation ? (
+          <pullRequestPresentation.Icon
+            role="img"
+            aria-label={pullRequestPresentation.label}
+            className={cn("size-4 shrink-0", pullRequestPresentation.toneClassName)}
+          />
+        ) : null}
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
             {props.item.label}
           </span>
-          <ItemDescription item={props.item} isActive={props.isActive} />
+          <ItemDescription
+            text={props.item.description}
+            isActive={props.isActive}
+            openDelayMs={0}
+            className="flex-1"
+          />
         </span>
+      </>,
+    );
+  }
+
+  const isMore = item.type === "more";
+  const nameText = item.type === "skill" ? formatProviderSkillDisplayName(item.skill) : item.label;
+  // The group label already says "Thread" and "Machine".
+  const descriptionText =
+    item.type === "environment" ||
+    (item.type === "thread" && item.description === m(THREAD_TYPE_LABEL))
+      ? ""
+      : item.description;
+  const nameMatch = isMore ? null : findComposerMenuMatch(nameText, props.query);
+  const descriptionMatch =
+    !nameMatch && descriptionText ? findComposerMenuMatch(descriptionText, props.query) : null;
+  const hasDescription = descriptionText.length > 0;
+  const inlineOnNarrow = props.triggerKind === "path" && item.type !== "path" && !isMore;
+  const groupGap = props.startsGroup && props.index > 0;
+
+  return (
+    <div className={cn(GROUP_ROW_CLASS_NAME, groupGap && "pt-2.5 @max-[470px]/composer-menu:pt-2")}>
+      {props.startsGroup && props.groupLabel ? (
+        <span aria-hidden="true" className={GROUP_LABEL_CLASS_NAME}>
+          {props.groupLabel}
+        </span>
+      ) : null}
+      {renderOption(
+        <>
+          <span
+            className={cn(
+              "flex min-w-0 items-center gap-2",
+              !hasDescription && "col-span-2",
+              !inlineOnNarrow && "@max-[470px]/composer-menu:flex-none",
+            )}
+          >
+            {item.type === "path" ? (
+              <PierreEntryIcon
+                pathValue={item.path}
+                kind={item.pathKind}
+                theme={props.resolvedTheme}
+              />
+            ) : null}
+            {item.type === "thread" ? (
+              <MessagesSquareIcon
+                aria-hidden="true"
+                className="size-4 shrink-0 text-secondary-label"
+              />
+            ) : null}
+            {item.type === "environment" ? (
+              <EnvironmentMachineIcon
+                kind={item.machine}
+                aria-hidden="true"
+                className="size-4 shrink-0 text-secondary-label"
+              />
+            ) : null}
+            {item.type === "model" ? (
+              <ProviderInstanceIcon
+                driverKind={item.driverKind}
+                displayName={item.providerDisplayName}
+                acpRegistryAgentId={item.acpRegistryAgentId}
+                acpRegistryIconUrl={item.acpRegistryIconUrl}
+                className="size-4 shrink-0"
+                iconClassName="size-4"
+              />
+            ) : null}
+            {item.type === "path" ? (
+              <PathLabel name={item.label} file={item.pathKind === "file"} match={nameMatch} />
+            ) : (
+              <span className={cn("min-w-0 truncate", isMore && "text-secondary-label")}>
+                <HighlightedText text={nameText} match={nameMatch} />
+              </span>
+            )}
+          </span>
+          {hasDescription ? (
+            <ItemDescription
+              text={descriptionText}
+              isActive={props.isActive}
+              dir={item.type === "path" ? "ltr" : undefined}
+              match={descriptionMatch}
+              query={props.query}
+              openDelayMs={DESCRIPTION_TOOLTIP_DELAY_MS}
+              className={cn(
+                "@max-[470px]/composer-menu:text-2xs @max-[470px]/composer-menu:leading-3.75",
+                inlineOnNarrow
+                  ? "@max-[470px]/composer-menu:max-w-[45%] @max-[470px]/composer-menu:flex-none"
+                  : props.triggerKind === "path" && "@max-[470px]/composer-menu:pl-6",
+              )}
+            />
+          ) : null}
+          {!isMore ? (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "grid size-3.5 place-items-center text-secondary-label",
+                !props.isActive && "invisible",
+                "@max-[470px]/composer-menu:hidden",
+              )}
+            >
+              <CornerDownLeftIcon className="size-3.5" />
+            </span>
+          ) : null}
+        </>,
+        cn(
+          "col-start-2 grid h-7 min-h-0 grid-cols-[152px_minmax(0,1fr)_14px] items-center gap-2.5 rounded-lg px-2 py-0 text-xs",
+          props.triggerKind === "path"
+            ? "@min-[621px]/composer-menu:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_14px]"
+            : "@min-[621px]/composer-menu:grid-cols-[176px_minmax(0,1fr)_14px]",
+          "@min-[621px]/composer-menu:gap-3.5",
+          "@max-[470px]/composer-menu:flex @max-[470px]/composer-menu:flex-col @max-[470px]/composer-menu:items-stretch @max-[470px]/composer-menu:justify-center @max-[470px]/composer-menu:h-10.5",
+          inlineOnNarrow
+            ? "@max-[470px]/composer-menu:flex-row @max-[470px]/composer-menu:items-center @max-[470px]/composer-menu:justify-between @max-[470px]/composer-menu:gap-3"
+            : "@max-[470px]/composer-menu:gap-x-0 @max-[470px]/composer-menu:gap-y-px",
+          (inlineOnNarrow || !hasDescription) && "@max-[470px]/composer-menu:h-7.5",
+        ),
       )}
-    </CommandItem>
+    </div>
   );
 });
 
-function PathLabel({ name, file }: { name: string; file: boolean }) {
+function HighlightedText({
+  text,
+  match,
+}: {
+  text: string;
+  match: readonly [start: number, end: number] | null;
+}) {
+  if (!match) return <>{text}</>;
+  const [start, end] = match;
+  if (start >= text.length || end <= 0 || end <= start) return <>{text}</>;
+  const from = Math.max(0, start);
+  const to = Math.min(text.length, end);
+  return (
+    <>
+      {text.slice(0, from)}
+      <span className="font-semibold">{text.slice(from, to)}</span>
+      {text.slice(to)}
+    </>
+  );
+}
+
+function PathLabel({
+  name,
+  file,
+  match,
+}: {
+  name: string;
+  file: boolean;
+  match: readonly [start: number, end: number] | null;
+}) {
   const dot = file ? name.lastIndexOf(".") : -1;
   if (dot <= 0)
     return (
-      <span dir="ltr" className="truncate">
-        {name}
+      <span dir="ltr" className="min-w-0 truncate">
+        <HighlightedText text={name} match={match} />
       </span>
     );
+  const base = name.slice(0, dot);
+  const extension = name.slice(dot);
+  const segmentMatch = (offset: number, length: number) => {
+    if (!match) return null;
+    const start = Math.max(match[0], offset);
+    const end = Math.min(match[1], offset + length);
+    return end > start ? ([start - offset, end - offset] as const) : null;
+  };
   return (
     <span dir="ltr" className="flex min-w-0">
-      <span className="truncate">{name.slice(0, dot)}</span>
-      <span className="max-w-[45%] shrink-0 truncate">{name.slice(dot)}</span>
+      <span className="truncate">
+        <HighlightedText text={base} match={segmentMatch(0, base.length)} />
+      </span>
+      <span className="max-w-[45%] shrink-0 truncate">
+        <HighlightedText text={extension} match={segmentMatch(dot, extension.length)} />
+      </span>
     </span>
   );
 }
 
-function SuggestionDescription({
+/** Only the highlighted row can open a tooltip, so the others mount none once theirs has faded out. */
+function ItemDescription({
   text,
-  anchor,
+  isActive,
+  dir,
+  match = null,
+  query = "",
+  openDelayMs,
+  className,
 }: {
   text: string;
-  anchor: RefObject<HTMLDivElement | null>;
+  isActive: boolean;
+  dir?: "ltr" | undefined;
+  match?: readonly [start: number, end: number] | null | undefined;
+  /** Each keystroke restarts the rest before the tooltip opens. */
+  query?: string | undefined;
+  openDelayMs: number;
+  className?: string | undefined;
 }) {
-  const dismissed = use(DescriptionDismissedContext);
-  return (
-    <Tooltip open={!dismissed}>
-      <TooltipTrigger tabIndex={-1} render={<span className="sr-only" aria-label={text} />} />
-      <TooltipPopup instantPosition anchor={anchor} sideOffset={14} side="right" align="start">
-        {text}
-      </TooltipPopup>
-    </Tooltip>
-  );
-}
-
-/** Only the highlighted row can open a tooltip, so the others mount none once theirs has faded out. */
-function ItemDescription({ item, isActive }: { item: ComposerCommandItem; isActive: boolean }) {
   // Read conditionally: a dismissal must not re-render the other rows.
   const dismissed = isActive && use(DescriptionDismissedContext);
   const descriptionRef = useRef<HTMLSpanElement>(null);
   const [truncated, setTruncated] = useState(false);
+  const [restedQuery, setRestedQuery] = useState<string | null>(null);
   const [popupMounted, setPopupMounted] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the rendered description so only cut-off text gets a tooltip
   useLayoutEffect(() => {
@@ -587,14 +739,26 @@ function ItemDescription({ item, isActive }: { item: ComposerCommandItem; isActi
     return observeResize(description, measure);
   }, [isActive]);
 
-  const open = isActive && truncated && !dismissed;
+  const readable = isActive && truncated && !dismissed;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer opens the tooltip only once the highlight rests on the row
+  useEffect(() => {
+    if (!readable || openDelayMs === 0) return;
+    const timer = window.setTimeout(() => setRestedQuery(query), openDelayMs);
+    return () => {
+      window.clearTimeout(timer);
+      setRestedQuery(null);
+    };
+  }, [readable, openDelayMs, query]);
+
+  const open = readable && (openDelayMs === 0 || restedQuery === query);
   if (open && !popupMounted) setPopupMounted(true);
 
   const spanProps = {
-    dir: item.type === "path" ? "ltr" : "auto",
-    className: "min-w-0 flex-1 truncate text-left text-secondary-label text-xs",
+    dir: dir ?? "auto",
+    className: cn("min-w-0 truncate text-left text-secondary-label text-xs", className),
   };
-  if (!isActive && !popupMounted) return <span {...spanProps}>{item.description}</span>;
+  const content = <HighlightedText text={text} match={match} />;
+  if (!isActive && !popupMounted) return <span {...spanProps}>{content}</span>;
   return (
     <Tooltip
       open={open}
@@ -603,9 +767,9 @@ function ItemDescription({ item, isActive }: { item: ComposerCommandItem; isActi
       }}
     >
       <TooltipTrigger tabIndex={-1} render={<span ref={descriptionRef} {...spanProps} />}>
-        {item.description}
+        {content}
       </TooltipTrigger>
-      <TooltipPopup dir={item.type === "path" ? "ltr" : undefined}>{item.description}</TooltipPopup>
+      <TooltipPopup dir={dir}>{text}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -622,56 +786,34 @@ const LISTBOX_LABEL_BY_TRIGGER: Record<ComposerTriggerKind, string> = {
   skill: msg("Skills"),
 };
 
-const SKILL_SOURCE_ICON_BY_KIND: Record<ProviderSkillSourceKind, LucideIcon> = {
-  app: BlocksIcon,
-  repo: FolderIcon,
-  project: FolderIcon,
-  personal: UserRoundIcon,
-  system: SettingsIcon,
-  other: PackageIcon,
+const THREAD_TYPE_LABEL = msg({ context: "noun, search result type" })`Thread`;
+const SEARCHING_LABEL = msg("Searching…");
+const PATH_MENU_HINT = msg("Type to also find threads, models and projects.");
+const FILES_GROUP_LABEL = msg("Files");
+
+type ComposerMenuLabel = string | Msg;
+
+const SKILL_SOURCE_LABEL_BY_KIND: Record<ProviderSkillSourceKind, ComposerMenuLabel> = {
+  app: msg({ context: "skill source badge" })`App`,
+  repo: msg({ context: "skill source badge" })`Repo`,
+  project: msg({ context: "skill source badge" })`Project`,
+  personal: msg({ context: "skill source badge" })`Personal`,
+  system: msg({ context: "skill source badge" })`System`,
+  other: msg({ context: "skill source badge" })`Provider`,
 };
 
-const SKILL_SOURCE_LABEL_BY_KIND: Record<
-  ProviderSkillSourceKind,
-  { readonly label: string | Msg; readonly skillLabel: string }
-> = {
-  app: {
-    label: msg({ context: "skill source badge" })`App`,
-    skillLabel: msg("App Skill"),
-  },
-  repo: {
-    label: msg({ context: "skill source badge" })`Repo`,
-    skillLabel: msg("Repo Skill"),
-  },
-  project: {
-    label: msg({ context: "skill source badge" })`Project`,
-    skillLabel: msg("Project Skill"),
-  },
-  personal: {
-    label: msg({ context: "skill source badge" })`Personal`,
-    skillLabel: msg("Personal Skill"),
-  },
-  system: {
-    label: msg({ context: "skill source badge" })`System`,
-    skillLabel: msg("System Skill"),
-  },
-  other: {
-    label: msg({ context: "skill source badge" })`Provider`,
-    skillLabel: msg("Provider Skill"),
-  },
+const GROUP_LABEL_BY_KEY: Record<ComposerMenuGroupKey, ComposerMenuLabel> = {
+  commands: msg("Commands"),
+  skills: msg("Skills"),
+  threads: msg("Threads"),
+  machines: msg("Machines"),
+  models: msg("Models"),
+  projects: msg("Projects"),
+  files: FILES_GROUP_LABEL,
+  "skills:app": SKILL_SOURCE_LABEL_BY_KIND.app,
+  "skills:repo": SKILL_SOURCE_LABEL_BY_KIND.repo,
+  "skills:project": SKILL_SOURCE_LABEL_BY_KIND.project,
+  "skills:personal": SKILL_SOURCE_LABEL_BY_KIND.personal,
+  "skills:system": SKILL_SOURCE_LABEL_BY_KIND.system,
+  "skills:other": SKILL_SOURCE_LABEL_BY_KIND.other,
 };
-
-function SkillSource(props: { kind: ProviderSkillSourceKind }) {
-  const m = useMessages();
-  const Icon = SKILL_SOURCE_ICON_BY_KIND[props.kind];
-  const labels = SKILL_SOURCE_LABEL_BY_KIND[props.kind];
-  return (
-    <span className="ml-auto flex max-w-[42%] shrink-0 items-center gap-1 text-2xs text-secondary-label">
-      <Icon aria-hidden="true" className="size-3 shrink-0" />
-      <span className="truncate" aria-hidden="true">
-        {m(labels.label)}
-      </span>
-      <span className="sr-only">{m(labels.skillLabel)}</span>
-    </span>
-  );
-}

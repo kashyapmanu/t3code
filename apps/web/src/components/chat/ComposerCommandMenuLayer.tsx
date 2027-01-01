@@ -33,12 +33,12 @@ export function DeferredComposerCommandMenuLayer({
 
 export function ComposerCommandMenuLayer(props: {
   anchor: HTMLElement | null;
-  compact?: boolean;
+  surfaceTokens?: boolean;
   children: ReactNode;
   /** Keeps the 96px floor past the window top: the stash then loses its header, not its entries. */
   canOverflowTop?: boolean;
 }) {
-  const { anchor, compact, canOverflowTop = false } = props;
+  const { anchor, surfaceTokens, canOverflowTop = false } = props;
   const [position, setPosition] = useState<ComposerCommandMenuPosition | null>(null);
   const portalContainer = usePortalContainer();
   const hiddenThread = use(HiddenThreadContext);
@@ -76,7 +76,7 @@ export function ComposerCommandMenuLayer(props: {
         bottom: canOverflowTop ? bottom : Math.min(bottom, view.innerHeight - maxHeight),
         left: rect.left + drawerInset,
         maxHeight,
-        width: compact ? Math.min(width, 312) : width,
+        width,
       };
       setPosition((current) =>
         current && composerCommandMenuPositionsEqual(current, next) ? current : next,
@@ -98,7 +98,7 @@ export function ComposerCommandMenuLayer(props: {
       view.removeEventListener("resize", updatePosition);
       view.removeEventListener("scroll", updatePosition, true);
     };
-  }, [anchor, canOverflowTop, compact]);
+  }, [anchor, canOverflowTop]);
 
   if (!anchor || !position || hiddenThread) return null;
 
@@ -107,7 +107,7 @@ export function ComposerCommandMenuLayer(props: {
     <div
       className={cn(
         "pointer-events-none fixed z-50 flex flex-col aria-hidden:hidden *:pointer-events-auto",
-        compact && composerSurfaceTokens,
+        surfaceTokens && composerSurfaceTokens,
       )}
       data-composer-drawer-layer="true"
       style={{

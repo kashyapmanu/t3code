@@ -493,7 +493,9 @@ export function useComposerMenuItems({
         exactPullRequestLookup.isPending));
   const emptyState = (() => {
     if (composerTriggerKind === "skill") {
-      return gt`No skills found. Try / to browse provider commands.`;
+      return composerTrigger?.query
+        ? gt`No skill matches “${{ query: composerTrigger.query }}”.`
+        : gt`No skills found. Try / to browse provider commands.`;
     }
     if (composerTriggerKind === "pull-request") {
       if (pullRequestProjectId === null || pullRequestRepository === null) {
@@ -509,8 +511,13 @@ export function useComposerMenuItems({
         ? gt`No pull request matches ${{ query: composerTrigger.query }}.`
         : gt`No pull requests found in this repository.`;
     }
-    return composerTriggerKind === "path"
-      ? gt`No matching files or folders.`
+    if (composerTriggerKind === "path") {
+      return composerTrigger?.query
+        ? gt`Nothing matches “${{ query: composerTrigger.query }}”.`
+        : gt`No matching files or folders.`;
+    }
+    return composerTrigger?.query
+      ? gt`Nothing matches “${{ query: composerTrigger.query }}”.`
       : gt`No matching command.`;
   })();
 

@@ -172,9 +172,9 @@ import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threa
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
-import { rankSlashSkills } from "@t3tools/client-runtime/providerSkills";
 import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 
+import { groupComposerMenuItems, type ComposerMenuGroupKey } from "./composerMenuGroups";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
@@ -720,6 +720,8 @@ const LazyComposerAddProviderDialog = lazy(() =>
 const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 const NO_SUGGESTIONS: ComposerCommandItem[] = [];
+const EMPTY_COMPOSER_MENU_GROUPS: ReadonlySet<ComposerMenuGroupKey> = new Set();
+const EMPTY_RECENT_SKILL_IDS: ReadonlyArray<string> = [];
 
 /** Subscribes to the highlighted suggestion the editor names, so moving it leaves the composer alone. */
 function ComposerMenuPromptEditor({
@@ -1691,10 +1693,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
 
-  const [slashPage, setSlashPage] = useState<"commands" | "skills" | "home">("home");
-  const browsing = composerTrigger?.kind === "slash-command" && composerTrigger.query === "";
-  if (!browsing && slashPage !== "home") setSlashPage("home");
-  const composerMenuItems = browsing ? slashOverview(matches, slashPage, gt) : matches;
+  const composerSessionKey = `${draftId ?? ""}:${activeThreadId ?? ""}:${isLiteralPendingAnswer}`;
+  // Names the session too, so a highlight never carries over to another draft or thread.
+  const composerMenuSearchKey = composerTrigger
+    ? `${composerSessionKey}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
+    : null;
+  const composerMenuQuery = composerTrigger?.query.trim() ?? "";
+  const [expandedComposerMenuGroups, setExpandedComposerMenuGroups] = useState<{
+    readonly searchKey: string | null;
+    readonly groups: ReadonlySet<ComposerMenuGroupKey>;
+  }>({ searchKey: null, groups: EMPTY_COMPOSER_MENU_GROUPS });
+  const expandedGroups =
+    expandedComposerMenuGroups.searchKey === composerMenuSearchKey
+      ? expandedComposerMenuGroups.groups
+      : EMPTY_COMPOSER_MENU_GROUPS;
+  // Forgets opened groups once the search changes, so coming back to it starts folded.
+  if (expandedComposerMenuGroups.groups.size > 0 && expandedGroups.size === 0) {
+    setExpandedComposerMenuGroups({ searchKey: null, groups: EMPTY_COMPOSER_MENU_GROUPS });
+  }
+  const browsing = composerTrigger?.kind === "slash-command" && composerMenuQuery === "";
+  const recentSkillIds = browsing
+    ? readLocalStorageValue(SLASH_HISTORY, EMPTY_RECENT_SKILL_IDS, SlashHistory)
+    : EMPTY_RECENT_SKILL_IDS;
+  const { items: composerMenuItems, groupStarts: composerMenuGroupStarts } = groupComposerMenuItems(
+    {
+      items: matches,
+      triggerKind: composerTriggerKind,
+      query: composerMenuQuery,
+      expanded: expandedGroups,
+      recentSkillIds,
+      moreLabel: (count) => gt`${{ count }} more`,
+    },
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- search results from the server decide whether text typed past a space is still a name
   useLayoutEffect(() => {
@@ -1703,11 +1733,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   });
   const composerMenuOpen = isComposerMenuShown(composerTrigger, composerMenuItems.length);
-  const composerSessionKey = `${draftId ?? ""}:${activeThreadId ?? ""}:${isLiteralPendingAnswer}`;
-  // Names the session too, so a highlight never carries over to another draft or thread.
-  const composerMenuSearchKey = composerTrigger
-    ? `${composerSessionKey}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
-    : null;
   /** Reads past the last render: a key can follow the highlight before React commits it. */
   const readActiveComposerMenuItemId = () =>
     resolveComposerMenuActiveItemId({
@@ -2761,9 +2786,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
-    if (item.type === "slash-page") {
-      clearComposerHighlight();
-      setSlashPage(item.page);
+    if (item.type === "more") {
+      const nextExpanded = new Set(expandedGroups);
+      nextExpanded.add(item.group);
+      setExpandedComposerMenuGroups({
+        searchKey: composerMenuSearchKey,
+        groups: nextExpanded,
+      });
+      const moreIndex = composerMenuItems.findIndex((candidate) => candidate.id === item.id);
+      const { items: nextItems } = groupComposerMenuItems({
+        items: matches,
+        triggerKind: composerTriggerKind,
+        query: composerMenuQuery,
+        expanded: nextExpanded,
+        recentSkillIds,
+        moreLabel: (count) => gt`${{ count }} more`,
+      });
+      // The first revealed row takes the "more" row's place.
+      composerMenuHighlight.setState({
+        highlightedItemId: nextItems[moreIndex]?.id ?? null,
+        highlightedSearchKey: composerMenuSearchKey,
+      });
       return;
     }
     if (item.type === "path") {
@@ -3481,8 +3524,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerTrigger,
       clearComposerHighlight,
       dismissComposerTrigger: (trigger) => {
-        if (slashPage !== "home") {
-          setSlashPage("home");
+        if (expandedGroups.size > 0) {
+          setExpandedComposerMenuGroups({
+            searchKey: composerMenuSearchKey,
+            groups: EMPTY_COMPOSER_MENU_GROUPS,
+          });
           clearComposerHighlight();
         } else dismissComposerTrigger(trigger);
       },
@@ -5510,12 +5556,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     : ""}
                 </div>
                 <DeferredComposerCommandMenuLayer
-                  compact={composerTriggerKind !== "pull-request"}
+                  surfaceTokens={composerTriggerKind !== "pull-request"}
                   open={composerSuggestionsVisible}
                   anchor={composerMenuAnchor}
                 >
                   <ComposerCommandMenu
-                    slashOverview={browsing && slashPage === "home"}
                     listId={composerSuggestionListId}
                     composerFormRef={composerFormRef}
                     items={composerMenuItems}
@@ -5525,6 +5570,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     emptyStateText={composerMenuEmptyState}
                     highlight={composerMenuHighlight}
                     searchKey={composerMenuSearchKey}
+                    groupStarts={composerMenuGroupStarts}
+                    query={composerMenuQuery}
                     onSelect={onSelectComposerItemStable}
                     onDismiss={onDismissComposerMenuStable}
                   />
@@ -5923,28 +5970,3 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
 const SLASH_HISTORY = "better-t3:slash-skills:v1";
 const SlashHistory = Schema.Array(Schema.String);
-function slashOverview(
-  items: ComposerCommandItem[],
-  page: "commands" | "skills" | "home",
-  gt: ReturnType<typeof useGT>,
-): ComposerCommandItem[] {
-  const skills = rankSlashSkills(
-    items.filter((item) => item.type === "skill"),
-    readLocalStorageValue(SLASH_HISTORY, [], SlashHistory),
-  );
-  const commands = items.filter((item) => item.type !== "skill");
-  const link = (target: typeof page, label: string): ComposerCommandItem => ({
-    type: "slash-page",
-    page: target,
-    id: "slash-page:" + target,
-    label,
-    description: "",
-  });
-  if (page !== "home") return [...(page === "skills" ? skills : commands), link("home", gt`Back`)];
-  return [
-    ...commands.slice(0, 4),
-    ...(commands.length > 4 ? [link("commands", gt`All commands`)] : []),
-    ...skills.slice(0, 4),
-    ...(skills.length > 4 ? [link("skills", gt`All skills`)] : []),
-  ];
-}

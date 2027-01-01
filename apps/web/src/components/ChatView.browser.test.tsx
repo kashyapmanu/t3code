@@ -974,6 +974,23 @@ it("/fork from the command menu leaves a draft with an image alone, as sending /
   await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
 });
 
+it("folds an opened suggestion group again once the search changes", async () => {
+  const thread = threadWithHistory("suggestion-groups", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  await userEvent.click(editor);
+  const more = page.getByRole("option", { name: /^\d+ more$/ });
+
+  await insertText("/");
+  await more.click();
+  await expect.element(more).not.toBeInTheDocument();
+  await userEvent.keyboard("{Backspace}");
+  await expect.element(page.getByRole("option").first()).not.toBeInTheDocument();
+  await insertText("/");
+  await expect.element(more).toBeVisible();
+});
+
 it("picks the highlighted suggestion by keyboard and pointer, and forgets the highlight when the search changes", async () => {
   const thread = threadWithHistory("file-suggestions", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
