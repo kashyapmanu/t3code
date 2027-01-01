@@ -131,7 +131,6 @@ export function useQueuedSkillRestartNotice(input: {
     variant: "info",
     icon: <PackageIcon />,
     title: pending.restart.title,
-    description: pending.restart.message,
     actions: (
       <>
         <Button size="xs" variant="ghost" onClick={keepQueued}>

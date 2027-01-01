@@ -48,7 +48,8 @@ type CommandPaletteContentProps = Omit<ComponentProps<typeof Command>, "children
   readonly pendingSelectionRef?: RefObject<PendingInputSelection | null>;
   readonly panelSize?: "list" | "tall-list" | "fill";
   readonly showBackHint?: boolean;
-  readonly showCopyThreadHint?: boolean;
+  /** Leave out where threads are never listed, so no room is kept for the hint. */
+  readonly showCopyThreadHint?: boolean | undefined;
   readonly testId?: string;
 };
 
@@ -139,18 +140,20 @@ export function CommandPaletteContent({
               <span>{escapeLabel ?? <T>Close</T>}</span>
             </KbdGroup>
             {/* Kept in place so the footer never reflows, and hidden on narrow screens so it cannot wrap. */}
-            <KbdGroup
-              spaced
-              aria-hidden={showCopyThreadHint ? undefined : true}
-              className={
-                showCopyThreadHint
-                  ? "whitespace-nowrap max-sm:hidden"
-                  : "invisible whitespace-nowrap max-sm:hidden"
-              }
-            >
-              <KbdShortcut>{formatShortcutLabel(COPY_SHORTCUT)}</KbdShortcut>
-              <span>{gt`Copy thread`}</span>
-            </KbdGroup>
+            {showCopyThreadHint === undefined ? null : (
+              <KbdGroup
+                spaced
+                aria-hidden={showCopyThreadHint ? undefined : true}
+                className={
+                  showCopyThreadHint
+                    ? "whitespace-nowrap max-sm:hidden"
+                    : "invisible whitespace-nowrap max-sm:hidden"
+                }
+              >
+                <KbdShortcut>{formatShortcutLabel(COPY_SHORTCUT)}</KbdShortcut>
+                <span>{gt`Copy thread`}</span>
+              </KbdGroup>
+            )}
           </div>
           {footerTrailing}
         </CommandFooter>

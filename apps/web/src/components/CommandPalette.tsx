@@ -3724,8 +3724,9 @@ function OpenCommandPaletteDialog(props: {
     resultRows.rows.length > 0 ? (
     // In the footer, so the list keeps its height while message results may
     // still arrive below it.
-    <span className="text-muted-foreground text-xs">
-      <T>Searching messages…</T>
+    // Short, and takes only the room left over, so the hints stay on their line.
+    <span className="min-w-0 flex-1 basis-0 truncate text-end text-muted-foreground text-xs">
+      <T>Searching…</T>
     </span>
   ) : null;
 
@@ -3735,7 +3736,9 @@ function OpenCommandPaletteDialog(props: {
       aria-label={gt`Command palette`}
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
       footerActionLabel={footerActionLabel}
-      showCopyThreadHint={hasHighlightedThread && !hasSelectedText}
+      showCopyThreadHint={
+        canOpenProjectFromFileManager ? undefined : hasHighlightedThread && !hasSelectedText
+      }
       footerTrailing={footerTrailing}
       inputAccessory={inputAccessory}
       inputProps={{
