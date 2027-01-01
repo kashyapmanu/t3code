@@ -3,6 +3,8 @@ import { SubagentIcon } from "~/icons/lucideReplacement";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
+import { promptLinkRepositoryOf } from "@t3tools/client-runtime/prompt-links";
+import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -34,7 +36,10 @@ import {
   type AddProjectRemoteSource,
   type AddProjectRemoteSourceReadiness,
 } from "@t3tools/client-runtime/operations/projects";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  sourceControlClients,
+  sourceControlProviderName,
+} from "@t3tools/client-runtime/source-control-clients";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import {
   canPreloadBrowsePath,
@@ -118,17 +123,17 @@ import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstra
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { configuredHostedAppUrl } from "../hostedPairing";
-import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
+import {
+  copyActiveReference,
+  copyThreadReference,
+  resolveActiveReferenceCopyTarget,
+} from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
   restoreWorkspaceFocusFromPalette,
 } from "../lib/workspaceFocus";
-import {
-  composerPromptLink,
-  copyPromptLink,
-  promptLinkRepositoryOf,
-} from "./promptLinks/copyPromptLink";
+import { composerPromptLink, copyPromptLink } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -186,6 +191,7 @@ import {
   isScratchProject,
   hasUnrepresentableProjectPathWhitespace,
   isUnsupportedWindowsProjectPath,
+  resolveFolderPickerInitialPath,
   resolveProjectPathForDispatch,
 } from "@t3tools/client-runtime/state/projects";
 import { resolvePastedPath } from "@t3tools/shared/path";
@@ -297,7 +303,8 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
+import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
+import { COPY_SHORTCUT, resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
 import { CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -481,6 +488,7 @@ function OpenCommandPaletteDialog(props: {
   const deferredQuery = enteredSearch === searchState ? query : lazyQuery;
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlight] = useState(createPaletteHighlight);
+  const [hasSelectedText, setHasSelectedText] = useState(false);
   const setHighlightedItemValue = (value: string | null) => highlight.setState({ value });
   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
@@ -885,6 +893,7 @@ function OpenCommandPaletteDialog(props: {
   );
   const isRemoteProjectCloneFlow = addProjectCloneFlow !== null;
   const isRemoteProjectRepositoryStep = addProjectCloneFlow?.step === "repository";
+  const isCloneStarting = addProjectCloneFlow?.step === "confirm" && isRemoteProjectCloning;
   const pinnedCloneDirectoryName =
     addProjectCloneFlow?.step === "confirm"
       ? getCloneDirectoryLeafName(
@@ -1128,6 +1137,7 @@ function OpenCommandPaletteDialog(props: {
     threadMessageItems,
     leadingMessageValue,
     now: searchNow,
+    holdSearchOrder,
     isSearchPending: isThreadSearchPending,
     isSearchFailed: isThreadSearchFailed,
   } = useCommandPaletteThreadItems({
@@ -1713,7 +1723,7 @@ function OpenCommandPaletteDialog(props: {
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       run: () => copyPromptLink(plainPromptLink),
     });
-    if (promptLinkRepositoryOf(promptLinkInput.project) !== null) {
+    if (promptLinkRepositoryOf(promptLinkInput.project?.repositoryIdentity) !== null) {
       actionItems.push({
         kind: "action",
         value: "action:copy-prompt-link-with-context",
@@ -2853,6 +2863,8 @@ function OpenCommandPaletteDialog(props: {
     const paletteAtStart = useCommandPaletteStore.getState();
     const flowGeneration = cloneLookupGeneration.current;
     using projectOpen = captureProjectOpen();
+    browseNavigation.invalidate();
+    setPendingBrowseItemValue(null);
     setIsRemoteProjectCloning(true);
     const startResult = await startProjectClone({
       environmentId: addProjectCloneFlow.environmentId,
@@ -2916,6 +2928,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const browseTo = async (name: string): Promise<void> => {
+    if (isCloneStarting) return;
     const nextQuery = pinnedCloneDirectoryName
       ? getCloneDestinationBrowsePath({
           browseDirectoryPath: browsePath.directoryPath,
@@ -2937,6 +2950,7 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const browseUp = async (): Promise<void> => {
+    if (isCloneStarting) return;
     const parentPath = browsePath.parentPath;
     if (parentPath === null) {
       return;
@@ -2972,9 +2986,11 @@ function OpenCommandPaletteDialog(props: {
     },
     messages,
   );
-  const cloneDestinationBrowseGroups = browseGroups.map((group) =>
-    group.value === "directories" ? { ...group, label: gt`Select where to clone` } : group,
-  );
+  const cloneDestinationBrowseGroups = browseGroups.map((group) => ({
+    ...group,
+    ...(group.value === "directories" ? { label: gt`Select where to clone` } : {}),
+    items: isCloneStarting ? group.items.map((item) => ({ ...item, disabled: true })) : group.items,
+  }));
 
   const newProjectsRoot = newProjectFlow ? newProjectsRootFor(newProjectFlow.environmentId) : null;
   const newProjectPathPreview =
@@ -3072,12 +3088,12 @@ function OpenCommandPaletteDialog(props: {
                 title:
                   newProjectPublishTargets.length > 1
                     ? gt`Create private repository`
-                    : gt`Create private repository on ${{ host: newProjectPublishTarget.definition.label }}`,
+                    : gt`Create private repository on ${{ host: sourceControlProviderName(newProjectPublishTarget.definition.kind) }}`,
                 description:
                   newProjectName.length > 0
                     ? getNewProjectRepository(newProjectPublishTarget, newProjectPathPreview)
                     : (newProjectPublishTarget.owner ??
-                      gt`Your ${{ host: newProjectPublishTarget.definition.label }} account`),
+                      gt`Your ${{ host: sourceControlProviderName(newProjectPublishTarget.definition.kind) }} account`),
                 icon: sourceControlHostIcon(newProjectPublishTarget.definition, ITEM_ICON_CLASS),
                 titleTrailingContent: (
                   <span className="ms-auto flex items-center gap-2">
@@ -3122,13 +3138,13 @@ function OpenCommandPaletteDialog(props: {
   const resultRows = buildCommandPaletteRows(displayedGroups);
   const autoHighlightsFirstRow =
     !isBrowsing && !isRemoteProjectCloneFlow && newProjectFlow === null;
-  // Stable, so Enter and numbered shortcuts read the new rows after their flushSync.
-  const findActiveItem = useStableCallback((highlightedItemValue: string | null) =>
+  const findItemInView = (highlightedItemValue: string | null) =>
     findHighlightedCommandPaletteItem(
       displayedGroups,
       highlightedItemValue ?? (autoHighlightsFirstRow ? (resultRows.itemValues[0] ?? null) : null),
-    ),
-  );
+    );
+  // Stable, so Enter, copy and numbered shortcuts read the new rows after their flushSync.
+  const findActiveItem = useStableCallback(findItemInView);
 
   const findShortcutItem = useStableCallback((command: string | null | undefined) =>
     displayedGroups
@@ -3155,6 +3171,10 @@ function OpenCommandPaletteDialog(props: {
   const hasHighlightedBrowseItem = useStore(
     highlight,
     ({ value }) => value?.startsWith("browse:") ?? false,
+  );
+  const hasHighlightedThread = useStore(
+    highlight,
+    ({ value }) => findItemInView(value)?.threadRef !== undefined,
   );
   const canWriteSourceControl = useEnvironmentScope(
     addProjectCloneFlow?.environmentId ?? null,
@@ -3231,39 +3251,40 @@ function OpenCommandPaletteDialog(props: {
       : workspaceCanUseFileManager) &&
     typeof window !== "undefined" &&
     window.desktopBridge !== undefined;
-  const fileManagerInitialPath = (() => {
-    if (!canOpenProjectFromFileManager) {
-      return undefined;
-    }
-
-    const trimmedQuery = query.trim();
-    if (trimmedQuery.length === 0) {
-      return undefined;
-    }
-
-    const initialPath = hasTrailingPathSeparator(query)
-      ? (browseResult?.parentPath ?? trimmedQuery)
-      : browseDirectoryPath || trimmedQuery;
-
-    const resolvedPath = resolveProjectPathForDispatch(
-      initialPath,
-      currentProjectCwdForBrowse,
-      browseEnvironmentPlatform,
-    );
-    return resolvedPath.length > 0 ? resolvedPath : undefined;
-  })();
+  const fileManagerInitialPath = canOpenProjectFromFileManager
+    ? resolveFolderPickerInitialPath({
+        browseDirectoryPath,
+        browseParentPath: browseResult?.parentPath,
+        currentProjectCwd: currentProjectCwdForBrowse,
+        platform: browseEnvironmentPlatform,
+      })
+    : undefined;
 
   function isPrimaryModifierPressed(event: KeyboardEvent<HTMLInputElement>): boolean {
     return useMetaForMod ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   }
 
+  /** The row the user means, once the rows match the typed text. */
+  function settleHighlightedItem(highlightedItemValue: string | null) {
+    const rowsAreStale = deferredQuery !== query;
+    if (rowsAreStale) flushSync(() => setEnteredSearch(searchState));
+    // The new rows move the highlight to whatever took its position, so look up the row chosen before.
+    return findActiveItem(highlightedItemValue) ?? (rowsAreStale ? findActiveItem(null) : null);
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     const highlightedItemValue = highlight.getState().value;
-    if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) {
-      // Confirming an IME candidate must not submit a path or select a row.
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === "Enter" && (event.repeat || composing)) {
+      // Confirming an IME candidate must not submit a path or select a row, and a held Enter must
+      // not accept the next step, such as the proposed clone destination.
+      if (!composing) event.preventDefault();
       (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       return;
     }
+
+    const isCopy = matchesKeybindingShortcut(event, COPY_SHORTCUT, navigator.platform);
+    if (isCopy && event.currentTarget.selectionStart !== event.currentTarget.selectionEnd) return;
 
     const command = resolveShortcutCommand(event, keybindings, {
       platform: navigator.platform,
@@ -3303,6 +3324,24 @@ function OpenCommandPaletteDialog(props: {
       if (activeThreadReferenceCopyTarget === null) return;
       setOpen(false);
       void copyActiveThreadReference();
+      return;
+    }
+    if (isCopy && command === null && !composing && !event.repeat) {
+      const item = settleHighlightedItem(highlightedItemValue);
+      if (item?.threadRef) {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        void copyThreadReference(
+          threadChipCopyTarget(
+            item.threadRef,
+            typeof item.title === "string" ? item.title : (item.searchTitle ?? ""),
+            configuredHostedAppUrl(),
+            messages,
+          ),
+          { notifySuccess: true },
+        );
+      }
       return;
     }
     // ChatView ignores shortcuts while the palette is open, so intercept find here.
@@ -3356,12 +3395,6 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-    if (event.shiftKey && (event.key === "Home" || event.key === "End")) {
-      // Base UI's list navigation would cancel these; they extend the text selection.
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
-      return;
-    }
-
     if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
 
     if (
@@ -3411,10 +3444,7 @@ function OpenCommandPaletteDialog(props: {
     // Virtualization may unmount the highlighted row; handle Enter directly instead of Base UI's click.
     if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       const rowsAreStale = deferredQuery !== query;
-      if (rowsAreStale) flushSync(() => setEnteredSearch(searchState));
-      // The new rows move the highlight to whatever took its position, so look up the row chosen before.
-      const highlightedItem =
-        findActiveItem(highlightedItemValue) ?? (rowsAreStale ? findActiveItem(null) : null);
+      const highlightedItem = settleHighlightedItem(highlightedItemValue);
       if (highlightedItem || rowsAreStale) {
         (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
         event.preventDefault();
@@ -3680,7 +3710,7 @@ function OpenCommandPaletteDialog(props: {
 
   const footerTrailing = canOpenProjectFromFileManager ? (
     <CommandFooterAction
-      disabled={isPickingProjectFolder || workspaceFolderPending}
+      disabled={isPickingProjectFolder || workspaceFolderPending || isCloneStarting}
       onClick={() => {
         void handleOpenProjectFromFileManager();
       }}
@@ -3704,6 +3734,7 @@ function OpenCommandPaletteDialog(props: {
       aria-label={gt`Command palette`}
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
       footerActionLabel={footerActionLabel}
+      showCopyThreadHint={hasHighlightedThread && !hasSelectedText}
       footerTrailing={footerTrailing}
       inputAccessory={inputAccessory}
       inputProps={{
@@ -3719,6 +3750,7 @@ function OpenCommandPaletteDialog(props: {
                   })
                 : undefined,
         placeholder: inputPlaceholder,
+        readOnly: isCloneStarting,
         "aria-describedby": inputAccessory ? submitButtonId : undefined,
         ...(isBrowsing ? { dir: "ltr" } : {}),
         ...(isSubmenu
@@ -3738,6 +3770,9 @@ function OpenCommandPaletteDialog(props: {
             ? { startAddon: workspaceFolder === null ? <FolderPlusIcon /> : <FolderIcon /> }
             : {}),
         onKeyDown: handleKeyDown,
+        onSelect: ({ currentTarget }) => {
+          setHasSelectedText(currentTarget.selectionStart !== currentTarget.selectionEnd);
+        },
       }}
       mode="none"
       items={resultRows.itemValues}
@@ -3806,6 +3841,7 @@ function OpenCommandPaletteDialog(props: {
           isActionsOnly={isActionsOnly}
           keybindings={keybindings}
           onExecuteItem={executeItem}
+          onInteract={holdSearchOrder}
           onHoverItem={(value) => {
             if (!highlightClearedRef.current) return;
             highlightClearedRef.current = false;

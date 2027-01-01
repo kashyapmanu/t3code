@@ -183,7 +183,7 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "..
 import { Skeleton } from "../ui/skeleton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -1849,13 +1849,15 @@ function ScheduledTaskEditorForm({
   if (updatedTask && updatedTask !== session.task) {
     setSession({ ...rebaseTaskDraft(session, updatedTask), task: updatedTask });
   }
-  // Pinned first. The chosen project stays listed after it is archived.
-  const projects = scopedProjects
+  // Pinned first. The chosen project stays listed after it is archived or leaves the Settings scope.
+  const projects = allProjects
     .filter(
       (project) =>
-        project.archivedAt == null ||
-        project.id === draft.projectId ||
-        project.id === session.task?.projectId,
+        project.environmentId === environmentId &&
+        ((project.archivedAt == null &&
+          matchesScheduledTaskScope(scope, environmentId, project.id)) ||
+          project.id === draft.projectId ||
+          project.id === session.task?.projectId),
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -1903,7 +1905,8 @@ function ScheduledTaskEditorForm({
       };
     }
     if (draft.scheduleMode === "once" && draft.runAt) {
-      const runAt = new Date(draft.runAt);
+      const saved = draft.savedRunAt;
+      const runAt = new Date(saved?.local === draft.runAt ? saved.iso : draft.runAt);
       if (Number.isNaN(runAt.getTime())) return null;
       return {
         label: label({ type: "once", runAt: runAt.toISOString() }),
@@ -1944,12 +1947,9 @@ function ScheduledTaskEditorForm({
     query: "",
   });
   const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
-  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
+  // Until the project's refs load, the automatic base would save as `main`. A failed lookup is retried.
   const automaticBaseRefLoading =
-    automaticBaseRef &&
-    selectedProject !== undefined &&
-    automaticBaseRefs.data === null &&
-    automaticBaseRefs.error === null;
+    automaticBaseRef && selectedProject !== undefined && automaticBaseRefs.data === null;
   const instanceEntries = providerInstanceEntriesFor(
     providers,
     settings,
@@ -2222,7 +2222,12 @@ function ScheduledTaskEditorForm({
                     return;
                   setDraft((current) => ({
                     ...current,
-                    modelSelection: createModelSelection(instanceId, model),
+                    modelSelection: pickModelSelection(
+                      activeSelection,
+                      instanceId,
+                      model,
+                      instanceEntries,
+                    ),
                   }));
                 }}
               />

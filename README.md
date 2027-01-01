@@ -22,7 +22,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/hero-dark.webp" />
-  <img src="./.github/readme/better-t3/hero-light.webp" width="100%" alt="A finished chat in front of a dotted planet. The answer, with a poster of a full moon, is in the middle, chats are grouped by status on the left, and a card on the right shows the branch, changes and usage limits" />
+  <img src="./.github/readme/better-t3/hero-light.webp" width="100%" alt="A finished chat in front of a planet. The answer, with a poster of a full moon, is in the middle, chats are grouped by status on the left, and a card on the right shows the branch, changes, subagents, usage limits and how busy the computer is" />
 </picture>
 
 <p align="center">
@@ -31,17 +31,17 @@
   It is not made, supported, or endorsed by T3 Tools, Inc.
 </p>
 
-Better T3 changes how the app looks and reads. The app itself, its server, your chats, and your agents stay exactly as they are, and **⇧⌘F** takes you back to the standard interface.
+Better T3 changes how the app looks and reads. The app itself, its server, your chats, and your agents stay exactly as they are, and **⇧⌘F** by default on a Mac, or **View → Restore Bundled Frontend** anywhere, takes you back to the standard interface.
 
 ## What's different
 
 ### A sidebar sorted by what matters
 
-Chats that need you come first, then your groups, then the ones at work, then the idle ones. Each row leads with its title, and one small mark says how it is going.
+Chats that need you come first, then your groups, then the ones at work, then the idle ones. Each row leads with its title, and one small mark says how it is going. If you prefer project folders, turn on **Boring sidebar** in Settings → Sidebar. Needs you and Working can stay above them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/sidebar-dark.webp" />
-  <img src="./.github/readme/better-t3/sidebar-light.webp" width="100%" alt="The same chats in two sidebars. In standard T3 Code each row has the project first, then the title, then the computer. In Better T3 each row has the title first, and the rows are grouped under Needs you, Groups, Working and Idle" />
+  <img src="./.github/readme/better-t3/sidebar-light.webp" width="100%" alt="The same chats in three sidebars. In standard T3 Code each row has the project first, then the title, then the computer. In Better T3 each row has the title first, under Needs you, Groups, Working and Idle. By folder, Needs you and Working stay on top and the other chats sit under their project" />
 </picture>
 
 ### Point at what you mean
@@ -59,7 +59,7 @@ If you can see it, you can drag it: a file in an answer, a chat, a subagent, a p
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/drag-dark.webp" />
-  <img src="./.github/readme/better-t3/drag-light.webp" width="100%" alt="A subagent being dragged over the chat. A chip with its name is on its way, a label says Drop to add to your message, and the message already refers to a region of a picture, a file and a chat" />
+  <img src="./.github/readme/better-t3/drag-light.webp" width="100%" alt="A subagent being dragged over the chat. A chip with its name is on its way, and a label says Drop to add to your message" />
 </picture>
 
 ### Subagents and side chats open beside you
@@ -77,7 +77,7 @@ You read the answer. Everything the agent said and did on the way there is one l
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/updates-dark.webp" />
-  <img src="./.github/readme/better-t3/updates-light.webp" width="100%" alt="The line above an answer, opened: five short updates with their times and a command, and the final answer below" />
+  <img src="./.github/readme/better-t3/updates-light.webp" width="100%" alt="The line above an answer, opened: short updates and the commands the agent ran, with the final answer below" />
 </picture>
 
 ### Horizon, a quiet look
@@ -88,16 +88,37 @@ Horizon is the new default theme. It is black, white and gray, so the color that
 
 ### Limits you can read at a glance
 
-Each bar shows what you have left and when it resets. The thin line shows where you would be at an even pace.
+**Simple** shows what you have left and when it resets, with a thin line where an even pace would put you. **Detailed** draws the week so far and where it is heading.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/usage-dark.webp" />
   <img src="./.github/readme/better-t3/usage-light.webp" width="100%" alt="The usage page, with session and weekly limit bars made of small squares, for Claude and Codex" />
 </picture>
 
+### See where your usage goes
+
+Usage is a full page. It opens on what each day cost, or how many tokens it used, split by agent. Below the chart are the same numbers by type, by model and by day. Pick your own range of dates, or switch to shares with the **%** button.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/usage-dark.webp" />
+  <img src="./.github/readme/better-t3/usage-light.webp" width="100%" alt="The Usage page: a total cost for 30 days, a bar for each day split between Claude Code and Codex, and a breakdown by model" />
+</picture>
+
+### Settings with room to breathe
+
+Settings is a full page, and every setting says what it does. Choose the interface font in Settings → Appearance.
+
+### Arrange it your way
+
+Keep pages in a rounded card, or run them to the edge. Put the page links at the bottom of the sidebar, or in a narrow column on its left.
+
+### Pick the right voice model
+
+Compare every transcription model by accuracy, speed and size in Settings → Voice, sort them, and download the one you want.
+
 ### Quotes that stay out of the way
 
-Quote part of an answer, add a note, and send. The quote looks the same in the chat as it did while you typed it.
+Select part of an answer, press **Cite**, and add a note. Do it as often as you need, then send. The quote looks the same in the chat as it did while you typed it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/quotes-dark.webp" />
@@ -132,12 +153,12 @@ Quote part of an answer, add a note, and send. The quote looks the same in the c
         <img src="./.github/readme/better-t3/details-light.webp" width="100%" alt="Two details cards: one for a chat with two running subagents and a side chat, and a shorter one for a chat without any" />
       </picture>
       <br /><strong>A details card that says only what matters</strong><br />
-      It shows the branch, its changes and your limits, and adds one line for subagents and one for side chats when a chat has some.
+      The branch, its changes, your limits and how busy the computer is, plus a line for subagents and side chats when a chat has some.
     </td>
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/colors-dark.webp" />
-        <img src="./.github/readme/better-t3/colors-light.webp" width="100%" alt="Part of an answer with three file names in blue and two subagent names in purple" />
+        <img src="./.github/readme/better-t3/colors-light.webp" width="100%" alt="A message with two chat names in purple, and an answer with two file names in blue and a skill in orange" />
       </picture>
       <br /><strong>Three colors for references</strong><br />
       Files are blue, conversations are purple, and tools are orange, so you can tell what a name is before you read it.
@@ -147,7 +168,7 @@ Quote part of an answer, add a note, and send. The quote looks the same in the c
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="./.github/readme/better-t3/notices-dark.webp" />
-        <img src="./.github/readme/better-t3/notices-light.webp" width="100%" alt="Three pills: waiting on 2 subagents, usage limit reached with the time it resets, and branch changed with a button to restore it" />
+        <img src="./.github/readme/better-t3/notices-light.webp" width="100%" alt="The pill above the message box, opened: it lists the two subagents the chat is waiting on, how long each has worked, and a Stop button" />
       </picture>
       <br /><strong>One pill for everything</strong><br />
       What the agent does or waits for, a usage limit, and a changed branch take turns in the same pill, above the message box. What is behind it is one click away.
@@ -165,9 +186,11 @@ Quote part of an answer, add a note, and send. The quote looks the same in the c
 
 A few more:
 
+- Charts and pictures are smooth. If you like dots, turn them on in Settings → Appearance → Dithering.
 - Usage opens as a full page, and you can pick your own range of dates.
 - When the sidebar is closed, its button counts the chats that finished or need you.
 - With T3 Code's thread groups turned on, each group folds under its name in the sidebar.
+- When the agent needs an answer, it asks right above the message box. Pick one with a click or a shortcut, or type your own.
 - Canceling a voice recording of 10 seconds or more asks you first.
 
 Everything else comes from T3 Code: Claude Code, Codex, and other agents in one place, on your own subscriptions, with Git built in. The [docs](./docs/README.md) cover it.

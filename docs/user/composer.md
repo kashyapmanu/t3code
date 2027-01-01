@@ -9,7 +9,7 @@ On web and desktop, select the model's logo beside **Send** to see or change the
 ## Limits and large pastes
 
 - **Message length**: Up to 120,000 characters.
-- **Large pastes**: Pasting 32 KiB+ of text (or any paste that would exceed the message limit) turns it into a text-file attachment so it doesn't bloat the prompt. Use `Cmd+Shift+V` (Apple) or `Ctrl+Shift+V` (Windows/Linux) to paste inline instead.
+- **Large pastes**: Pasting 32 KiB+ of text (or any paste that would exceed the message limit) turns it into a text-file attachment so it doesn't bloat the prompt. Use `Cmd+Shift+V` (Apple) or `Ctrl+Shift+V` (Windows/Linux) to paste inline instead; this skips [secret detection](./secrets.md).
 
 ## Formatting
 
@@ -22,12 +22,13 @@ The composer renders Markdown live as you type and reveals raw markers when your
 
 ## Attach files
 
-Attach up to **100 files** per message:
+Drag, paste or pick up to **100 files** per message. Mobile also accepts shares from other apps.
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
 - **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, you can attach files up to 2 GiB each on this computer or over a direct LAN or Tailscale connection. Video attachments pass a file path. Only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- When answering an agent's **question**, choose **Attach files**, paste an image or tap the mobile attachment button. Only custom answers support files. The 100-file limit covers the entire set of answers. The agent gets saved paths.
 
-Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
+Files upload to the environment's machine as soon as you attach them; uploads start immediately on the thread's machine, and all uploads must finish before sending or reloading. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
@@ -61,7 +62,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 ## Custom models and defaults
 
-- **New thread model**: New threads use the project's default model, or the environment's if the project has none or its provider is turned off. Set either in **Settings → Threads** on web or desktop. With no default set, web and desktop reuse the current thread's model or your last pick, and mobile reuses the last model you picked for a new thread. If there is nothing to reuse, T3 Code chooses a model automatically.
+- **New thread model**: New threads use the project's default model, or the environment's if the project has none or its provider is turned off. A project's available default takes priority over the environment's. Set either in **Settings → Threads** on web or desktop. With no default set, web and desktop reuse the current thread's model or your last pick, and mobile reuses the last model you picked for a new thread. If there is nothing to reuse, T3 Code chooses a model automatically.
 - **Remembered options**: T3 Code remembers the options you last used with a model. Leaving reasoning level or service tier unset uses the provider's default.
 - **Custom models**: Add unlisted models under **Models** on a provider's page in **Settings → Providers** (not supported for Antigravity, which uses its account catalog).
 - **Rename a built-in model across all clients**: Add an entry in the server's `userdata/settings.json`:
@@ -76,6 +77,10 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
   }
 }
 ```
+
+## Switch providers
+
+When switching providers or resuming a fork without native history, repeat essential constraints and reattach files. The new session gets selected history, prioritizing the original request and recent turns. It can retrieve older messages. Attachments and reasoning traces don't transfer. Set `T3CODE_CONTEXT_HANDOFF_TOKEN_CAP` on the server to change the initial allowance (default 16,000 tokens, range 1,024–64,000).
 
 ## Quote an assistant response
 
@@ -101,13 +106,15 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer:
 
 - **Revert and keep changes**: Rewinds the conversation only.
-- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree threads when no other thread or active session shares that directory.
+- **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). This discards your own later edits. Only available for worktree threads when no other thread or active session shares that directory.
 
 Rewinding removes later messages from the active thread and provider history (requires provider rewind support), but cannot undo external actions or separate provider memory.
 
 ## Prompt stash
 
 On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
+
+With several drafts, type to filter by prompt or attachment name, use the arrow keys to choose a draft, and press Enter to restore it. Escape clears the search or closes the list. On Mac, press `Cmd+W` with the list open and search closed to delete the highlighted prompt.
 
 - Holds up to 100 prompts in browser storage; stashes are never auto-deleted.
 - Stashes with uploaded files must be restored in their original environment. Uploads expire after 24 hours; use **Attach again** or remove expired files before sending.
@@ -179,7 +186,7 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
 - Provider commands must start the message. `/model` and `$` skills work on any line.
-- `/fork` opens a new thread with the conversation through the last completed agent reply.
+- `/fork` opens a new thread with the conversation through the last completed agent reply. For a quick question, use [side chats](./thread-sidebar.md#side-chats).
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
@@ -201,7 +208,7 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 - **Pull requests (`#`)**: On web and desktop, type `#` to browse recent PRs in the current repository (linked PRs appear first), type digits to match by number, or type a word to search by text.
 - **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server (or on a linked machine when Linked environments is enabled). You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand. Dropping a thread from an unlinked environment attaches a snapshot transcript file instead.
 - **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the thread's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the thread's workspace; the agent's file access permissions still apply.
-- **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model.
+- **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model. A mention leaves the workspace and model unchanged.
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
 
 ## Attached files
@@ -217,6 +224,7 @@ Select an image or video attachment or link to preview it.
 - **Web and desktop**: Right-click media to save it or copy its path/URL.
 - **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to T3 Code if you switched away during the download; the copy finishes then.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
+- Pause a video for **Copy video frame**.
 
 File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
 
@@ -227,3 +235,38 @@ Following an agent's file link to a file outside the workspace opens it read-onl
 ## HTML and PDF files in the file viewer
 
 On web and desktop, HTML and PDF files open rendered (HTML previews are sandboxed from your T3 Code session; line-specific HTML links open source view). On mobile, PDFs open in the native iOS viewer or an installed Android viewer.
+
+## Activity log
+
+The activity log shows what an agent is doing during a turn—shell commands, file edits, searches, and tool calls—as expandable summaries in the conversation.
+
+- Expand a summary group on web and desktop to inspect commands, tool inputs, status, and exit codes.
+- Expand an individual tool call to view its output. Running commands stream live, showing the most recent output for long logs.
+- Select **Open diff** on a file change to review the edit.
+
+Configure **Settings → Chat → Tool calls in chat** (web and desktop) or **Settings → Appearance → Tool calls in chat** (mobile) to reduce noise in the conversation. This setting applies per device or browser.
+
+| Mode                   | Behavior                                                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Show all** (default) | Shows all tool calls and summaries.                                                                                                                       |
+| **Hide successful**    | Shows a call while it runs and keeps it only if it fails.                                                                                                 |
+| **Hide all**           | Hides every tool call and shows **Thinking** while the agent works.                                                                                       |
+| **Zen**                | Also hides intermediate agent messages, showing only your prompt and the agent's final reply once the turn ends (plus any reply finished before a steer). |
+
+In Zen on web and desktop, the pill above the message box shows what the agent is doing and for how long. Select it to see the latest thought and the steps so far.
+
+When a long reply arrives while you are at the end of the chat, Zen on web and desktop scrolls to its first line. Select **Scroll to end** to jump to the end.
+
+Approvals, questions, and errors are always shown. On web and desktop, opening Find temporarily reveals hidden intermediate messages.
+
+### Screen reader announcements
+
+On web and desktop, configure **Settings → Chat → Screen reader announcements** to hear turn progress for the open thread (per device/browser):
+
+- **Status only**: Announces when a turn starts, needs approval or input, and finishes.
+- **Status and messages**: Also reads intermediate agent messages once complete (long messages are truncated). The final reply is not read automatically so you can read it yourself after hearing **Done**.
+- **Everything**: Adds the current step (such as the command running); rapid steps may be skipped for newer ones.
+
+Agent reasoning text is never read. Announcements follow actual agent activity regardless of **Tool calls in chat**.
+
+**Screen reader window title** exposes thread and project names on shared screens. Turn it on in **Settings → Chat → Screen reader window title** to prefix the window title with the open thread's status (**Working**, **Needs approval**, or **Needs your input**), thread title, and project name. The status prefix clears when the turn ends. This title is visible in your taskbar, window switcher, and shared screens, and time trackers that group by window title will count each status separately.

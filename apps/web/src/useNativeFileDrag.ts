@@ -37,19 +37,34 @@ export function useNativeFileDrag(
     environmentId === hostEnvironmentId &&
     canOperate;
 
-  const startNativeDrag = (environmentId: EnvironmentId) =>
+  const startNativeDrag = (environmentId: EnvironmentId, view: Window) => {
+    // The path can take a moment. Letting go before it is known cancels the drag.
+    let released = false;
+    const markReleased = () => {
+      released = true;
+    };
+    view.addEventListener("pointerup", markReleased, { once: true });
+    view.addEventListener("pointercancel", markReleased, { once: true });
     void (async () => {
       const { path } = splitFilePathPosition(await resolvePath());
+      if (released) return;
       const started = await window.desktopBridge?.startFileDrag({ environmentId, path });
       if (!started) throw new Error(m(msg("The file is unavailable on this computer.")));
       if (droppable) rememberDraggedFile(environmentId, path);
-    })().catch((error: unknown) => {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Unable to drag file")),
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+    })()
+      .catch((error: unknown) => {
+        if (released) return;
+        toastManager.add({
+          type: "error",
+          title: m(msg("Unable to drag file")),
+          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+        });
+      })
+      .finally(() => {
+        view.removeEventListener("pointerup", markReleased);
+        view.removeEventListener("pointercancel", markReleased);
       });
-    });
+  };
 
   return {
     draggable: enabled || undefined,
@@ -61,11 +76,12 @@ export function useNativeFileDrag(
       // The pointer carries the chip, since a drag the browser runs cannot turn into the real file.
       event.preventDefault();
       event.stopPropagation();
+      const view = event.currentTarget.ownerDocument.defaultView ?? window;
       followPointerFileDrag(
         event.nativeEvent,
         { type: "file", environmentId, path: shownPath },
         droppable,
-        () => startNativeDrag(environmentId),
+        () => startNativeDrag(environmentId, view),
       );
     },
   };

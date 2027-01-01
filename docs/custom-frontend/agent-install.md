@@ -4,6 +4,9 @@ This is a step-by-step guide for a coding agent (Claude Code, Codex, T3 Code its
 Better T3, this fork's unofficial frontend, on a Mac that already runs T3 Code. Follow it in order and don't skip the
 checks. One step at the end needs the person: an agent can't click the app's trust dialog.
 
+Check the system you are running on first. The files must be on the computer that shows the T3 Code
+window. If you run somewhere else, such as a remote server or WSL, stop and tell the person.
+
 > **What this changes.** Only the UI that the T3 Code desktop app loads. The app, its server, the
 > threads, settings and running agents stay as they are. The switch reloads the window, so ask
 > the person to send any unsent message first. One menu item undoes it.

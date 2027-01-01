@@ -1,6 +1,6 @@
 # Appearance and themes
 
-Customize T3 Code's theme, light/dark appearance, math rendering, motion, and custom CSS. Appearance settings are saved per device or browser.
+In **Settings → Appearance** choose light, dark or system mode and a theme for each. Mobile keeps separate themes and font settings. Android 12+ can use wallpaper colors with **Material You**. Appearance settings are saved per device or browser.
 
 ## Switch themes and appearance
 
@@ -35,6 +35,8 @@ On web and desktop, charts, usage meters, and loading images are smooth. Turn on
 ## Custom themes
 
 On web and desktop, choose **Add theme** in **Settings → Appearance** to create or import a theme. Open a theme’s menu to edit or export it as JSON. An imported VS Code theme also colors code with its syntax colors.
+
+On mobile, choose **Add theme** in **Settings → Appearance** to create a theme, or to add a T3 Code or VS Code theme from a file or copied JSON. It stays on that device. Custom CSS and syntax colors do not apply on mobile.
 
 ### Custom CSS
 

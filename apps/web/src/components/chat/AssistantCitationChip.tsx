@@ -25,7 +25,7 @@ import {
   openAssistantCitation,
   useSideChatParentId,
 } from "../../lib/assistantCitationNavigation";
-import { useOwnerWindow } from "../../lib/ownerWindow";
+import { isHTMLElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
@@ -248,6 +248,7 @@ export function AssistantCitationChip({
   const commentInputRef = useRef<HTMLTextAreaElement>(null);
   const commentPopupRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const focusMovedToControlRef = useRef(false);
   const anchorName = `--citation-${useId()}`;
   const [scrolledSource, setScrolledSource] = useState<AssistantCitationSourceAnchor>();
   const [pencil, setPencil] = useState<{
@@ -406,6 +407,18 @@ export function AssistantCitationChip({
         <Popover
           open={commentEditor.open && !voiceSetupOpen}
           onOpenChange={(open, eventDetails) => {
+            if (
+              !open &&
+              eventDetails.reason === "escape-key" &&
+              (eventDetails.event.repeat ||
+                eventDetails.event.metaKey ||
+                eventDetails.event.ctrlKey ||
+                eventDetails.event.altKey ||
+                eventDetails.event.shiftKey)
+            ) {
+              eventDetails.cancel();
+              return;
+            }
             // Asking whether to discard a long recording leaves the comment open behind the dialog.
             if (!open && isVoiceCancelConfirmationOpen()) {
               eventDetails.cancel();
@@ -415,6 +428,13 @@ export function AssistantCitationChip({
               eventDetails.cancel();
               return;
             }
+            // The popup closes during focusout, while the document's active element is still the body.
+            const focusTarget =
+              eventDetails.reason === "focus-out" && "relatedTarget" in eventDetails.event
+                ? eventDetails.event.relatedTarget
+                : null;
+            focusMovedToControlRef.current =
+              isHTMLElementOfAnyWindow(focusTarget) && focusTarget.tabIndex >= 0;
             commentEditor.onOpenChange(open);
           }}
         >
@@ -497,9 +517,12 @@ export function AssistantCitationChip({
               finalFocus={
                 commentEditor.onRestoreFocus
                   ? () => {
-                      const activeElement = document.activeElement;
+                      const focusMovedToControl = focusMovedToControlRef.current;
+                      focusMovedToControlRef.current = false;
+                      if (focusMovedToControl) return false;
+                      const { activeElement, body } = view.document;
                       if (
-                        activeElement === document.body ||
+                        activeElement === body ||
                         (activeElement !== null && commentPopupRef.current?.contains(activeElement))
                       ) {
                         commentEditor.onRestoreFocus?.();

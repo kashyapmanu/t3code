@@ -1,9 +1,13 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { releaseChannelOf } from "@t3tools/shared/releaseResource";
 import { msg, T, useGT, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
+import { RELEASE_CHANNEL } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useRunningAppVersion } from "../../state/desktopUpdate";
+import { getDesktopUpdateReleaseUrl } from "../desktopUpdate.logic";
 import { T3AppIcon } from "../T3AppIcon";
 import { Button, InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -12,15 +16,26 @@ import { useSettingsSearchTarget } from "./settingsLayout";
 
 const REPOSITORY_URL = "https://github.com/pingdotgg/t3code";
 
-function CopyableVersion({ value, label }: { readonly value: string; readonly label: string }) {
+function CopyableVersion({
+  value,
+  label,
+  releaseUrl = null,
+}: {
+  readonly value: string;
+  readonly label: string;
+  /** Where the value leads. It then links there, and a button beside it copies. */
+  readonly releaseUrl?: string | null;
+}) {
   const gt = useGT();
   const messages = useMessages();
-  const { copyToClipboard } = useCopyToClipboard<void>({
+  const [copiedValue, setCopiedValue] = useState<string | null>(null);
+  const { copyToClipboard, isCopied: hasCopied } = useCopyToClipboard<string>({
     target: {
       target: "version",
       unavailableMessage: msg("Clipboard API is unavailable while copying version."),
       failureMessage: msg("Failed to copy version to the clipboard."),
     },
+    onCopy: setCopiedValue,
     onError: (error) => {
       toastManager.add(
         stackedThreadToast({
@@ -31,14 +46,43 @@ function CopyableVersion({ value, label }: { readonly value: string; readonly la
       );
     },
   });
+  const isCopied = hasCopied && copiedValue === value;
+  if (releaseUrl) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1">
+        <SharedTooltipTrigger
+          render={
+            <InlineButton
+              tone="muted"
+              aria-label={`${value}, ${gt`View release on GitHub`}`}
+              render={<a href={releaseUrl} target="_blank" rel="noreferrer noopener" />}
+            >
+              <code className="text-xs [overflow-wrap:anywhere]">{value}</code>
+            </InlineButton>
+          }
+          label={gt`View release on GitHub`}
+        />
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="icon-micro"
+              variant="ghost-muted"
+              className="shrink-0"
+              aria-label={isCopied ? gt`Copied` : label}
+              onClick={() => copyToClipboard(value, value)}
+            />
+          }
+          label={isCopied ? gt`Copied` : msg("Copy version")}
+        >
+          {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+        </SharedTooltipTrigger>
+      </span>
+    );
+  }
   return (
     <SharedTooltipTrigger
       render={
-        <InlineButton
-          tone="muted"
-          aria-label={label}
-          onClick={() => copyToClipboard(value, undefined)}
-        >
+        <InlineButton tone="muted" aria-label={label} onClick={() => copyToClipboard(value, value)}>
           <code className="text-xs [overflow-wrap:anywhere]">{value}</code>
         </InlineButton>
       }
@@ -59,6 +103,14 @@ export function AboutApps({
 }) {
   const gt = useGT();
   const version = useRunningAppVersion();
+  // Dev and unversioned builds have no release, and preview releases stay drafts that 404 for users.
+  const releaseUrl =
+    RELEASE_CHANNEL === "dev" ||
+    RELEASE_CHANNEL === "preview" ||
+    releaseChannelOf(version) === "preview" ||
+    version === "0.0.0"
+      ? null
+      : getDesktopUpdateReleaseUrl(version);
   const targetRef = useSettingsSearchTarget<HTMLElement>(id);
   return (
     <article
@@ -77,7 +129,11 @@ export function AboutApps({
             <span>
               <T>Version</T>
             </span>
-            <CopyableVersion value={version} label={gt`Copy version ${{ version }}`} />
+            <CopyableVersion
+              value={version}
+              label={gt`Copy version ${{ version }}`}
+              releaseUrl={releaseUrl}
+            />
           </div>
         </div>
       </div>

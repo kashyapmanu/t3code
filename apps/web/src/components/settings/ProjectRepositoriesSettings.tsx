@@ -20,7 +20,7 @@ import {
   FolderIcon,
   PlusIcon,
 } from "lucide-react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { Plural, T, useGT, useMessages, Var } from "gt-react";
 import { useId, useState } from "react";
 
 import { checkProjectAccess, reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
@@ -401,7 +401,11 @@ function AddTrackedFolderDialog(props: {
               ) : hiddenCount > 0 ? (
                 <p className="px-2 py-1.5 text-xs text-muted-foreground">
                   <T>
-                    <Var>{hiddenCount}</Var> more. Keep typing to narrow the list.
+                    <Var>{hiddenCount}</Var>{" "}
+                    <Plural n={hiddenCount} one="more">
+                      more
+                    </Plural>
+                    . Keep typing to narrow the list.
                   </T>
                 </p>
               ) : !props.canBrowse ? (

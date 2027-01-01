@@ -14,6 +14,11 @@ const OWN_SETTINGS: ReadonlyArray<OwnSetting> = [
     storageKey: "t3code:folder-status-sections",
     schema: Schema.Boolean,
   },
+  {
+    name: "sidebarThreadGroupTint",
+    storageKey: "t3code:thread-group-tint",
+    schema: Schema.Boolean,
+  },
 ];
 type OwnSetting = {
   [Name in keyof ClientSettings]: {
@@ -21,7 +26,7 @@ type OwnSetting = {
     readonly storageKey: string;
     readonly schema: Schema.Codec<ClientSettings[Name], unknown>;
   };
-}["usageDither" | "boringSidebarStatusSections"];
+}["usageDither" | "boringSidebarStatusSections" | "sidebarThreadGroupTint"];
 
 function hasWindow(): boolean {
   return typeof window !== "undefined";

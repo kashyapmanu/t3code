@@ -180,8 +180,18 @@ function hasCurrentProviderWorkspaceSnapshot(
 // The agent reloads skills on these, but the composer's per-cwd skill list is cached separately.
 const SKILL_RELOAD_COMMANDS = new Set(["/reload-skills", "/reload-plugins"]);
 
-export function isSkillReloadCommand(prompt: string): boolean {
-  return SKILL_RELOAD_COMMANDS.has(prompt.trim().toLowerCase());
+/** The provider refresh a sent message calls for, or null when it does not reload skills. */
+export function skillReloadRefresh(sent: {
+  readonly prompt: string;
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId | null | undefined;
+  readonly cwd: string | null | undefined;
+}) {
+  const { environmentId, instanceId, cwd } = sent;
+  if (!instanceId || !cwd || !SKILL_RELOAD_COMMANDS.has(sent.prompt.trim().toLowerCase())) {
+    return null;
+  }
+  return { environmentId, input: { instanceId, cwd, fresh: true } };
 }
 
 export function resolveProviderSkillsForCwd(
@@ -477,4 +487,16 @@ export function createProviderWorkspaceSnapshotRefreshAtomFamily(input: {
     target: ProviderWorkspaceSnapshotRefreshTarget,
   ): Atom.Atom<ProviderWorkspaceSnapshotRefreshState> =>
     family({ environmentId: target.environmentId, instanceId: target.instanceId, cwd: target.cwd });
+}
+
+/** A short history bounds storage and lets older favorites fall out of the list. */
+export function rankSlashSkills<T extends { id: string }>(
+  skills: readonly T[],
+  recent: readonly string[],
+) {
+  const scores = new Map<string, number>();
+  for (const [index, id] of recent.entries()) {
+    scores.set(id, (scores.get(id) ?? 0) + 1 / (1 + index / 8));
+  }
+  return [...skills].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0));
 }
