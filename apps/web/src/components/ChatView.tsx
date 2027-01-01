@@ -385,7 +385,6 @@ import {
 import { DraftDots } from "./chat/DraftDots";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { DraftProjectControl } from "./chat/DraftProjectControl";
-import { ImageComparisonProvider } from "./chat/ImageComparisonContext";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import { pendingDraftWork } from "./chat/pendingDraftWork";
 import {
@@ -5148,23 +5147,7 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      <ComposerHandleContext value={composerRef}>
-        <ImageComparisonProvider
-          threadKey={routeThreadKey}
-          comment={
-            canAttachPreviewFile
-              ? {
-                  environmentId,
-                  projectId: activeProject?.id,
-                  target: composerDraftTarget,
-                  onSend: sendPreviewAnnotationStable,
-                }
-              : undefined
-          }
-        >
-          {content}
-        </ImageComparisonProvider>
-      </ComposerHandleContext>
+      <ComposerHandleContext value={composerRef}>{content}</ComposerHandleContext>
     </FileMetadataThreadProvider>
   );
 }
