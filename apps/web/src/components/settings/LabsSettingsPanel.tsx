@@ -1,4 +1,3 @@
-import { hiddenSettingInUse, hiddenSettingsVisible } from "@t3tools/client-runtime/hidden-settings";
 import { FlaskConicalIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 
@@ -30,35 +29,10 @@ export function LabsSettingsPanel() {
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <WorkflowsRow />
         <BackgroundCompactionRow />
+        <FoldBackgroundUpdatesRow />
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
       </SettingsSection>
-      <HiddenSettingsSection />
     </SettingsPageContainer>
-  );
-}
-
-function HiddenSettingsSection() {
-  const subsection = useSettingsSubsection();
-  const visible = useClientSettings(hiddenSettingsVisible);
-  const canHide = useClientSettings((settings) => !hiddenSettingInUse(settings));
-  if (!visible) return null;
-  return (
-    <SettingsSection
-      {...subsection("hidden-settings")}
-      headerAction={
-        canHide ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            onClick={() => void updateClientSettings({ hiddenSettingsUnlocked: false })}
-          >
-            <T>Hide again</T>
-          </Button>
-        ) : null
-      }
-    >
-      <FoldBackgroundUpdatesRow />
-    </SettingsSection>
   );
 }
 
