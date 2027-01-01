@@ -144,15 +144,11 @@ export function dropReference(element: Element, reference: DraggedReference): bo
  * subagent, a pull request, an issue or a file. Dropping it anywhere on a chat adds it there.
  */
 export function startReferenceDrag(view: Document): () => void {
-  let dragging = false;
   // The app draws the chip itself, so every drag looks the same; the browser's own picture is empty.
   const emptyImage = view.createElement("img");
   emptyImage.src = EMPTY_IMAGE;
-  const end = () => {
-    if (!dragging) return;
-    dragging = false;
-    endThreadContextDrag();
-  };
+  // `dragend` fires only in the window the drag started in; the highlight may be in another one.
+  const end = () => endThreadContextDrag();
   const onDragStart = (event: DragEvent) => {
     end();
     nativeDragLabel = null;
@@ -179,7 +175,6 @@ export function startReferenceDrag(view: Document): () => void {
     const { dataTransfer } = event;
     if (dataTransfer === null || !isElementOfAnyWindow(event.target)) return;
     if (!carriesReference(dataTransfer)) return;
-    dragging = true;
     const found = findThreadContextDropTarget(event.target);
     overThreadContextTarget(
       found,

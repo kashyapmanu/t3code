@@ -333,6 +333,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
   --font-system: system-ui, sans-serif;
+  /* Tailwind's greys have a `none` hue, which Chromium 134 and older mixes in as blue or yellow. */
+  --color-zinc-50: oklch(98.5% 0 0);
+  --color-neutral-100: oklch(97% 0 0);
+  --color-neutral-400: oklch(70.8% 0 0);
+  --color-neutral-950: oklch(14.5% 0 0);
   --font-sans:
     "Geist Mono Variable", "Geist Mono", -apple-system, BlinkMacSystemFont, "Inter Variable",
     "Segoe UI", system-ui, sans-serif;
@@ -2052,7 +2057,7 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   --contrast-placeholder: color-mix(
     in oklab,
     color-mix(in oklab, var(--placeholder) var(--appearance-contrast-base), var(--background)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+    var(--appearance-contrast-target) var(--appearance-contrast-border-boost)
   );
   --contrast-secondary-label: color-mix(
     in oklab,

@@ -120,7 +120,13 @@ function RunHistory({
       </p>
       {steps.length > 0 ? (
         // Reversed, so it opens at the newest step and stays there while more arrive.
-        <div data-activity="steps" role="group" aria-label={gt`Steps so far`} tabIndex={0}>
+        <div
+          data-activity="steps"
+          role="group"
+          aria-label={gt`Steps so far`}
+          aria-keyshortcuts="Space Shift+Space"
+          tabIndex={0}
+        >
           <ol>
             {steps.map((entry) => (
               <li key={entry.id}>
