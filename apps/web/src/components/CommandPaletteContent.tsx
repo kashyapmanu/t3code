@@ -123,13 +123,6 @@ export function CommandPaletteContent({
                 <span>{footerActionLabel}</span>
               </KbdGroup>
             ) : null}
-            {showCopyThreadHint ? (
-              // Wraps on narrow screens, so the footer would change height between rows.
-              <KbdGroup spaced className="max-sm:hidden">
-                <KbdShortcut>{formatShortcutLabel(COPY_SHORTCUT)}</KbdShortcut>
-                <span>{gt`Copy thread`}</span>
-              </KbdGroup>
-            ) : null}
             {/* Backspace and Escape both go back from a submenu, so they share one hint. */}
             <KbdGroup spaced>
               <span className="inline-flex gap-0.5">
@@ -144,6 +137,19 @@ export function CommandPaletteContent({
                 ) : null}
               </span>
               <span>{escapeLabel ?? <T>Close</T>}</span>
+            </KbdGroup>
+            {/* Kept in place so the footer never reflows, and hidden on narrow screens so it cannot wrap. */}
+            <KbdGroup
+              spaced
+              aria-hidden={showCopyThreadHint ? undefined : true}
+              className={
+                showCopyThreadHint
+                  ? "whitespace-nowrap max-sm:hidden"
+                  : "invisible whitespace-nowrap max-sm:hidden"
+              }
+            >
+              <KbdShortcut>{formatShortcutLabel(COPY_SHORTCUT)}</KbdShortcut>
+              <span>{gt`Copy thread`}</span>
             </KbdGroup>
           </div>
           {footerTrailing}
