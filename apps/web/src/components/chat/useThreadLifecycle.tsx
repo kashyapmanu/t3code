@@ -739,7 +739,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     />
   ) : activeThreadWokeVisible ? (
     <ThreadStatusLine
-      pattern="wait"
+      pattern="settled"
       label={gt`Woke from snooze`}
       actionLabel={gt`Dismiss`}
       onAction={acknowledgeActiveThreadWokeStable}
