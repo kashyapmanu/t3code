@@ -72,7 +72,7 @@ function CopyableVersion({
               onClick={() => copyToClipboard(value, value)}
             />
           }
-          label={isCopied ? gt`Copied` : msg("Copy version")}
+          label={isCopied ? gt`Copied` : gt`Copy version`}
         >
           {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
         </SharedTooltipTrigger>
