@@ -59,6 +59,7 @@ import {
   InfinityIcon,
   PinIcon,
   PinOffIcon,
+  ShipWheelIcon,
   SquarePenIcon,
   TerminalIcon,
   ArchiveIcon,
@@ -2683,6 +2684,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   label for the wider row controls. */}
               {pinIndicator}
               {hostPressureIcon}
+              {isCaptainCard ? (
+                <ShipWheelIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              ) : null}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
             {sortable?.isDragging ? (
