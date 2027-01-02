@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
@@ -14,12 +15,13 @@ import {
   ShieldIcon,
   type LucideIcon,
 } from "lucide-react";
-import { memo, useEffect, useState, type ReactNode, type Ref } from "react";
+import { memo, useEffect, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { cn } from "~/lib/utils";
 import type { PendingApproval } from "../../session-logic";
 import { useQuietThreadVisibleTurnItemsValue } from "../../state/entities";
-import { childThreadApprovalsAtom } from "../../state/threads";
+import { childThreadApprovalsAtom, shownCaptainRequestAtom } from "../../state/threads";
 import { ApprovalRequestBody } from "./ApprovalRequestBody";
+import { CaptainRequests } from "./CaptainRequests";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
@@ -27,7 +29,7 @@ import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import type { PendingRequestItem } from "./pendingRequestItems";
 import { SecretRequestCard } from "./SecretRequestCard";
-import { measureDock, StatusDockCard } from "./StatusDockCard";
+import { DOCK_UNFRAMED_CLASS, measureDock, StatusDockCard } from "./StatusDockCard";
 import { selectPendingRequestItems } from "./threadSelections";
 import { APPROVAL_PRESENTATION } from "./TimelinePendingApprovalRow";
 import { ThreadDockActivityFace, type ThreadDockActivity } from "./ThreadDockActivity";
@@ -58,6 +60,10 @@ function RequestItemCard({
   }
 }
 
+const NO_CAPTAIN_REQUEST_ATOM = Atom.make({ index: 0, request: undefined, folded: false }).pipe(
+  Atom.withLabel("captain-request:none"),
+);
+
 /** What the pill shows. It stays as it was while the pill fades out. */
 const DockFace = memo(
   function DockFace({ children }: { readonly children: ReactNode; readonly leaving: boolean }) {
@@ -82,7 +88,7 @@ export function ThreadStatusDock({
   approvals,
   respondingRequestIds,
   canOperateThread,
-  childApprovalsShownElsewhere = false,
+  captain = null,
   onRespondToApproval,
   onOpenThread,
   activity,
@@ -100,8 +106,8 @@ export function ThreadStatusDock({
   approvals: ReadonlyArray<PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;
-  /** Set for a captain, whose threads ask through its own card. */
-  childApprovalsShownElsewhere?: boolean;
+  /** Set for a captain, whose threads' requests show here. */
+  captain?: ComponentProps<typeof CaptainRequests> | null;
   onRespondToApproval: (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
@@ -114,6 +120,9 @@ export function ThreadStatusDock({
   const m = useMessages();
   const gt = useGT();
   const childApprovals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const { request: captainRequest } = useAtomValue(
+    captain === null ? NO_CAPTAIN_REQUEST_ATOM : shownCaptainRequestAtom(captain.threadRef),
+  );
   const requestItems = useQuietThreadVisibleTurnItemsValue(threadRef, selectPendingRequestItems);
   const [closedKey, setClosedKey] = useState<string | null>(null);
   const [approval] = approvals;
@@ -185,13 +194,14 @@ export function ThreadStatusDock({
         label={m(label)}
         position={position(requestItems.length)}
       >
-        {/* The request's own card, without its frame: the dock is the frame here. */}
-        <div className="p-1.5 *:border-0 *:bg-transparent *:p-0 *:[&>div:last-child]:border-0 *:[&>div:last-child]:bg-transparent">
+        <div className={DOCK_UNFRAMED_CLASS}>
           <RequestItemCard environmentId={environmentId} item={request} />
         </div>
       </StatusDockCard>
     );
-  } else if (!childApprovalsShownElsewhere && childApprovals.length > 0) {
+  } else if (captain !== null && captainRequest !== undefined) {
+    content = <CaptainRequests {...captain} />;
+  } else if (captain === null && childApprovals.length > 0) {
     content = <ChildThreadApprovals approvals={childApprovals} onOpenThread={onOpenThread} />;
   } else if (activity && (activity.working || activity.background !== null || hasSummary)) {
     content = (

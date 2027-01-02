@@ -31,17 +31,8 @@ import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
-import {
-  ChevronRightIcon,
-  CircleDashedIcon,
-  CircleIcon,
-  CircleSlashIcon,
-  EyeIcon,
-  EyeOffIcon,
-  SearchIcon,
-  SquareIcon,
-} from "lucide-react";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { ChevronDownIcon, EyeIcon, EyeOffIcon, SearchIcon, SquareIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { useCaptainActivityStore } from "~/captainActivityStore";
 import { useMoveToCaptain } from "~/hooks/useMoveToCaptain";
@@ -70,11 +61,11 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import { CircleAlertFilledIcon, CircleCheckFilledIcon, CircleHelpFilledIcon } from "../Icons";
 import { RelativeTime } from "../RelativeTime";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 import { Button, InlineButton } from "../ui/button";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Input } from "../ui/input";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
@@ -83,24 +74,30 @@ import { AgentElapsed } from "./AgentElapsed";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { focusCaptainRequest } from "./CaptainRequests";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import { THREAD_DETAILS_PANEL_ROW_CLASS } from "./threadDetailsPanelStyles";
+import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import {
+  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+  THREAD_DETAILS_PANEL_ROW_CLASS,
+} from "./threadDetailsPanelStyles";
 import { toSubagentElapsedInput } from "./threadSubagentsPanel.logic";
+import { failedToolIconClassName, TraceSignal } from "./TraceSignal";
+import type { TracePattern } from "./TraceSignal.logic";
 
 /** Rows a group shows before "Show more". */
 const GROUP_PREVIEW = 8;
 /** Below this, scanning the list beats typing. */
 const SEARCH_FROM = 8;
 
-const GROUP_ICON: Record<
+const GROUP_MARK: Record<
   CaptainThreadGroup,
-  { icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>; className: string }
+  { pattern: TracePattern; live?: boolean; className?: string }
 > = {
-  needsYou: { icon: CircleHelpFilledIcon, className: "text-warning" },
-  failed: { icon: CircleAlertFilledIcon, className: "text-destructive" },
-  working: { icon: CircleDashedIcon, className: "text-info-foreground" },
-  waiting: { icon: CircleIcon, className: "text-muted-foreground" },
-  done: { icon: CircleCheckFilledIcon, className: "text-success-foreground" },
-  stopped: { icon: CircleSlashIcon, className: "text-muted-foreground" },
+  needsYou: { pattern: "ask", className: "text-warning" },
+  failed: { pattern: "fail", className: failedToolIconClassName },
+  working: { pattern: "work", live: true },
+  waiting: { pattern: "wait" },
+  done: { pattern: "done" },
+  stopped: { pattern: "stop" },
 };
 
 const rowTitle = (row: ThreadSubagentOverviewRow) =>
@@ -148,8 +145,10 @@ function ModelName({ model: { label, provider } }: { readonly model: CaptainThre
           driverKind={provider.driver}
           displayName={provider.displayName ?? provider.driver}
           acpRegistryIconUrl={provider.iconUrl}
-          showBadge={false}
-          iconClassName="size-3 opacity-60"
+          accentColor={provider.accentColor}
+          showBadge={provider.accentColor !== undefined}
+          size="compact"
+          iconClassName="size-3"
         />
       )}
       <span className="truncate">{label}</span>
@@ -435,46 +434,68 @@ export function CaptainThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
         if (members.length === 0) return null;
         // Beside live work, what is over starts folded: the captain handles failures. A search opens all it finds.
         const isOver = group === "done" || group === "stopped";
-        const startsOpen = !anyLive || !(isOver || group === "failed");
+        const foldsAway = isOver || group === "failed";
+        const startsOpen = !anyLive || !foldsAway;
         const isOpen = folded !== "" || startsOpen !== toggled.has(group);
         const shown = full.has(group) || folded !== "" ? members : members.slice(0, GROUP_PREVIEW);
+        const name =
+          group === "needsYou" ? (
+            <T context="group of threads that wait for the user">Needs you</T>
+          ) : group === "failed" ? (
+            <T context="group of failed threads">Failed</T>
+          ) : group === "working" ? (
+            <T context="group of running threads">Working</T>
+          ) : group === "waiting" ? (
+            <T context="group of threads waiting to run">Waiting</T>
+          ) : group === "done" ? (
+            <T context="group of finished threads">Done</T>
+          ) : (
+            <T context="group of stopped threads">Stopped</T>
+          );
+        const count = <span className="font-normal tabular-nums opacity-70">{members.length}</span>;
+        const chevron = (
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+              "transition-transform motion-reduce:transition-none",
+              !isOpen && "-rotate-90 rtl:rotate-90",
+            )}
+          />
+        );
         return (
           <section key={group} className="px-2 pb-1">
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              onClick={() => toggle(setToggled, group)}
-              className="group/captain-group flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-left text-2xs font-medium text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              {group === "needsYou" ? (
-                <T context="group of threads that wait for the user">Needs you</T>
-              ) : group === "failed" ? (
-                <T context="group of failed threads">Failed</T>
-              ) : group === "working" ? (
-                <T context="group of running threads">Working</T>
-              ) : group === "waiting" ? (
-                <T context="group of threads waiting to run">Waiting</T>
-              ) : group === "done" ? (
-                <T context="group of finished threads">Done</T>
-              ) : (
-                <T context="group of stopped threads">Stopped</T>
-              )}
-              <span className="tabular-nums">{members.length}</span>
-              <ChevronRightIcon
-                aria-hidden
-                className={cn(
-                  "ms-auto size-3.5 transition-transform motion-reduce:transition-none",
-                  isOpen
-                    ? "rotate-90 opacity-0 group-hover/captain-group:opacity-100 group-focus-visible/captain-group:opacity-100"
-                    : "rtl:rotate-180",
-                )}
-              />
-            </button>
+            {foldsAway ? (
+              // A muted disclosure, as the thread panel folds its finished agents.
+              <ThreadDetailsControl
+                tone="muted"
+                aria-expanded={isOpen}
+                onClick={() => toggle(setToggled, group)}
+              >
+                {chevron}
+                <span className="truncate text-xs font-normal">{name}</span>
+                {count}
+              </ThreadDetailsControl>
+            ) : (
+              <CollapsibleSectionHeader
+                variant="plain"
+                expanded={isOpen}
+                onClick={() => toggle(setToggled, group)}
+                accessory={
+                  <>
+                    {count}
+                    {isOpen ? null : chevron}
+                  </>
+                }
+              >
+                {name}
+              </CollapsibleSectionHeader>
+            )}
             {isOpen ? (
               <ul>
                 {shown.map((row) => {
                   const title = rowTitle(row);
-                  const { icon: Icon, className } = GROUP_ICON[group];
+                  const mark = GROUP_MARK[group];
                   const model = sharedModel === null ? (models.get(row.key) ?? null) : null;
                   const state = rowState(group, row, environmentId);
                   const link = resolveThreadCurrentPullRequestLink(
@@ -500,7 +521,11 @@ export function CaptainThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
                         onOpen={open}
                         onRemove={removal(row)}
                       >
-                        <Icon aria-hidden className={cn("size-4 shrink-0", className)} />
+                        <TraceSignal
+                          pattern={mark.pattern}
+                          live={mark.live ?? false}
+                          className={cn("mt-0.5", mark.className)}
+                        />
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span
                             dir={textDirection(title)}
@@ -519,7 +544,11 @@ export function CaptainThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
                               )}
                             >
                               {model === null ? null : <ModelName model={model} />}
-                              {model === null || state === null ? null : <span aria-hidden>·</span>}
+                              {model === null || state === null ? null : (
+                                <span aria-hidden className="-ms-1">
+                                  ,
+                                </span>
+                              )}
                               {state === null ? null : <span className="shrink-0">{state}</span>}
                             </span>
                           )}

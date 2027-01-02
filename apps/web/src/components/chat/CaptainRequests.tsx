@@ -27,8 +27,17 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { use, useState, type FormEvent, type ReactNode } from "react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  KeyRoundIcon,
+  LinkIcon,
+  MessageCircleQuestionMarkIcon,
+  ShieldIcon,
+  XIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import {
@@ -51,14 +60,14 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 
 import ChatMarkdown from "../ChatMarkdown";
-import { CircleHelpFilledIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
-import { BackgroundThreadContext } from "./backgroundThread";
 import { ChildApprovalBody } from "./ChildThreadApprovals";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { DOCK_UNFRAMED_CLASS, StatusDockCard } from "./StatusDockCard";
+import { markdownPlainText } from "./timelineMinimapItems";
 import { pickedModel } from "./usePendingThreadRequests";
 
 // The card's own header has the dismiss button.
@@ -333,7 +342,7 @@ function RequestBody(props: {
       );
     case "secret":
       return (
-        <div className="px-4 pb-3">
+        <div className={DOCK_UNFRAMED_CLASS}>
           <SecretRequestCard
             environmentId={thread.environmentId}
             item={request.item}
@@ -343,7 +352,7 @@ function RequestBody(props: {
       );
     case "link":
       return (
-        <div className="px-4 pb-3">
+        <div className={DOCK_UNFRAMED_CLASS}>
           <LinkRequestCard
             environmentId={thread.environmentId}
             item={request.item}
@@ -363,18 +372,25 @@ function RequestBody(props: {
   }
 }
 
+const REQUEST_ICON = {
+  question: MessageCircleQuestionMarkIcon,
+  approval: ShieldIcon,
+  secret: KeyRoundIcon,
+  link: LinkIcon,
+  action: MessageCircleQuestionMarkIcon,
+} satisfies Record<CaptainRequest["kind"], LucideIcon>;
+
 /**
- * Everything a captain's threads need from the user, one at a time above its composer, so nobody
- * has to open a thread to unblock it.
+ * Everything a captain's threads need from the user, one at a time in the captain's status dock, so
+ * nobody has to open a thread to unblock it.
  */
 export function CaptainRequests(props: {
   readonly threadRef: ScopedThreadRef;
   readonly onOpenThread: (thread: ScopedThreadRef) => void;
   readonly onAskCaptain: (thread: ScopedThreadRef, title: string) => void;
-  /** The captain's own question has the number keys. */
-  readonly quietKeys: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const requests = useAtomValue(captainRequestsAtom(props.threadRef));
   const { index, request, folded } = useAtomValue(shownCaptainRequestAtom(props.threadRef));
   if (request === undefined) return null;
@@ -382,31 +398,49 @@ export function CaptainRequests(props: {
     pickCaptainRequest(appAtomRegistry, props.threadRef, requests[next]!.key, fold);
   const own = isCaptainsOwn(request, props.threadRef);
   const title = own ? gt`Captain` : request.thread.title;
+  const needsYou = gt`${{ title }} needs you`;
+  const text = markdownPlainText(captainRequestText(request, m));
+  const Icon = REQUEST_ICON[request.kind];
+  const position =
+    requests.length > 1
+      ? gt({
+          context: "position in a list, such as 1 of 3",
+        })`${{ position: String(index + 1) }} of ${{ count: String(requests.length) }}`
+      : null;
   return (
-    <section
+    <StatusDockCard
       data-captain-requests
-      aria-label={gt`${{ title }} needs you`}
-      className="mb-2 flex max-h-96 flex-col overflow-y-auto rounded-xl border border-warning/40 bg-card"
-    >
-      <header className="flex min-h-9 items-center gap-1 ps-3.5 pe-2 py-1 text-xs">
-        <CircleHelpFilledIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
-        <span className="flex min-w-0 flex-1 px-0.5">
-          {own ? (
-            <span className="truncate font-medium text-foreground">{title}</span>
-          ) : (
-            <InlineButton
-              onClick={() =>
-                props.onOpenThread(scopeThreadRef(request.thread.environmentId, request.thread.id))
-              }
-            >
-              <span className="truncate" dir={textDirection(title)}>
-                {title}
-              </span>
-            </InlineButton>
-          )}
-        </span>
-        {requests.length > 1 ? (
-          <span className="flex shrink-0 items-center text-muted-foreground tabular-nums">
+      role="group"
+      aria-label={needsYou}
+      wide={request.kind !== "approval"}
+      open={!folded}
+      onOpenChange={(open) => pick(index, !open)}
+      icon={<Icon aria-hidden className="text-warning" />}
+      label={text}
+      toggleTitle={needsYou}
+      question={{
+        cardLabel: own ? (
+          title
+        ) : (
+          <InlineButton
+            tone="muted"
+            className="max-w-full"
+            onClick={() =>
+              props.onOpenThread(scopeThreadRef(request.thread.environmentId, request.thread.id))
+            }
+          >
+            <span className="truncate">{title}</span>
+          </InlineButton>
+        ),
+        cardLabelDir: textDirection(title),
+        minimizeLabel: gt`Minimize`,
+        pillLabel: `${needsYou}: ${text}`,
+      }}
+      position={
+        position === null ? null : folded ? (
+          position
+        ) : (
+          <span className="flex items-center">
             <Button
               variant="ghost-muted"
               size="icon-xs"
@@ -416,9 +450,7 @@ export function CaptainRequests(props: {
             >
               <ChevronLeftIcon className="rtl:rotate-180" />
             </Button>
-            {gt({
-              context: "position in a list, such as 1 of 3",
-            })`${{ position: String(index + 1) }} of ${{ count: String(requests.length) }}`}
+            {position}
             <Button
               variant="ghost-muted"
               size="icon-xs"
@@ -429,25 +461,15 @@ export function CaptainRequests(props: {
               <ChevronRightIcon className="rtl:rotate-180" />
             </Button>
           </span>
-        ) : null}
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label={folded ? gt`Show the request` : gt`Hide the request`}
-          aria-expanded={!folded}
-          onClick={() => pick(index, !folded)}
-        >
-          <ChevronDownIcon className={folded ? "rotate-180" : undefined} />
-        </Button>
-        {request.kind === "question" ? (
-          <QuestionActions key={request.key} request={request} />
-        ) : null}
-      </header>
-      {folded ? null : (
-        <BackgroundThreadContext value={use(BackgroundThreadContext) || props.quietKeys}>
-          <RequestBody key={request.key} request={request} onAskCaptain={props.onAskCaptain} />
-        </BackgroundThreadContext>
-      )}
-    </section>
+        )
+      }
+      actions={
+        request.kind === "question" ? <QuestionActions key={request.key} request={request} /> : null
+      }
+    >
+      <div className="max-h-80 overflow-y-auto">
+        <RequestBody key={request.key} request={request} onAskCaptain={props.onAskCaptain} />
+      </div>
+    </StatusDockCard>
   );
 }

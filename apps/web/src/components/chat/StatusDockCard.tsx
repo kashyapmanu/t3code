@@ -20,6 +20,10 @@ import "./StatusDock.css";
 export const DOCK_SURFACE_CLASS =
   "pointer-events-auto mx-auto max-w-full overflow-hidden text-foreground";
 
+/** Draws a request's own card without its frame: the dock is the frame around it. */
+export const DOCK_UNFRAMED_CLASS =
+  "p-1.5 *:border-0 *:bg-transparent *:p-0 *:[&>div:last-child]:border-0 *:[&>div:last-child]:bg-transparent";
+
 /** A notice in a pill of its own, such as read aloud. */
 export function StatusDockPill({ className, ...props }: ComponentProps<"div">) {
   return (
@@ -214,8 +218,8 @@ export function StatusDockCard({
 }: Omit<ComponentProps<typeof Collapsible>, "className" | "render"> & {
   icon: ReactNode;
   label: ReactNode;
-  /** Which of several waiting requests this is, such as "1/3". */
-  position?: string | null | undefined;
+  /** Which of several waiting requests this is, such as "1/3", with its pager where it has one. */
+  position?: ReactNode;
   /** Tooltip of the bar, which opens and closes the card. */
   toggleTitle?: string;
   actions?: ReactNode;

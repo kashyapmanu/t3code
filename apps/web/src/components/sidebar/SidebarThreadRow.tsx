@@ -1233,7 +1233,8 @@ const rowToken = (id: SidebarRowItemId): SidebarRowToken => ({ id, form: null, k
 
 /** A captain's card names it and says how its threads are doing, whatever rows show. */
 const CAPTAIN_CARD_LAYOUT: SidebarRowLayout = {
-  top: [rowToken("title")],
+  // The status closes the title's line, as on other rows.
+  top: [rowToken("title"), rowToken("time")],
   middle: [],
   bottom: [
     rowToken("projectIcon"),
@@ -1241,7 +1242,6 @@ const CAPTAIN_CARD_LAYOUT: SidebarRowLayout = {
     rowToken("spacer"),
     rowToken("subagents"),
     rowToken("pullRequest"),
-    rowToken("time"),
   ],
   hidden: [],
   keepLines: ["bottom"],

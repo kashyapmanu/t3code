@@ -260,6 +260,10 @@ export interface FakeThread {
   /** Makes this a thread a linked environment's agent started, delegated from that thread. */
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
+  /** Makes this a captain, which runs other threads. */
+  readonly captain?: OrchestrationV2ThreadShell["captain"];
+  /** Makes this a thread that captain runs; its shell follows its latest run and pending request. */
+  readonly runBy?: ThreadId;
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   /** An item of another thread shows as inherited, as in a fork of that thread. */
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
@@ -298,6 +302,10 @@ const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSub
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const pending =
+    thread.runBy === undefined
+      ? undefined
+      : thread.runtimeRequests?.find((request) => request.status === "pending");
   return {
     id: thread.id,
     projectId: PROJECT_ID,
@@ -316,10 +324,11 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       : { pendingBackgroundTasks: thread.pendingBackgroundTasks }),
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
     ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
+    ...(thread.captain === undefined ? {} : { captain: thread.captain }),
     lineage: {
-      rootThreadId: parentOf(thread) ?? thread.id,
-      parentThreadId: parentOf(thread) ?? null,
-      relationshipToParent: thread.providerSubagentOf ? "subagent" : null,
+      rootThreadId: parentOf(thread) ?? thread.runBy ?? thread.id,
+      parentThreadId: parentOf(thread) ?? thread.runBy ?? null,
+      relationshipToParent: thread.providerSubagentOf || thread.runBy ? "subagent" : null,
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
@@ -328,8 +337,11 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     latestRunId: latest?.id ?? null,
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
-    pendingRuntimeRequest: null,
+    status: latest ? (thread.runBy === undefined ? "completed" : latest.status) : "idle",
+    pendingRuntimeRequest:
+      pending === undefined
+        ? null
+        : { id: pending.id, kind: pending.kind, createdAt: pending.createdAt },
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
@@ -373,6 +385,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       forkedFrom: null,
       ...(shell.linkOrigin === undefined ? {} : { linkOrigin: shell.linkOrigin }),
       ...(shell.delegatedFrom === undefined ? {} : { delegatedFrom: shell.delegatedFrom }),
+      ...(shell.captain === undefined ? {} : { captain: shell.captain }),
       createdBy: shell.createdBy,
       creationSource: shell.creationSource,
       createdAt: AT,

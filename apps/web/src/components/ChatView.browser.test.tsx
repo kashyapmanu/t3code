@@ -2112,6 +2112,72 @@ it("Zen keeps a run's timer, thought and steps in the pill and out of the chat",
   expect(steps.getByRole("listitem").elements()).toHaveLength(2);
 });
 
+it("a captain's dock keeps a typed answer through minimizing and paging", async () => {
+  const captain = threadWithHistory("captain", 1);
+  const asks = (name: string, question: string) => {
+    const history = threadWithHistory(name, 1);
+    const [prompt] = history.items;
+    const requestId = `${name}-request`;
+    return {
+      ...history,
+      runBy: captain.id,
+      // Only a thread still at work waits on its question.
+      runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+      runtimeRequests: [
+        {
+          id: requestId,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: prompt!.updatedAt,
+          resolvedAt: null,
+        },
+      ] as never,
+      items: [
+        prompt!,
+        {
+          ...prompt!,
+          id: TurnItemId.make(requestId),
+          ordinal: 1,
+          type: "user_input_request",
+          requestId,
+          questions: [{ id: "answer", header: name, question, options: [] }],
+        } as never,
+      ],
+    };
+  };
+  using _environment = installFakeEnvironment(
+    [
+      { ...captain, captain: { promotedAt: "2026-01-01T00:00:00.000Z" } },
+      asks("cache", "Which cache?"),
+      asks("queue", "Which queue?"),
+    ],
+    { settings: { captainsEnabled: true } },
+  );
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${captain.id}`);
+  const answer = page.getByRole("textbox", { name: "Your own answer" });
+  await expect.element(answer).toBeVisible();
+  expect(document.querySelectorAll("[data-dock-card]")).toHaveLength(1);
+  await userEvent.fill(answer, "Redis please");
+
+  // These scenarios load no styles, so the dock's buttons never hold still for a pointer.
+  const press = async (name: string | RegExp) => {
+    const button = page.getByRole("button", { name });
+    await expect.element(button).toBeVisible();
+    (button.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+  };
+  await press("Minimize");
+  await expect.element(answer).not.toBeInTheDocument();
+  await press(/needs you: Which/);
+  await expect.element(answer).toHaveValue("Redis please");
+
+  await press("Next request");
+  await expect.element(answer).toHaveValue("");
+  await press("Previous request");
+  await expect.element(answer).toHaveValue("Redis please");
+});
+
 it("the model's logo opens the chat settings; Escape closes them before it stops the agent", async () => {
   await page.viewport(1000, 640);
   const history = threadWithHistory("settings", 1);
