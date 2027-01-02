@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
+  clientHost: false,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
@@ -137,7 +138,30 @@ vi.mock(import("~/browser/openFileInPreview"), async (original) => {
 vi.mock(import("./OfficeFilePreview"), () => ({
   OfficeFilePreview: ({ src }: { src: string }) => <div data-testid="office-preview">{src}</div>,
 }));
-vi.mock(import("./FileBreadcrumbs"), () => ({ FileBreadcrumbs: () => <></> }));
+vi.mock(import("~/state/clientHostEnvironment"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    clientHostEnvironmentAtom: (() => Atom.make(() => state.clientHost)) as never,
+  };
+});
+// The real file name menu without the folder crumbs, which need a file tree.
+vi.mock(import("./FileBreadcrumbs"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    FileBreadcrumbs: (props) => (
+      <actual.CurrentFileMenu
+        copyPath={props.currentAbsolutePath ?? null}
+        onCopyContents={props.onCopyContents ?? null}
+        onAddToChat={props.onAddToChat}
+      >
+        File name
+      </actual.CurrentFileMenu>
+    ),
+  };
+});
 vi.mock(import("./FileBrowserPanel"), () => ({
   default: ({
     onRefreshSelectedFile,
@@ -221,6 +245,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { buildFileReviewComment } from "~/reviewCommentContext";
 import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
 import FilePreviewPanel from "./FilePreviewPanel";
+import { ComposerHandleContext } from "~/composerHandleContext";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
@@ -238,6 +263,7 @@ function setup() {
   state.assetResources = [];
   state.openedBrowserUrls = [];
   state.diffWorkersReady = true;
+  state.clientHost = false;
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
   state.writeFile.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -1110,6 +1136,150 @@ describe("workspace browser preview refresh", () => {
     expect(seenRevisions.at(-1)).not.toBe(workspaceMutationId);
     if (isPdf) expect(state.fileRefresh).not.toHaveBeenCalled();
     else expect(state.fileRefresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("current file menu", () => {
+  const notes = () => {
+    state.file = {
+      relativePath: "notes.txt",
+      contents: "hello\n",
+      byteLength: 6,
+      truncated: false,
+    };
+  };
+
+  it.each(["click", "right-click", "Shift+F10"])(
+    "opens by %s, and its copy marks the header button as copied",
+    async (way) => {
+      using _settings = setup();
+      notes();
+      await using screen = await render(filePreview("notes.txt"));
+      using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      const name = screen.getByRole("button", { name: "File name" });
+      if (way === "click") await userEvent.click(name);
+      else if (way === "right-click") await userEvent.click(name, { button: "right" });
+      else {
+        (name.element() as HTMLElement).focus();
+        await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+      }
+      await expect.element(page.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+      await expect.element(page.getByRole("menuitem", { name: "Add to chat" })).toBeVisible();
+      await userEvent.click(page.getByRole("menuitem", { name: "Copy contents" }));
+      await vi.waitFor(() => expect(write).toHaveBeenCalledWith("hello\n"));
+      await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+    },
+  );
+
+  it("copies the path from the menu and the contents from the header button", async () => {
+    using _settings = setup();
+    notes();
+    await using screen = await render(filePreview("notes.txt"));
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await userEvent.click(screen.getByRole("button", { name: "File name" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Copy path" }));
+    await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith("/workspace/notes.txt"));
+    await userEvent.click(screen.getByRole("button", { name: "Copy contents" }));
+    await vi.waitFor(() => expect(write).toHaveBeenLastCalledWith("hello\n"));
+    await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+  });
+
+  it("adds a link to the file to the chat draft", async () => {
+    using _settings = setup();
+    notes();
+    const insertTextAtEnd = vi.fn(() => true);
+    await using screen = await render(
+      <ComposerHandleContext value={{ current: { insertTextAtEnd } as never }}>
+        {filePreview("notes.txt")}
+      </ComposerHandleContext>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "File name" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Add to chat" }));
+    await vi.waitFor(() =>
+      expect(insertTextAtEnd).toHaveBeenCalledExactlyOnceWith("[notes.txt](notes.txt) ", {
+        ensureLeadingBoundary: true,
+      }),
+    );
+  });
+
+  it("copies the whole of a large file from the button and the menu, with one Save", async () => {
+    using _settings = setup();
+    // The fragment swallows the revision the viewer appends to the URL.
+    state.assetUrl = {
+      _tag: "Success",
+      url: "data:text/plain,the%20whole%20file#",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    };
+    await using screen = await render(markdownPreview(true, "the", "large.txt"));
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    expect(screen.container.querySelectorAll('button[aria-label="Save file"]')).toHaveLength(1);
+    await vi.waitFor(async () => {
+      await userEvent.click(
+        screen.container.querySelector<HTMLElement>(
+          'button[aria-label="Copy contents"], button[aria-label="Copied"]',
+        )!,
+      );
+      expect(write).toHaveBeenCalledWith("the whole file");
+    });
+    write.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "File name" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Copy contents" }));
+    await vi.waitFor(() => expect(write).toHaveBeenCalledWith("the whole file"));
+
+    const realFetch = globalThis.fetch;
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) =>
+        String(input).startsWith("data:") ? new Response("x") : realFetch(input, init),
+      );
+    const saved: string[] = [];
+    using _click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    state.mintUrl.mockResolvedValue("data:text/plain,x");
+    await userEvent.click(screen.getByRole("button", { name: "Save file" }));
+    await vi.waitFor(() => expect(saved).toEqual(["large.txt"]));
+  });
+
+  it.each([
+    { viewer: "the app's PDF viewer", native: false, saves: 1 },
+    { viewer: "Chromium's PDF viewer, which has its own", native: true, saves: 0 },
+  ])("offers $saves header Save for a PDF in $viewer", async ({ native, saves }) => {
+    using _settings = setup();
+    using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(native);
+    state.clientHost = true;
+    state.assetUrl = {
+      _tag: "Success",
+      url: "data:application/pdf,",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      fileRevision: "1",
+    };
+    await using screen = await render(filePreview("report.pdf"));
+    await vi.waitFor(() =>
+      expect(screen.container.querySelectorAll('button[aria-label="Save file"]')).toHaveLength(
+        saves,
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Copy contents" }).query()).toBeNull();
+    if (native) return;
+    const saved: string[] = [];
+    using _click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    const realFetch = globalThis.fetch;
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) =>
+        String(input).startsWith("http://environment.test/")
+          ? new Response("x")
+          : realFetch(input, init),
+      );
+    await userEvent.click(screen.getByRole("button", { name: "Save file" }));
+    await vi.waitFor(() => expect(saved).toEqual(["report.pdf"]));
   });
 });
 

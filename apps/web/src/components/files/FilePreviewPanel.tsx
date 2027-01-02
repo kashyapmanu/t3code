@@ -130,10 +130,15 @@ import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
-import { BrowserDocumentFrame, isPdfPreviewFile } from "./BrowserDocumentFrame";
+import {
+  BrowserDocumentFrame,
+  isPdfPreviewFile,
+  usesNativePdfViewer,
+} from "./BrowserDocumentFrame";
 import { LargeTextPreview } from "./LargeTextPreview";
 import { PreviewImage } from "./PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
+import { useAddFileToChat } from "./useAddFileToChat";
 import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
@@ -397,7 +402,6 @@ export function WorkspaceBrowserPreview(props: {
   readonly title: string;
   readonly workspaceMutationId: string | null;
   readonly refreshRevision?: number;
-  readonly hideSave?: boolean;
 }) {
   const messages = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
@@ -490,15 +494,6 @@ export function WorkspaceBrowserPreview(props: {
       pdf={pdf}
       isLocalFile={isLocalFile}
       threadRef={props.threadRef}
-      pdfActions={
-        props.hideSave ? null : (
-          <WorkspaceFileSaveAction
-            environmentId={props.environmentId}
-            resource={resource}
-            name={props.title}
-          />
-        )
-      }
     />
   );
 }
@@ -1931,6 +1926,10 @@ function FilePreviewPanelContent({
   });
   // Everything preview-related keys off previewPath; a folder has no preview.
   const previewPath = isFolder ? null : relativePath;
+  const addFileToChat = useAddFileToChat();
+  const addCurrentFileToChat = useStableCallback(() => {
+    if (previewPath !== null) addFileToChat(previewPath);
+  });
   const [explorerOpen, setExplorerOpen] = useState(() => !dialog && initialExplorerOpen());
   const [selectedFiles, setSelectedFiles] = useState<readonly string[]>([]);
   const [savingFiles, setSavingFiles] = useState<readonly string[] | null>(null);
@@ -2047,10 +2046,34 @@ function FilePreviewPanelContent({
       }),
   });
   const isCopied = hasCopied && copiedPath === previewPath;
+  // One copy path for the header button and the file name's menu; a large file is read on demand.
   // The header and the explorer take no value that changes with the text, so typing skips both.
   const copyContents = useStableCallback(() => {
-    if (file.data && previewPath !== null) copyToClipboard(file.data.contents, previewPath);
+    if (previewPath === null) return;
+    if (!showsLargeText) {
+      if (file.data) copyToClipboard(file.data.contents, previewPath);
+      return;
+    }
+    const copy = copyLargeText.current;
+    if (!copy) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not copy file`,
+        description: gt`Wait for the file to finish loading before copying.`,
+      });
+      return;
+    }
+    void copy()
+      .then((text) => copyToClipboard(text, previewPath))
+      .catch((cause: unknown) =>
+        toastManager.add({
+          type: "error",
+          title: gt`Could not read file`,
+          description: thrownErrorMessage(cause, m) ?? gt`Try again.`,
+        }),
+      );
   });
+  const offersCopy = canCopyContents || showsLargeText;
   const refreshFile = file.refresh;
   const contentFocusRef = useRef<HTMLDivElement>(null);
   const fileEditorRef = useRef<FileEditor | null>(null);
@@ -2129,8 +2152,10 @@ function FilePreviewPanelContent({
         ? resolveLiteralFilePath(relativePath, cwd)
         : null;
   const downloadFile = useFileDownload(environmentId);
-  // PDFs, large text, and binary or document files render their own Save button.
-  const rendersOwnSave = isPdf || showsLargeText || rendersDocumentPreview;
+  const isLocalFile = useAtomValue(clientHostEnvironmentAtom(environmentId));
+  // Large text, binary or document files and Chromium's PDF viewer bring their own Save button.
+  const rendersOwnSave =
+    showsLargeText || rendersDocumentPreview || (isPdf && usesNativePdfViewer(isLocalFile));
   const count = selectedFiles.length;
   const savesSelection = downloadFile !== null && count > (previewPath === null ? 0 : 1);
   const handleSave = savesSelection
@@ -2346,6 +2371,11 @@ function FilePreviewPanelContent({
                 relativePath={breadcrumbPath}
                 trail={breadcrumbTrail}
                 workspaceMutationId={workspaceMutationId}
+                currentAbsolutePath={absolutePath}
+                onCopyContents={offersCopy ? copyContents : null}
+                onAddToChat={
+                  previewPath && attachment === undefined ? addCurrentFileToChat : undefined
+                }
               />
             </div>
           </ScrollArea>
@@ -2404,7 +2434,7 @@ function FilePreviewPanelContent({
               )}
             </FileSurfaceAction>
           ) : null}
-          {canCopyContents ? (
+          {offersCopy ? (
             <FileSurfaceAction
               label={isCopied ? gt`Copied` : gt`Copy contents`}
               onPress={copyContents}
@@ -2412,15 +2442,11 @@ function FilePreviewPanelContent({
               {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
             </FileSurfaceAction>
           ) : null}
-          {showsLargeText && absolutePath && relativePath ? (
-            <LargeFileActions
+          {showsLargeText && absolutePath && relativePath && !savesSelection ? (
+            <WorkspaceFileSaveAction
               environmentId={environmentId}
-              threadRef={threadRef}
-              absolutePath={absolutePath}
-              draftCwd={draft ? cwd : null}
+              resource={largeFileResource(threadRef, absolutePath, draft ? cwd : null)}
               name={relativePath}
-              copyContents={copyLargeText}
-              hideSave={savesSelection}
             />
           ) : null}
           {handleSave ? (
@@ -2661,7 +2687,6 @@ function FilePreviewPanelContent({
               title={relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
-              hideSave={savesSelection}
             />
           ) : relativePath && absolutePath && showsLargeText ? (
             <WorkspaceLargeTextPreview
@@ -2866,63 +2891,6 @@ function largeFileResource(
         path: absolutePath,
         disposition: "attachment",
       };
-}
-
-/** Copy and save for a file past the 1 MB preview, which the panel holds only in its viewer. */
-function LargeFileActions(props: {
-  environmentId: EnvironmentId;
-  threadRef: ScopedThreadRef;
-  absolutePath: string;
-  draftCwd: string | null;
-  name: string;
-  copyContents: RefObject<(() => Promise<string>) | null>;
-  hideSave: boolean;
-}) {
-  const m = useMessages();
-  const gt = useGT();
-  const [copiedPath, setCopiedPath] = useState<string | null>(null);
-  const { copyToClipboard, isCopied: hasCopied } = useCopyToClipboard<string>({
-    target: namedClipboardTarget(props.name),
-    onCopy: setCopiedPath,
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: gt`Could not copy file`,
-        description: thrownErrorMessage(error, m) ?? error.message,
-      }),
-  });
-  const isCopied = hasCopied && copiedPath === props.absolutePath;
-  const showError = (cause: unknown) => {
-    toastManager.add({
-      type: "error",
-      title: gt`Could not read file`,
-      description: thrownErrorMessage(cause, m) ?? gt`Try again.`,
-    });
-  };
-  return (
-    <>
-      <FileSurfaceAction
-        label={isCopied ? gt`Copied` : gt`Copy contents`}
-        onPress={() => {
-          const copy = props.copyContents.current;
-          if (!copy) return;
-          const path = props.absolutePath;
-          void copy()
-            .then((text) => copyToClipboard(text, path))
-            .catch(showError);
-        }}
-      >
-        {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-      </FileSurfaceAction>
-      {props.hideSave ? null : (
-        <WorkspaceFileSaveAction
-          environmentId={props.environmentId}
-          resource={largeFileResource(props.threadRef, props.absolutePath, props.draftCwd)}
-          name={props.name}
-        />
-      )}
-    </>
-  );
 }
 
 export function WorkspaceLargeTextPreview(props: {
