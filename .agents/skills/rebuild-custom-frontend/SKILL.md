@@ -1,6 +1,6 @@
 ---
 name: rebuild-custom-frontend
-description: Update this fork to the installed T3 Code nightly, then rebuild, install and push the custom frontend. Use only when the person asks to rebuild or update their custom frontend.
+description: Update this fork to the installed T3 Code nightly and also check better t3 remote, then rebuild, install and push the custom frontend. Use only when the person asks to rebuild or update their custom frontend.
 disable-model-invocation: true
 ---
 
@@ -28,5 +28,7 @@ Otherwise this is the person's request:
 > fork's branch to origin.
 >
 > Then go through the new UI with me, as that section describes.
+
+Also go through the better t3 code from which I made a fork of this custom frontend and lets change useful changes from there also based on our taste.
 
 Anything the person adds when they run the skill comes on top of this.
