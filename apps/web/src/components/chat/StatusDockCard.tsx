@@ -1,4 +1,5 @@
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { ArrowDownIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -236,6 +237,7 @@ export function StatusDockCard({
   };
   children: ReactNode;
 }) {
+  const gt = useGT();
   const ref = useRef<HTMLDivElement>(null);
   const focusInsideOnToggleRef = useRef(false);
   const previousOpenRef = useRef(open);
@@ -275,6 +277,21 @@ export function StatusDockCard({
             >
               {question.cardLabel}
             </span>
+            {/* Shows while the dock can scroll to the end, and presses the dock's own arrow. */}
+            <button
+              type="button"
+              data-activity="header-arrow"
+              aria-label={gt`Scroll to end`}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={(event) =>
+                event.currentTarget
+                  .closest('[data-activity="frame"]')
+                  ?.querySelector<HTMLButtonElement>(':scope > [data-activity="arrow"]')
+                  ?.click()
+              }
+            >
+              <ArrowDownIcon aria-hidden />
+            </button>
             <CollapsibleTrigger
               type="button"
               data-activity="minimize"

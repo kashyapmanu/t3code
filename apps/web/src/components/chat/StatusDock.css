@@ -331,6 +331,7 @@ button[data-activity="main"]:enabled,
   :is(
     [data-activity="main"],
     [data-activity="arrow"],
+    [data-activity="header-arrow"],
     [data-activity="row"],
     [data-activity="minimize"]
   ) {
@@ -361,7 +362,27 @@ button[data-activity="main"]:enabled,
   opacity: 0;
   transform: scale(0.65);
 }
+/* An open question card has no bar under it for the arrow to sit on, and would lose its last
+   control to it, so the arrow moves into the card's first row. */
+[data-activity="frame"]:has([data-dock-card] > [data-activity="question-header"])
+  > [data-activity="arrow"] {
+  visibility: hidden;
+}
+[data-activity="header-arrow"] {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  cursor: pointer;
+}
+[data-activity="frame"][data-scroll] [data-activity="header-arrow"] {
+  display: grid;
+}
 [data-activity="row"]:enabled:hover,
+[data-activity="header-arrow"]:hover,
 [data-activity="arrow"]:hover {
   background: color-mix(in srgb, var(--foreground) 6%, transparent);
 }

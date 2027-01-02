@@ -61,7 +61,7 @@ import { textDirection } from "~/textDirection";
 
 import ChatMarkdown from "../ChatMarkdown";
 import { Button, InlineButton } from "../ui/button";
-import { Input } from "../ui/input";
+import { Textarea } from "../ui/textarea";
 import { ChildApprovalBody } from "./ChildThreadApprovals";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { LinkRequestCard } from "./LinkRequestCard";
@@ -110,6 +110,11 @@ function QuestionBody({
   const answers = seedUserInputDraftAnswers(pending.questions, stored);
   const progress = derivePendingUserInputProgress(pending.questions, answers, index);
   const active = progress.activeQuestion;
+  // One click on a single choice already answers; the rest need a way to say they are done.
+  const needsSubmit =
+    active !== null &&
+    active !== undefined &&
+    (active.multiSelect || progress.customAnswer.trim() !== "" || active.options.length === 0);
 
   const send = async (input: Parameters<typeof respond>[0]) => {
     if (responding || !canRespond) return;
@@ -230,49 +235,64 @@ function QuestionBody({
         onDismiss={NO_DISMISS}
         showHeader={false}
       />
-      {active === null || active === undefined ? null : (
-        <form className="flex items-center gap-2 px-4 pt-1 pb-3" onSubmit={submitCustom}>
-          {active.allowCustomAnswer === false ? (
-            <span className="flex-1" />
-          ) : (
-            <div className="flex-1">
-              <Input
+      {/* The card scrolls, so the way to answer stays pinned under a long question. */}
+      <div className="sticky bottom-0 bg-(--app-theme-surface-raised,var(--card))">
+        {active === null ||
+        active === undefined ||
+        (active.allowCustomAnswer === false && !needsSubmit) ? null : (
+          <form className="flex items-end gap-2 px-4 pt-1 pb-3" onSubmit={submitCustom}>
+            {active.allowCustomAnswer === false ? (
+              <span className="flex-1" />
+            ) : (
+              <div className="flex-1">
+                <Textarea
+                  size="sm"
+                  rows={1}
+                  className="*:max-h-32 *:resize-none"
+                  value={progress.customAnswer}
+                  disabled={responding || !canRespond}
+                  placeholder={
+                    active.options.length > 0 ? gt`Or type another answer` : gt`Type your answer`
+                  }
+                  aria-label={gt`Your own answer`}
+                  onChange={(event) =>
+                    update(
+                      active.id,
+                      setPendingUserInputCustomAnswer(
+                        active,
+                        answers[active.id],
+                        event.target.value,
+                      ),
+                    )
+                  }
+                  onKeyDown={(event) => {
+                    // Enter sends as it does in the composer; Shift+Enter and IME composition type.
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                    if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    if (!event.repeat) advance();
+                  }}
+                />
+              </div>
+            )}
+            {needsSubmit ? (
+              <Button
+                type="submit"
                 size="sm"
-                value={progress.customAnswer}
-                disabled={responding || !canRespond}
-                placeholder={
-                  active.options.length > 0 ? gt`Or type another answer` : gt`Type your answer`
-                }
-                aria-label={gt`Your own answer`}
-                onChange={(event) =>
-                  update(
-                    active.id,
-                    setPendingUserInputCustomAnswer(active, answers[active.id], event.target.value),
-                  )
-                }
-              />
-            </div>
-          )}
-          {/* One click on a single choice already answers; the rest need a way to say they are done. */}
-          {active.multiSelect ||
-          progress.customAnswer.trim() !== "" ||
-          active.options.length === 0 ? (
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!progress.canAdvance || responding || !canRespond}
-            >
-              {progress.isLastQuestion ? <T>Send answer</T> : <T>Next question</T>}
-            </Button>
-          ) : null}
-        </form>
-      )}
-      {stale ? <p className="px-4 pb-3 text-xs text-muted-foreground">{staleNote}</p> : null}
-      {error === null ? null : (
-        <p role="alert" className="px-4 pb-3 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+                disabled={!progress.canAdvance || responding || !canRespond}
+              >
+                {progress.isLastQuestion ? <T>Send answer</T> : <T>Next question</T>}
+              </Button>
+            ) : null}
+          </form>
+        )}
+        {stale ? <p className="px-4 pb-3 text-xs text-muted-foreground">{staleNote}</p> : null}
+        {error === null ? null : (
+          <p role="alert" className="px-4 pb-3 text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
     </>
   );
 }
