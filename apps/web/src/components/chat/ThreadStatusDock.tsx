@@ -82,6 +82,7 @@ export function ThreadStatusDock({
   approvals,
   respondingRequestIds,
   canOperateThread,
+  childApprovalsShownElsewhere = false,
   onRespondToApproval,
   onOpenThread,
   activity,
@@ -99,6 +100,8 @@ export function ThreadStatusDock({
   approvals: ReadonlyArray<PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;
+  /** Set for a captain, whose threads ask through its own card. */
+  childApprovalsShownElsewhere?: boolean;
   onRespondToApproval: (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
@@ -188,7 +191,7 @@ export function ThreadStatusDock({
         </div>
       </StatusDockCard>
     );
-  } else if (childApprovals.length > 0) {
+  } else if (!childApprovalsShownElsewhere && childApprovals.length > 0) {
     content = <ChildThreadApprovals approvals={childApprovals} onOpenThread={onOpenThread} />;
   } else if (activity && (activity.working || activity.background !== null || hasSummary)) {
     content = (

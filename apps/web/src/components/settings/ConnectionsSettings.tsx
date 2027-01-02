@@ -5,6 +5,7 @@ import {
   endpointDefaultPreferenceKey,
   environmentAccessLists,
   isTailscaleHttpsEndpoint,
+  pausedTailscaleHttpsTailnet,
   resolveCurrentOriginPairingUrl,
   selectPairingEndpoint,
 } from "@t3tools/client-runtime/environment-access";
@@ -13,7 +14,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
-import { MoreVerticalIcon, PlusIcon, ServerIcon, ShieldCheckIcon } from "lucide-react";
+import { PlusIcon, ServerIcon, ShieldCheckIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -62,10 +63,10 @@ import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
-import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
+import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
@@ -93,7 +94,6 @@ import {
 } from "../ui/alert-dialog";
 import { Spinner } from "../ui/spinner";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -106,6 +106,7 @@ import {
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
+import { insertLocalizedDigits } from "~/lib/localizedDigits";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
 import { authEnvironment } from "~/state/auth";
@@ -135,7 +136,6 @@ import {
   usePrimaryEnvironment,
 } from "~/state/environments";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentIdsKey } from "~/state/environmentAtomList";
@@ -163,7 +163,7 @@ import {
 import {
   CloudLinkRow,
   CloudRemoteEnvironmentRows,
-  EnvironmentIdentityMenuItems,
+  EnvironmentActionsMenu,
   LocalEnvironmentMcpUrlRow,
   SavedBackendListRow,
   SavedEnvironmentDetail,
@@ -342,12 +342,8 @@ function ConnectionsSettingsContent({
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
   });
-  const handleSetEnvironmentPinned = useSetEnvironmentPinned();
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
   const accessEnvironment = useEnvironment(accessEnvironmentId);
-  // Pinned when the dialog opens, so a change of selection never renames another server.
-  const [renameEnvironmentId, setRenameEnvironmentId] = useState<EnvironmentId | null>(null);
-  const renameEnvironment = useEnvironment(renameEnvironmentId);
   // Desktop network, Tailscale, and WSL controls change the backend this app spawned.
   const isPrimaryAccess =
     accessEnvironmentId !== null && accessEnvironmentId === primaryEnvironmentId;
@@ -1072,8 +1068,15 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   };
 
   const tailscaleEnabled = desktopServerExposureState?.tailscaleServeEnabled === true;
+  // Tailscale can switch to another tailnet at any time, and nothing reports it. Reading it can
+  // prompt on macOS, so only while Tailscale HTTPS is on, when the server runs it anyway.
+  useLiveRefresh(refreshDesktopNetworkAccessState, {
+    enabled: tailscaleEnabled,
+    intervalMs: 30_000,
+  });
   const canSetUpTailscaleServe =
     tailscaleHttpsEndpoint !== null || isTailscaleDetectionSkipped(desktopServerExposureState);
+  const tailscalePausedFor = pausedTailscaleHttpsTailnet(tailscaleHttpsEndpoint);
   const renderTailscaleRow = () => (
     <SettingsRow
       title={searchableSetting("tailscale-https").title}
@@ -1081,7 +1084,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         tailscaleHttpsEndpoint?.status === "available"
           ? tailscaleHttpsEndpoint.httpBaseUrl
           : tailscaleEnabled
-            ? gt`Not connected`
+            ? tailscalePausedFor
+              ? gt`Paused. Turns back on when Tailscale is on ${{ tailnet: tailscalePausedFor }}.`
+              : gt`Not connected`
             : canSetUpTailscaleServe
               ? gt`Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.`
               : gt`Start Tailscale to set up HTTPS access through MagicDNS.`
@@ -1175,22 +1180,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   );
 
   const accessServerConfig = accessEnvironment?.serverConfig ?? null;
-  const renameDialog = renameEnvironment ? (
-    <RenameEnvironmentDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) setRenameEnvironmentId(null);
-      }}
-      target={{
-        environmentId: renameEnvironment.environmentId,
-        label: renameEnvironment.label,
-        serverConfig:
-          renameEnvironment.connection.phase === "connected"
-            ? renameEnvironment.serverConfig
-            : null,
-      }}
-    />
-  ) : null;
   const accessPolicy = accessServerConfig?.managedPolicy;
   const previewTunnelDenial =
     managedCapabilityDenial(accessPolicy, "previewTunnel", m) ??
@@ -1212,7 +1201,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         ) : undefined
       }
     >
-      {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
           {canReadAccess && connectDeviceRequests.length > 0 ? (
@@ -1252,29 +1240,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               />
             }
             headerAction={
-              accessEnvironment ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost-muted"
-                        size="icon-sm"
-                        aria-label={gt`More actions for this machine`}
-                      />
-                    }
-                  >
-                    <MoreVerticalIcon />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    <EnvironmentIdentityMenuItems
-                      environment={accessEnvironment}
-                      onSetPinned={handleSetEnvironmentPinned}
-                      onRename={() => setRenameEnvironmentId(accessEnvironment.environmentId)}
-                    />
-                  </MenuPopup>
-                </Menu>
-              ) : null
+              accessEnvironment ? <EnvironmentActionsMenu environment={accessEnvironment} /> : null
             }
           >
             {accessServerConfig?.managedPolicy ? (
@@ -1631,6 +1597,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     max={65_535}
                     step={1}
                     value={tailscaleServePortInput}
+                    onBeforeInput={insertLocalizedDigits}
                     onChange={(event) => setTailscaleServePortInput(event.target.value)}
                     disabled={isUpdatingTailscaleServe}
                   />
@@ -1690,7 +1657,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
 
   const dialogs = (
     <>
-      {renameDialog}
       <AddEnvironmentDialog
         key={addPrefill?.environmentId ?? "any"}
         open={addBackendDialogOpen || addPrefill !== null}
@@ -1720,7 +1686,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     removing: removingSavedEnvironmentId === environment.environmentId,
     onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) =>
       void handleSetSavedBackendEnabled(environmentId, enabled),
-    onSetPinned: handleSetEnvironmentPinned,
     onRemove: (target: EnvironmentPresentation) => void handleRemoveSavedBackend(target),
   });
 
@@ -1771,8 +1736,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         {primaryEnvironment ? (
           <ThisEnvironmentItem
             environment={primaryEnvironment}
-            onSetPinned={handleSetEnvironmentPinned}
-            onRename={() => setRenameEnvironmentId(primaryEnvironment.environmentId)}
             onOpenAccess={() => openEnvironmentAccess(primaryEnvironment.environmentId)}
           />
         ) : null}

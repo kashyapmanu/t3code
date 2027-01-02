@@ -29,6 +29,7 @@ export function LabsSettingsPanel() {
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <WorkflowsRow />
         <BackgroundCompactionRow />
+        <CaptainsRow />
         <FoldBackgroundUpdatesRow />
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
       </SettingsSection>
@@ -56,6 +57,45 @@ function LabsNotice() {
     >
       <T>These features can change, break, or go away.</T>
     </SettingsNote>
+  );
+}
+
+function CaptainsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("captains")}
+      settingKeys={["captainsEnabled"]}
+      description={
+        <>
+          {gt`Let one thread run your other threads for you.`}{" "}
+          <T>
+            Inspired by{" "}
+            <a
+              className="underline underline-offset-2 hover:text-foreground"
+              href="https://docs.capy.ai/captains"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Captains in Capy
+            </a>
+            .
+          </T>
+        </>
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["captainsEnabled"]}
+          checked={settings.captainsEnabled}
+          onCheckedChange={(checked) => updateSettings({ captainsEnabled: Boolean(checked) })}
+          aria-label={gt`T3 Captains`}
+        />
+      }
+    />
   );
 }
 

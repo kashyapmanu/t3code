@@ -193,7 +193,7 @@ export function SettingsAttention({
         return (
           <SidebarMenuItem key={environmentId}>
             <SidebarMenuButton
-              size="lg"
+              className="h-auto min-h-8"
               aria-label={mcpIssues.length > 1 ? `${message} (${label})` : message}
               onClick={() => {
                 onNavigate?.();

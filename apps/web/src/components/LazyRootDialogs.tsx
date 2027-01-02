@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { lazy, Suspense, useEffect } from "react";
 
+import { useCaptainLinkStore } from "../captainLinkStore";
 import { threadHandoffDialog } from "../state/threadHandoff";
 import { closeThreadWorkspaceDialog, threadWorkspaceDialogAtom } from "../state/threadWorkspace";
 import { guestShareDialog } from "./chat/guestShareDialogState";
@@ -15,6 +16,9 @@ const LazyUseInAnotherAppDialog = lazy(() =>
   import("./mcp/UseInAnotherAppDialog").then((module) => ({
     default: module.UseInAnotherAppDialog,
   })),
+);
+const LazyCaptainLinkDialogHost = lazy(() =>
+  import("./CaptainLinkDialog").then((module) => ({ default: module.CaptainLinkDialogHost })),
 );
 const LazyGuestShareDialog = lazy(() =>
   import("./chat/GuestShareControls").then((module) => ({ default: module.GuestShareDialog })),
@@ -91,5 +95,15 @@ export function LazyThreadWorkspaceHost() {
         <LazyThreadWorkspaceDialogContent request={request} onClose={close} />
       </Suspense>
     </DialogWindow>
+  );
+}
+
+export function LazyCaptainLinkHost() {
+  const waiting = useCaptainLinkStore((state) => state.requests.length > 0);
+  if (!waiting) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyCaptainLinkDialogHost />
+    </Suspense>
   );
 }

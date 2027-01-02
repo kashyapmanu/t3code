@@ -23,6 +23,7 @@ import {
   hasSavedBearerRoute,
   connectionErrorText,
   connectionStatusText,
+  connectionStatusTitle,
   environmentMcpUrl,
   localEnvironmentMcpUrl,
   type ConnectionCatalogEntry,
@@ -45,7 +46,12 @@ import { EnvironmentRoutesList } from "./EnvironmentRoutesList";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { ConnectionDiagnosisPanel, useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
 import { usePreparedConnection } from "~/state/session";
-import { environmentTransportLabel } from "./EnvironmentRow";
+import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
+import {
+  EnvironmentRow,
+  EnvironmentTransportLabel,
+  environmentTransportLabel,
+} from "./EnvironmentRow";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -62,7 +68,7 @@ import { accessSettingTarget, tunnelOffQuestion } from "@t3tools/client-runtime/
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useAccessSettingsEnvironment } from "./AccessSettingsSection";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
-import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
+import { useCloudLinkStatePoll, usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { t3ConnectMcpUrl } from "@t3tools/client-runtime/t3-connect-state";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
@@ -156,7 +162,6 @@ interface SavedEnvironmentProps {
   readonly environment: EnvironmentPresentation;
   readonly removing: boolean;
   readonly onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
-  readonly onSetPinned: (environmentId: EnvironmentId, pinned: boolean) => void;
   readonly onRemove: (environment: EnvironmentPresentation) => void;
 }
 
@@ -316,23 +321,31 @@ function SavedEnvironmentSwitch({
   );
 }
 
+function useEnvironmentPinAction({ environmentId, pinned }: EnvironmentPresentation) {
+  const gt = useGT();
+  const setPinned = useSetEnvironmentPinned();
+  return {
+    toggle: () => setPinned(environmentId, !pinned),
+    label: pinned
+      ? gt({ context: "verb, unpin an environment" })`Unpin`
+      : gt({ context: "verb, pin an environment" })`Pin`,
+  };
+}
+
 /** Pin, icon and name: what every machine's menu starts with. */
-export function EnvironmentIdentityMenuItems({
+function EnvironmentIdentityMenuItems({
   environment,
-  onSetPinned,
   onRename,
-}: Pick<SavedEnvironmentProps, "environment" | "onSetPinned"> & {
+}: Pick<SavedEnvironmentProps, "environment"> & {
   readonly onRename: () => void;
 }) {
-  const gt = useGT();
+  const pin = useEnvironmentPinAction(environment);
   const { environmentId, pinned } = environment;
   return (
     <>
-      <MenuItem onClick={() => onSetPinned(environmentId, !pinned)}>
+      <MenuItem onClick={pin.toggle}>
         {pinned ? <PinOffIcon /> : <PinIcon />}
-        {pinned
-          ? gt({ context: "verb, unpin an environment" })`Unpin`
-          : gt({ context: "verb, pin an environment" })`Pin`}
+        {pin.label}
       </MenuItem>
       <EnvironmentIconMenu environmentId={environmentId} serverConfig={environment.serverConfig} />
       <MenuItem onClick={onRename}>
@@ -347,7 +360,6 @@ function SavedEnvironmentMenuItems({
   environment,
   state,
   removing,
-  onSetPinned,
   onRemove,
   onRename,
 }: Omit<SavedEnvironmentProps, "onSetEnabled"> & {
@@ -377,11 +389,7 @@ function SavedEnvironmentMenuItems({
   const { traceId } = environment.connection;
   return (
     <>
-      <EnvironmentIdentityMenuItems
-        environment={environment}
-        onSetPinned={onSetPinned}
-        onRename={onRename}
-      />
+      <EnvironmentIdentityMenuItems environment={environment} onRename={onRename} />
       {mcpUrl ? (
         <MenuItem onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
           <CopyIcon />
@@ -416,49 +424,57 @@ function PinnedMark() {
 /** The machine that serves this app. It is reached directly, so it has no page of routes. */
 export function ThisEnvironmentItem({
   environment,
-  onSetPinned,
-  onRename,
   onOpenAccess,
-}: Pick<SavedEnvironmentProps, "environment" | "onSetPinned"> & {
-  readonly onRename: () => void;
+}: Pick<SavedEnvironmentProps, "environment"> & {
   readonly onOpenAccess: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const connected = environment.connection.phase === "connected";
   const version = environment.serverConfig?.environment.serverVersion;
+  const [renameOpen, setRenameOpen] = useState(false);
   return (
-    <SettingsItem
-      icon={
-        <EnvironmentMachineIcon
-          aria-hidden
-          kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-        />
-      }
-      name={environment.label}
-      badge={environment.pinned ? <PinnedMark /> : undefined}
-      status={{ tone: connected ? "success" : "muted" }}
-      detail={[
-        savedBackendStatus(environment, m).text,
-        gt`This machine`,
-        version === undefined || connected ? version : gt`Last known host version ${{ version }}`,
-      ]
-        .filter(Boolean)
-        .join(", ")}
-      menu={
-        <>
-          <EnvironmentIdentityMenuItems
-            environment={environment}
-            onSetPinned={onSetPinned}
-            onRename={onRename}
+    <>
+      <SettingsItem
+        icon={
+          <EnvironmentMachineIcon
+            aria-hidden
+            kind={resolveEnvironmentMachineKind(environment.serverConfig)}
           />
-          <MenuItem onClick={onOpenAccess}>
-            <ShieldIcon />
-            <T>Sharing & access</T>
-          </MenuItem>
-        </>
-      }
-    />
+        }
+        name={environment.label}
+        badge={environment.pinned ? <PinnedMark /> : undefined}
+        status={{ tone: connected ? "success" : "muted" }}
+        detail={[
+          savedBackendStatus(environment, m).text,
+          gt`This machine`,
+          version === undefined || connected ? version : gt`Last seen on ${{ version }}`,
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        menu={
+          <>
+            <EnvironmentIdentityMenuItems
+              environment={environment}
+              onRename={() => setRenameOpen(true)}
+            />
+            <MenuItem onClick={onOpenAccess}>
+              <ShieldIcon />
+              <T>Sharing & access</T>
+            </MenuItem>
+          </>
+        }
+      />
+      <RenameEnvironmentDialog
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        target={{
+          environmentId: environment.environmentId,
+          label: environment.label,
+          serverConfig: connected ? environment.serverConfig : null,
+        }}
+      />
+    </>
   );
 }
 
@@ -467,7 +483,6 @@ export function SavedBackendListRow({
   environment,
   removing,
   onSetEnabled,
-  onSetPinned,
   onRemove,
   onOpen,
 }: SavedEnvironmentProps & { readonly onOpen: () => void }) {
@@ -490,7 +505,6 @@ export function SavedBackendListRow({
             environment={environment}
             state={state}
             removing={removing}
-            onSetPinned={onSetPinned}
             onRemove={onRemove}
             onRename={() => setRenameOpen(true)}
           />
@@ -529,7 +543,6 @@ export function SavedEnvironmentDetail({
   environment,
   removing,
   onSetEnabled,
-  onSetPinned,
   onRemove,
   onAddRoute,
   onOpenAccess,
@@ -583,7 +596,6 @@ export function SavedEnvironmentDetail({
                   environment={environment}
                   state={state}
                   removing={removing}
-                  onSetPinned={onSetPinned}
                   onRemove={onRemove}
                   onRename={() => setRenameOpen(true)}
                 />
@@ -674,6 +686,81 @@ export function SavedEnvironmentDetail({
         }}
       />
     </>
+  );
+}
+
+/** Pin, icon and rename behind one button, for a machine shown outside the saved list. */
+export function EnvironmentActionsMenu({
+  environment,
+}: {
+  readonly environment: EnvironmentPresentation;
+}) {
+  const gt = useGT();
+  const [renameOpen, setRenameOpen] = useState(false);
+  const { environmentId } = environment;
+  const serverConfig =
+    environment.connection.phase === "connected" ? environment.serverConfig : null;
+  return (
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="icon-sm"
+              aria-label={gt`More actions for this machine`}
+            />
+          }
+        >
+          <MoreVerticalIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <EnvironmentIdentityMenuItems
+            environment={environment}
+            onRename={() => setRenameOpen(true)}
+          />
+        </MenuPopup>
+      </Menu>
+      <RenameEnvironmentDialog
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        target={{ environmentId, label: environment.label, serverConfig }}
+      />
+    </>
+  );
+}
+
+export function LocalEnvironmentRow({
+  environment,
+}: {
+  readonly environment: EnvironmentPresentation;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <EnvironmentRow
+      kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+      label={environment.label}
+      subtitle={
+        <>
+          <EnvironmentTransportLabel environment={environment} />
+          {", "}
+          {connectionStatusTitle(environment.connection, m)}
+          {environment.serverConfig
+            ? `, ${
+                environment.connection.phase === "connected"
+                  ? environment.serverConfig.environment.serverVersion
+                  : gt`Last seen on ${{ version: environment.serverConfig.environment.serverVersion }}`
+              }`
+            : ""}
+        </>
+      }
+    >
+      {environment.entry.target._tag === "PrimaryConnectionTarget" ? (
+        <EnvironmentActionsMenu environment={environment} />
+      ) : null}
+    </EnvironmentRow>
   );
 }
 
@@ -878,20 +965,18 @@ function ConfiguredCloudLinkRow({
       <T>Sign in</T>
     </Button>
   );
-  const refreshLinkState = useEffectEvent(cloudLinkState.refresh);
   // The onboarding dialog keeps this atom mounted from app start, so its revalidate-on-mount never
   // fires for this row. Refresh on open, but leave a read that is still running to answer.
   const refreshOnOpen = useEffectEvent(() => {
     if (!cloudLinkState.isPending) cloudLinkState.refresh();
   });
-  // The server rechecks reachability when the tunnel's 30 s readiness poll changes.
-  // Poll while mounted, so a failed read does not stop later ones.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the cloud link state on open and every 30 s while mounted
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the cloud link state once when this row opens
   useEffect(() => {
     refreshOnOpen();
-    const interval = window.setInterval(() => refreshLinkState(), 30_000);
-    return () => window.clearInterval(interval);
   }, []);
+  // The server rechecks reachability when the tunnel's 30 s readiness poll changes.
+  // Poll while mounted and visible, so a failed read does not stop later ones.
+  useCloudLinkStatePoll(cloudLinkState.refresh, 30_000);
   const reachability = managedTunnelActive ? cloudLinkState.data?.reachability : undefined;
   const reachabilityStatus =
     reachability?.status === "reachable" ? (

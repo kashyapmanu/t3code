@@ -411,6 +411,16 @@ export function resolveTimelineIsAtEnd(state: TimelineEndState | undefined): boo
   return contentLength - scroll - scrollLength <= TIMELINE_FOLLOW_REARM_THRESHOLD_PX;
 }
 
+/** Every offset of a list this short is inside the end band: at the end wherever it is read. */
+export function timelineEndBandCoversScrollRange(state: TimelineEndState): boolean {
+  const { contentLength, scrollLength } = state;
+  return (
+    contentLength !== undefined &&
+    scrollLength !== undefined &&
+    contentLength - scrollLength <= TIMELINE_FOLLOW_REARM_THRESHOLD_PX
+  );
+}
+
 export function resolveTimelineMinimapHeightStyle(itemCount: number): string {
   const naturalHeight = Math.max(1, (itemCount - 1) * TIMELINE_MINIMAP_ITEM_SPACING);
   return `min(${naturalHeight}px, ${TIMELINE_MINIMAP_MAX_HEIGHT_CSS})`;
@@ -1441,10 +1451,15 @@ function groupTimelineEntriesByTurn(
     const runId = foldTargets?.get(resolvedRunId) ?? previousKey;
     let group = groupsByRunId.get(runId);
     if (!group) {
+      // After a history gap, the last loaded prompt can belong to an earlier run.
+      // A prompt without a run ID can't be told apart, so it still counts.
       group = {
         entries: [],
         runless: runId === runlessKey,
-        startBoundary: pendingBoundary?.createdAt ?? null,
+        startBoundary:
+          runlessKey !== null || responseKey === runId
+            ? (pendingBoundary?.createdAt ?? null)
+            : null,
         anchorEntryId: pendingBoundary?.anchorEntryId ?? entry.id,
         steerSegments: [],
         wakeSegments: [],
@@ -1704,9 +1719,10 @@ function deriveTurnFolds(input: {
           !completedWakeIds.has(entry.id) &&
           !timelineEntryIsCompaction(entry),
       );
-    if (!hidesNonCompactionWork(group.entries)) {
-      continue;
-    }
+    const firstSteer = group.steerSegments[0];
+    const firstSegment = firstSteer ? group.entries.slice(0, firstSteer.startIndex) : group.entries;
+    const foldFirstSegment = hidesNonCompactionWork(firstSegment);
+    if (!foldFirstSegment && !firstSteer) continue;
 
     const firstEntry = group.entries[0];
     const lastEntry = group.entries.at(-1);
@@ -1779,15 +1795,16 @@ function deriveTurnFolds(input: {
     // so each segment opens on its own.
     const segmentHiddenIds = (entries: ReadonlyArray<TimelineEntry>) =>
       new Set(entries.flatMap((entry) => (hiddenEntryIds.has(entry.id) ? [entry.id] : [])));
-    const firstSegment = group.entries.slice(0, group.steerSegments[0]?.startIndex);
-    foldsByAnchorEntryId.set(group.anchorEntryId, {
-      runId,
-      anchorEntryId: group.anchorEntryId,
-      createdAt: group.startBoundary ?? firstEntry.createdAt,
-      hiddenEntryIds: segmentHiddenIds(firstSegment),
-      entryIds: new Set(firstSegment.map((entry) => entry.id)),
-      label,
-    });
+    if (foldFirstSegment) {
+      foldsByAnchorEntryId.set(group.anchorEntryId, {
+        runId,
+        anchorEntryId: group.anchorEntryId,
+        createdAt: group.startBoundary ?? firstEntry.createdAt,
+        hiddenEntryIds: firstSteer ? segmentHiddenIds(firstSegment) : hiddenEntryIds,
+        entryIds: new Set(firstSegment.map((entry) => entry.id)),
+        label,
+      });
+    }
     for (const [index, { startIndex, steer }] of group.steerSegments.entries()) {
       const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
       const anchorEntry = entries[0];
@@ -2310,6 +2327,8 @@ export function deriveMessagesTimelineRows(
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
     expandedWorkGroupIds?: ReadonlySet<string>;
     isWorking: boolean;
+    /** The last read failed: saved running work stays listed without counting as live. */
+    stale?: boolean;
     /** Native subagent work has no app run; runless entries form the live response. */
     runlessWorkActive?: boolean;
     activeTurnStartedAt?: string | null;
@@ -2506,10 +2525,11 @@ export function deriveMessagesTimelineRows(
   }
   const runIdIsActiveResponse = (runId: RunId | null | undefined) =>
     runId == null ? runlessWorkActive : activeVisualResponseRunIds.has(runId);
-  const workEntryIsInActiveRun = (entry: WorkLogEntry) =>
-    input.isWorking &&
+  const workEntryIsUnfinished = (entry: WorkLogEntry) =>
     entry.toolLifecycleStatus === "inProgress" &&
     (entry.runId == null ? runlessWorkActive : entry.runId === unsettledRunId);
+  const workEntryIsInActiveRun = (entry: WorkLogEntry) =>
+    input.isWorking && workEntryIsUnfinished(entry);
 
   const activeTurnHeaderIndex = input.isWorking
     ? lastResponseBoundaryIndex(timelineEntries) + 1
@@ -2876,14 +2896,17 @@ export function deriveMessagesTimelineRows(
       : foldsByAnchorEntryId.get(timelineEntry.id);
     if (turnFold) {
       const expanded = input.expandedRunIds?.has(turnFold.runId) ?? false;
-      const deferredWorkItemIds = [...turnFold.entryIds].flatMap((entryId) => {
+      const deferredWorkItemIds: string[] = [];
+      for (const entryId of turnFold.entryIds) {
         const entry = timelineEntryById.get(entryId);
-        return entry?.kind === "work" &&
+        if (
+          entry?.kind === "work" &&
           entry.entry.projectedItem?.item.deferredWork &&
           !supersededWorkItemIds.has(String(entry.entry.projectedItem.sourceItemId))
-          ? [String(entry.entry.projectedItem.sourceItemId)]
-          : [];
-      });
+        ) {
+          deferredWorkItemIds.push(String(entry.entry.projectedItem.sourceItemId));
+        }
+      }
       nextRows.push({
         kind: "turn-fold",
         id: `turn-fold:${turnFold.runId}`,
@@ -3077,7 +3100,7 @@ export function deriveMessagesTimelineRows(
       const visibleGroupedEntries = groupedEntries.filter((entry) =>
         workEntryIsVisibleInGroup(
           entry,
-          workEntryIsInActiveRun(entry) ||
+          ((input.isWorking || input.stale === true) && workEntryIsUnfinished(entry)) ||
             (entry.toolLifecycleStatus === "inProgress" &&
               entry.runId != null &&
               entry.runId !== unsettledRunId &&

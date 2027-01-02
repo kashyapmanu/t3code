@@ -289,8 +289,19 @@ export function CustomModelEditor({
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
         if (!open) {
+          // Only an unmodified Escape cancels. The dialog already ignores a held one.
+          if (
+            details.reason === "escape-key" &&
+            (details.event.altKey ||
+              details.event.ctrlKey ||
+              details.event.metaKey ||
+              details.event.shiftKey)
+          ) {
+            details.cancel();
+            return;
+          }
           if (confirming) setConfirming(false);
           else requestClose();
         }

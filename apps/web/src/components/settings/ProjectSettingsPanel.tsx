@@ -8,10 +8,10 @@ import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useProjectGroupUpdate, type ProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
-import { Navigate, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { MoreVertical, PencilIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, Var, useGT, useMessages } from "gt-react";
 
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
@@ -69,6 +69,7 @@ import {
   settingsScopeEnvironmentLabel,
   settingsScopeProjectMachines,
 } from "./settingsScopeAxis";
+import { textDirection } from "../../textDirection";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const ProjectIconPickerDialog = lazy(() =>
@@ -282,10 +283,16 @@ function ProjectDetail({
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
-  const editableIds = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
+  const editableIds = useEnvironmentsWithScope(
+    allMembers.filter((member) => !member.offline),
+    AuthOrchestrationOperateScope,
+  );
   const canEditGroup = group.memberProjects.every((member) =>
     editableIds.has(member.environmentId),
   );
+  const offlineMember = group.memberProjects.find((member) => member.offline);
+  const offlineLabel = offlineMember?.environmentLabel ?? gt`Environment`;
+  const offlineName = <bdi dir={textDirection(offlineLabel)}>{offlineLabel}</bdi>;
   // `group` is also its preferred checkout; its members can start with another machine.
   const filePickerProject =
     [group, ...group.memberProjects].find((checkout) => {
@@ -545,7 +552,19 @@ function ProjectDetail({
               }
             />
           ) : null}
-          {!canEditGroup ? (
+          {offlineMember ? (
+            <SettingsNote
+              action={
+                <Button size="sm" variant="outline" render={<Link to="/settings/connections" />}>
+                  <T>Open Environments</T>
+                </Button>
+              }
+            >
+              <T>
+                <Var>{offlineName}</Var> is not connected.
+              </T>
+            </SettingsNote>
+          ) : !canEditGroup ? (
             <SettingsNote>
               {hasMultipleCheckouts
                 ? gt`Shared settings require permission to change every checkout in this group.`

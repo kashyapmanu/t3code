@@ -98,6 +98,7 @@ import { useProjects } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { ProviderUpdatesAction, UncheckedProvidersNote } from "../ProviderUpdatesAction";
+import { providerInstanceEntriesFor } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -106,7 +107,7 @@ import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceDetail } from "./ProviderInstanceDetail";
-import { type ProjectOverrideControl, providerBadgeTexts } from "./ProviderInstanceParts";
+import { type ProjectOverrideControl } from "./ProviderInstanceParts";
 import { ProviderInstanceRow } from "./ProviderInstanceRow";
 import { useSettingsDetail } from "./SettingsDetail";
 import { rememberSettingsListRow, settingsListRowRef } from "./settingsListReturn";
@@ -562,7 +563,6 @@ export function EnvironmentProviderSettings({
   );
 
   const rows = deriveProviderInstanceRows(settings, serverProviders, openInstanceId);
-  const badgeTexts = providerBadgeTexts(serverProviders, settings);
   const openRow = rows.find((row) => row.instanceId === openInstanceId);
   useSettingsDetail(
     openInstanceId === undefined
@@ -683,6 +683,9 @@ export function EnvironmentProviderSettings({
   // resolveModelPreferences falls back to a fresh `[]`; keep it stable for the rows.
   const favorites = modelSettings.favorites?.length ? modelSettings.favorites : NO_FAVORITES;
 
+  const providerEntries = providerInstanceEntriesFor(serverProviders, settings, null);
+  const badgeTextOf = (instanceId: ProviderInstanceId) =>
+    providerEntries.find((entry) => entry.instanceId === instanceId)?.initials;
   const enablementOf = (row: ProviderInstanceRowModel) =>
     resolveProviderInstanceEnablement(
       settings,
@@ -731,7 +734,7 @@ export function EnvironmentProviderSettings({
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             row={openRow}
-            badgeText={badgeTexts.get(openRow.instanceId)}
+            badgeText={badgeTextOf(openRow.instanceId)}
             readOnly={readOnly}
             canWriteSettings={canWriteSettings}
             liveProvider={serverProviders.find(
@@ -769,7 +772,7 @@ export function EnvironmentProviderSettings({
       key={row.instanceId}
       environmentId={environmentId}
       row={row}
-      badgeText={badgeTexts.get(row.instanceId)}
+      badgeText={badgeTextOf(row.instanceId)}
       readOnly={readOnly}
       liveProvider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
       isUpdateDispatching={updatingProviderInstanceIds.has(row.instanceId)}

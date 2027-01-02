@@ -207,9 +207,9 @@ export function ProviderInstanceDetail({
   environmentId,
   instanceId,
   instance,
-  badgeText,
   driverOption,
   provider,
+  badgeText,
   readOnly,
   canWriteSettings,
   projectOverride,
@@ -235,10 +235,10 @@ export function ProviderInstanceDetail({
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly instance: ProviderInstanceConfig;
-  readonly badgeText: string | undefined;
   /** Undefined for a driver this build does not know: its configuration is only preserved. */
   readonly driverOption: ProviderClientDefinition | undefined;
   readonly provider: ServerProvider | undefined;
+  readonly badgeText: string | undefined;
   readonly readOnly: boolean;
   readonly canWriteSettings: boolean;
   readonly projectOverride: ProjectOverrideControl | undefined;

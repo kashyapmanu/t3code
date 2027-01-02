@@ -16,10 +16,6 @@ import {
   hasProviderCompatibilityWarning,
   providerVersionState,
 } from "@t3tools/client-runtime/provider-update";
-import {
-  resolveProviderInstanceInitials,
-  shouldShowInstanceBadge,
-} from "@t3tools/client-runtime/state/provider-instance-display";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -28,7 +24,7 @@ import { T, useGT } from "gt-react";
 import { CheckIcon, LayersIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
-import { normalizeProviderAccentColor, providerInstanceEntriesFor } from "../../providerInstances";
+import { normalizeProviderAccentColor } from "../../providerInstances";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ManagedControl } from "../ManagedPolicy";
@@ -92,19 +88,6 @@ export function providerSetupStep(
   return provider.auth.status === "unauthenticated" && canManageProviderAccount(provider)
     ? "signIn"
     : null;
-}
-
-/** Each account's initials as the model picker shows them, for the accounts that have any. */
-export function providerBadgeTexts(
-  providers: ReadonlyArray<ServerProvider>,
-  settings: Parameters<typeof providerInstanceEntriesFor>[1],
-): ReadonlyMap<string, string> {
-  const entries = providerInstanceEntriesFor(providers, settings, null);
-  return new Map(
-    entries
-      .filter((entry) => shouldShowInstanceBadge(entry, entries))
-      .map((entry) => [entry.instanceId, resolveProviderInstanceInitials(entry, entries)]),
-  );
 }
 
 export function ProviderTitleIcon({

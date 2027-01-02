@@ -23,8 +23,8 @@ export function ProviderInstanceRow({
   ref,
   environmentId,
   instance,
-  badgeText,
   provider,
+  badgeText,
   projectOverride,
   isUpdateDispatching,
   readOnly,
@@ -35,8 +35,8 @@ export function ProviderInstanceRow({
   readonly ref?: Ref<HTMLDivElement>;
   readonly environmentId: EnvironmentId;
   readonly instance: ProviderInstanceConfig;
-  readonly badgeText: string | undefined;
   readonly provider: ServerProvider | undefined;
+  readonly badgeText: string | undefined;
   readonly projectOverride: ProjectOverrideControl | undefined;
   readonly isUpdateDispatching: boolean;
   readonly readOnly: boolean;

@@ -79,7 +79,7 @@ export function useSendQueuedRun() {
 export function useQueuedSkillRestartNotice(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  readonly projection: Pick<ThreadOutline, "runs" | "messages"> | null;
+  readonly projection: Pick<ThreadOutline, "runs" | "messages" | "thread"> | null;
   readonly editingRunId: RunId | null;
 }): ComposerBannerStackItem | null {
   const key = scopedThreadKey({ environmentId: input.environmentId, threadId: input.threadId });
