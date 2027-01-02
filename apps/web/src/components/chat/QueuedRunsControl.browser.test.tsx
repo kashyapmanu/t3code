@@ -120,6 +120,7 @@ function skillRestartProjection() {
     }>;
   };
   return {
+    thread: {},
     runs: [
       ...(workflow?.activeRun
         ? [

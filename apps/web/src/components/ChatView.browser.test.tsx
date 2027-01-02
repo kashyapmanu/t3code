@@ -645,7 +645,7 @@ it("an agent's link to a subagent opens beside the thread, not in its place", as
     ...history,
     items: history.items.map((item) =>
       item.type === "assistant_message"
-        ? { ...item, text: `[Review](${location.origin}/${ENVIRONMENT_ID}/${child.id})` }
+        ? { ...item, text: `[Review](${location.origin}/threads/${ENVIRONMENT_ID}/${child.id})` }
         : item,
     ),
   };

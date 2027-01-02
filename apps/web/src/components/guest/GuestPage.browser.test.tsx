@@ -245,7 +245,7 @@ describe("GuestPage", () => {
     // Guests cannot act on the thread, so no control offers to.
     expect(screen.container.querySelector('[aria-label="Fork from this response"]')).toBeNull();
     await expect
-      .element(screen.getByText("Stripe test key · Waiting for an answer in the original thread"))
+      .element(screen.getByText("Stripe test key, Waiting for an answer in the original thread"))
       .toBeVisible();
     expect(socket).not.toHaveBeenCalled();
     // The composer names the thread's model, as the owner's does, with nothing to pick.

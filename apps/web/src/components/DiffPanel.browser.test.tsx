@@ -370,7 +370,7 @@ it("starts the file list below toolbar controls that wrap in a narrow right pane
   useDiffPanelStore.getState().selectGitScope(context.threadRef, "branch", "/project/api");
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
-      <div data-preview-panel-mode="inline" style={{ width: 534 }}>
+      <div data-preview-panel-mode="inline" style={{ width: 360 }}>
         <div data-right-panel-surface-content style={{ height: 600 }}>
           <DiffPanel
             mode="embedded"
