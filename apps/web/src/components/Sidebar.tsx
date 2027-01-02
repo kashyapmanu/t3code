@@ -161,8 +161,11 @@ import {
 import {
   captainMenuState,
   captainOfMenu,
+  captainRowStatus,
+  captainWork,
   groupThreadsFor,
   linkedCaptainOf,
+  withCaptainRequests,
 } from "@t3tools/client-runtime/state/captain";
 import {
   captainRefOf,
@@ -206,7 +209,13 @@ import { environmentPresentations } from "../state/presentation";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
-import { isLatestPendingTriage, threadEnvironment } from "../state/threads";
+import {
+  captainRequestThreadsAtom,
+  environmentThreadShells,
+  isLatestPendingTriage,
+  threadEnvironment,
+} from "../state/threads";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -474,6 +483,60 @@ const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
 const inboxReturns = createInboxReturnTracker();
+
+interface CaptainActivity {
+  readonly requests: ReadonlyArray<EnvironmentThreadShell>;
+  readonly working: boolean;
+}
+
+// Keeps its map until a captain's requests or busy workers change, so worker updates that change
+// neither do not render the sidebar.
+const captainActivityAtom = Atom.family((captainKeys: string) => {
+  let previous: ReadonlyMap<string, CaptainActivity> = new Map();
+  return Atom.make((get) => {
+    const next = new Map<string, CaptainActivity>();
+    for (const key of captainKeys ? captainKeys.split("\n") : []) {
+      const ref = parseScopedThreadKey(key)!;
+      const requests = get(captainRequestThreadsAtom(ref));
+      const workers = get(environmentThreadShells.captainWorkersAtom(ref));
+      next.set(key, { requests, working: captainWork(workers, requests).any });
+    }
+    const unchanged =
+      previous.size === next.size &&
+      [...next].every(([key, { requests, working }]) => {
+        const old = previous.get(key);
+        return old?.requests === requests && old.working === working;
+      });
+    if (!unchanged) previous = next;
+    return previous;
+  });
+});
+
+/** The captains whose rows read Working and that have nothing for the user. */
+function useBusyCaptainKeys(
+  threads: readonly EnvironmentThreadShell[],
+  enabled: boolean,
+): ReadonlySet<string> {
+  // A grouped captain stays with its group.
+  const captains = enabled ? threads.filter((thread) => thread.captain && !thread.group) : [];
+  const activity = useAtomValue(captainActivityAtom(captains.map(threadShellKey).join("\n")));
+  const localVisits = useUiStateStore((store) => store.threadLastVisitedAtById);
+  return new Set(
+    captains.flatMap((thread) => {
+      const key = threadShellKey(thread);
+      const { requests, working } = activity.get(key)!;
+      const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]);
+      // An unread result keeps it in Needs you, even while its threads work.
+      if (threadNeedsUser({ ...thread, lastVisitedAt })) return [];
+      const { status } = captainRowStatus(
+        resolveThreadListRowStatus({ ...withCaptainRequests(thread, requests), lastVisitedAt }),
+        thread,
+        { any: working, since: null },
+      );
+      return status === "working" || status === "preparing" ? [key] : [];
+    }),
+  );
+}
 const sortSettled = createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
 
 // How long a dropped stack holds its place after its writes return, for their updates to arrive.
@@ -516,6 +579,8 @@ interface SidebarThreadPartitionInput {
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly renamingRow: SidebarRenamingRow | null;
   readonly workingShelfEnabled: boolean;
+  /** Captains to list under Working; upstream's rule leaves every captain out. */
+  readonly busyCaptainKeys: ReadonlySet<string>;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes and the Working shelf's exit grace depend on the clock, so the
@@ -642,6 +707,8 @@ function useSidebarThreads(input: {
   const statusSections = folderGroups === null || folderStatusSections;
   const workingShelfEnabled =
     useClientSettings((s) => s.sidebarWorkingShelfEnabled) && statusSections;
+  // Folder view lists captains as before.
+  const busyCaptainKeys = useBusyCaptainKeys(threads, workingShelfEnabled && folderGroups === null);
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -688,6 +755,7 @@ function useSidebarThreads(input: {
     optimisticDrop,
     renamingRow,
     workingShelfEnabled,
+    busyCaptainKeys,
     sortActiveBySend: folderGroups !== null,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
@@ -864,10 +932,18 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     optimisticDrop,
     renamingRow,
     workingShelfEnabled,
+    busyCaptainKeys,
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
+  const busyCaptainSection = (thread: EnvironmentThreadShell, threadKey: string) =>
+    busyCaptainKeys.has(threadKey) &&
+    thread.pinnedAt == null &&
+    thread.settledOverride !== "settled" &&
+    !effectiveSnoozed(thread, { now: preciseNow })
+      ? { section: "working" as const, thread }
+      : null;
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
     threads,
@@ -882,7 +958,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     heldRow: renamingRow,
     overrideThread:
       optimisticDrop === null
-        ? undefined
+        ? busyCaptainSection
         : (thread, threadKey) => {
             if (
               optimisticDrop.members
@@ -902,7 +978,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
                       pinOrderKey: orderKey,
                     },
                   }
-                : null;
+                : busyCaptainSection(thread, threadKey);
             }
             if (optimisticDrop.section === "snoozed") {
               return {
@@ -931,8 +1007,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
                   ? "settled"
                   : workingShelfEnabled &&
                       !grouped.group &&
-                      !grouped.captain &&
-                      isThreadWorking(projected)
+                      (grouped.captain
+                        ? busyCaptainKeys.has(threadKey)
+                        : isThreadWorking(projected))
                     ? "working"
                     : "active";
             return {

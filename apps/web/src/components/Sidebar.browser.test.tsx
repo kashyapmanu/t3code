@@ -15,6 +15,7 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { CaptainWorker } from "@t3tools/client-runtime/state/captain";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
@@ -24,6 +25,8 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { RegistryContext } from "@effect/atom-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -49,6 +52,8 @@ import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
+import { environmentThreadShells } from "../state/threads";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
@@ -1020,6 +1025,137 @@ describe("sidebar rename", () => {
     await screen.rerender(show(running, other));
     await vi.waitFor(() => expect(row(other)).not.toBeNull());
     expect(title.query()).toBeNull();
+  });
+});
+
+describe("sidebar busy captains", () => {
+  it("lists a captain under Working while it or its threads run, unless it needs you", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+    const proj = project("t3code");
+    const captain: EnvironmentThreadShell = {
+      ...threadShell(proj.id, 0),
+      captain: { promotedAt: "2026-01-01T00:00:00.000Z" },
+    };
+    const running: EnvironmentThreadShell = {
+      ...captain,
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-active"),
+        providerInstanceId: captain.providerInstanceId,
+        providerName: null,
+        lastError: null,
+        updatedAt: "2026-01-01T00:05:00.000Z",
+      },
+    };
+    // A result from before the user's last visit is read; one after it is not.
+    const finished = (completedAt: string): EnvironmentThreadShell => ({
+      ...captain,
+      lastVisitedAt: "2026-01-01T01:00:00.000Z",
+      latestRun: {
+        runId: RunId.make("run-done"),
+        status: "completed",
+        requestedAt: "2026-01-01T00:00:00.000Z",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        completedAt,
+        assistantMessageId: null,
+      },
+    });
+    const noWorkers = Atom.make<ReadonlyArray<CaptainWorker>>([]);
+    const workers = Atom.make<ReadonlyArray<CaptainWorker>>([]).pipe(Atom.keepAlive);
+    using _workers = vi
+      .spyOn(environmentThreadShells, "captainWorkersAtom")
+      .mockImplementation((ref) => (ref.threadId === captain.id ? workers : noWorkers));
+    const setWorkersRunning = (busy: boolean) =>
+      act(() =>
+        appAtomRegistry.set(
+          workers,
+          busy
+            ? [
+                {
+                  environmentId: captain.environmentId,
+                  threadId: ThreadId.make("worker"),
+                  since: null,
+                },
+              ]
+            : [],
+        ),
+      );
+    stack.defer(() => appAtomRegistry.set(workers, []));
+    for (const scope of [vi.mocked(readEnvironmentScope), vi.mocked(useEnvironmentScope)]) {
+      scope.mockReturnValue(true);
+      stack.defer(() => scope.mockRestore());
+    }
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const show = (thread: EnvironmentThreadShell) => {
+      vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+      return (
+        <RegistryContext.Provider value={appAtomRegistry}>
+          <SidebarProvider>
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </SidebarProvider>
+        </RegistryContext.Provider>
+      );
+    };
+    await using screen = await render(show(captain));
+    // The captain's section is the last heading above its row.
+    const section = () => {
+      const row = screen.container.querySelector(`[data-sidebar-row="local:${captain.id}"]`);
+      const headings = [
+        ["needs", screen.getByText("Needs you", { exact: true }).query()],
+        ["working", screen.getByRole("button", { name: /^Working\s*1$/ }).query()],
+        ["idle", screen.getByText("Idle", { exact: true }).query()],
+      ] as const;
+      if (row === null) return "unlisted";
+      return headings.findLast(
+        ([, heading]) =>
+          heading !== null &&
+          heading.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+      )?.[0];
+    };
+    const expectSection = (name: "needs" | "working" | "idle") =>
+      vi.waitFor(() => expect(section()).toBe(name));
+
+    await expectSection("idle");
+    await screen.rerender(show(running));
+    await expectSection("working");
+    await screen.rerender(show(finished("2026-01-01T00:30:00.000Z")));
+    await expectSection("idle");
+    await setWorkersRunning(true);
+    await expectSection("working");
+    await setWorkersRunning(false);
+    await expectSection("idle");
+
+    // An unread result or a question keeps it in Needs you, though its row reads Working.
+    await setWorkersRunning(true);
+    await screen.rerender(show(finished("2026-01-01T02:00:00.000Z")));
+    await expectSection("needs");
+    await screen.rerender(show({ ...running, hasPendingApprovals: true }));
+    await expectSection("needs");
+
+    await screen.rerender(show(running));
+    await expectSection("working");
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    await screen.rerender(show({ ...running }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Working\s*1$/ }).query()).toBeNull(),
+    );
+    expect(
+      screen.container.querySelector(`[data-sidebar-row="local:${captain.id}"]`),
+    ).not.toBeNull();
   });
 });
 
