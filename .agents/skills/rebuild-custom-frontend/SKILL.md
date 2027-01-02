@@ -1,12 +1,16 @@
 ---
 name: rebuild-custom-frontend
-description: Update this fork to the installed T3 Code nightly and also check better t3 remote, then rebuild, install and push the custom frontend. Use only when the person asks to rebuild or update their custom frontend.
+description: Rebuild and update this fork's custom frontend for the installed T3 Code nightly, then review the Better T3 fork for frontend-only changes worth porting. Use only when the person asks to rebuild or update their custom frontend.
 disable-model-invocation: true
 ---
 
 # Rebuild the custom frontend
 
-Read the two versions from the repo root:
+Anything the person adds when they run the skill comes on top of this.
+
+## 1. Read the versions
+
+From the repo root:
 
 ```sh
 app=$(defaults read "${T3CODE_APP:-/Applications/T3 Code (Nightly).app}/Contents/Info" CFBundleShortVersionString)
@@ -14,10 +18,16 @@ build=$(plutil -extract version raw "$(pwd -P)-build/build-info.json")
 echo "app: $app, custom frontend: $build"
 ```
 
-If a version can't be read, say so and stop. If the app is not newer than the custom frontend, say
-that it is up to date and stop, unless the person asked to rebuild anyway.
+If a version can't be read, say which one and why, and stop.
 
-Otherwise this is the person's request:
+## 2. Pick what to run
+
+- **The app is newer, or the person asked to rebuild anyway:** step 3, then step 4.
+- **Otherwise:** say the custom frontend is up to date, then go straight to step 4.
+
+## 3. Update and rebuild
+
+This is the person's request:
 
 > The T3 Code app is now `$app`, and my custom frontend was built for `$build`. Update my fork and
 > rebuild it.
@@ -29,6 +39,9 @@ Otherwise this is the person's request:
 >
 > Then go through the new UI with me, as that section describes.
 
-Also go through the better t3 code from which I made a fork of this custom frontend and lets change useful changes from there also based on our taste.
+## 4. Review Better T3
 
-Anything the person adds when they run the skill comes on top of this.
+Follow "Reviewing Better T3" in
+[docs/custom-frontend/updating.md](../../../docs/custom-frontend/updating.md). The person picks
+what to port. You have their go-ahead to commit, build, install and push those picks and the review
+mark to origin.
