@@ -122,7 +122,7 @@ function OtherModelsMenu({
       >
         <EllipsisIcon className="size-3.5" />
       </MenuTrigger>
-      <MenuPopup align="end">
+      <MenuPopup align="start">
         <MenuCheckboxItem variant="switch" checked={checked} onCheckedChange={saveShowOtherModels}>
           {gt`Other models`}
         </MenuCheckboxItem>

@@ -4758,16 +4758,7 @@ export default function ChatView(props: ChatViewProps) {
                         "in-data-[mobile-composer-route-transition=true]:[view-transition-name:t3-mobile-composer]",
                     )}
                   >
-                    {activeCaptain !== null && activeThreadRef !== null ? (
-                      <div className="pointer-events-auto">
-                        <CaptainRequests
-                          threadRef={activeThreadRef}
-                          onOpenThread={openCaptainThreadStable}
-                          onAskCaptain={askAboutThreadStable}
-                          quietKeys={activePendingUserInput !== null}
-                        />
-                      </div>
-                    ) : null}
+                    {/* First, so the pill floats above a captain's card instead of over its buttons. */}
                     <ThreadStatusDock
                       environmentId={environmentId}
                       threadRef={routeThreadDetailRef}
@@ -4779,7 +4770,7 @@ export default function ChatView(props: ChatViewProps) {
                       approvals={dockedApprovals}
                       respondingRequestIds={respondingRequestIds}
                       canOperateThread={canOperateThread}
-                      // A captain's threads ask through the card above.
+                      // A captain's threads ask through the card below.
                       childApprovalsShownElsewhere={activeCaptain !== null}
                       onRespondToApproval={onRespondToApprovalStable}
                       onOpenThread={onOpenRelatedThreadStable}
@@ -4790,6 +4781,16 @@ export default function ChatView(props: ChatViewProps) {
                           : null
                       }
                     />
+                    {activeCaptain !== null && activeThreadRef !== null ? (
+                      <div className="pointer-events-auto">
+                        <CaptainRequests
+                          threadRef={activeThreadRef}
+                          onOpenThread={openCaptainThreadStable}
+                          onAskCaptain={askAboutThreadStable}
+                          quietKeys={activePendingUserInput !== null}
+                        />
+                      </div>
+                    ) : null}
                     <div className="pointer-events-auto relative has-[[data-composer-settings][data-open]]:z-50">
                       <ComposerSurface.Shell>
                         <ComposerSurface.Host
