@@ -25,7 +25,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { AgentElapsed } from "./AgentElapsed";
 import { useCloseOnEscape, useCloseOnOutsidePress } from "./StatusDockCard";
-import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { SubagentProviderIcon } from "./SubagentProviderIcon";
 import { liveWorkEntryLabel } from "./MessagesTimeline.logic";
 import { type ThreadDockStep, threadDockHistory, threadDockStep } from "./ThreadDockActivity.logic";
 import {
@@ -336,16 +336,11 @@ export function ThreadDockActivityFace({
                       })
                     : { onClick: activity.onAgents })}
                 >
-                  {agent?.driver ? (
-                    <ProviderInstanceIcon
-                      driverKind={agent.driver}
-                      displayName={agent.driver}
-                      showBadge={false}
-                      size="compact"
-                    />
-                  ) : (
-                    <SubagentIcon aria-hidden />
-                  )}
+                  <SubagentProviderIcon
+                    environmentId={childEnvironmentId ?? environmentId}
+                    providerInstanceId={agent?.providerInstanceId ?? null}
+                    className="size-3.5!"
+                  />
                   <span className="truncate">{title}</span>
                   <span className="ms-auto shrink-0 text-2xs text-muted-foreground">
                     <AgentElapsed
