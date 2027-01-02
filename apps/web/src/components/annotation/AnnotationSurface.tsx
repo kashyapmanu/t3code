@@ -34,6 +34,7 @@ import { nextFileCommentId } from "../files/fileCommentAnnotations";
 import { deliverComment, deliverDrawing, type DeliverySource } from "./annotationDelivery";
 import { ARROWS, nudge } from "./regionAnnotation";
 import { useRegionShortcut } from "../files/regionShortcut";
+import { useLastMarkupMode } from "./lastMarkupMode";
 import { useCloseOnBack } from "../ui/open-popups";
 import { Popover, PopoverPopup } from "../ui/popover";
 import {
@@ -315,6 +316,7 @@ export function AnnotationSurface({
   const ownerDocument = useOwnerWindow().document;
   const imageSize = use(ZoomableImageNaturalSize);
   const { shortcut } = useRegionShortcut();
+  const [, setLastMode] = useLastMarkupMode();
   const shortName = target.name.split(/[\\/]/).pop() || target.name;
   const pageState = useSyncExternalStore<PageState | null>(
     page?.subscribe ?? subscribeNothing,
@@ -561,8 +563,13 @@ export function AnnotationSurface({
     }
   };
 
+  // Comments need somewhere to go, so only a choice between both is remembered.
+  const remember = (next: AnnotationTool) => {
+    if (destination && next !== "select") setLastMode(next === "comment" ? "comment" : "draw");
+  };
   const selectTool = (next: AnnotationTool) => {
     finishText();
+    remember(next);
     setTool(next);
     setHovered(null);
     setPointed(null);
@@ -1350,10 +1357,13 @@ export function AnnotationSurface({
     setSelectedId(null);
     focusSurface();
   });
+  // A shortcut can open the tools as well as the button, and both count as a choice.
+  const rememberOpening = useEffectEvent(() => remember(tool));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for drawing keys anywhere around the surface and takes focus so they work at once
   useEffect(() => {
     const surface = surfaceRef.current;
     surface?.focus({ preventScroll: true });
+    rememberOpening();
     const onKeyDown = (event: globalThis.KeyboardEvent) => handleKey(event);
     // Escape has to come before the dialog or panel around this hears it.
     const onEscape = (event: globalThis.KeyboardEvent) => {

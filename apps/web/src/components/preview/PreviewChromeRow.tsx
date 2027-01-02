@@ -1,4 +1,4 @@
-import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
+import { MarkupEntryButton } from "../annotation/MarkupEntryButton";
 import { SURFACE_SUBHEADER_CLASS } from "~/components/surfaceSubheader";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { ArrowLeft, ArrowRight, Camera, ExternalLink, PictureInPicture2 } from "lucide-react";
@@ -240,30 +240,14 @@ export function PreviewChromeRow({
           ) : null}
         </InputGroup>
 
-        {onMarkup &&
-          (
-            [
-              ["comment", gt`Comment on a region`, RegionCommentIcon],
-              ["draw", gt`Annotate`, DrawOnMediaIcon],
-            ] as const
-          ).map(([action, label, Icon]) => (
-            <SharedTooltipTrigger
-              key={action}
-              label={pickDisabled && pickDisabledReason ? pickDisabledReason : label}
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={label}
-                  aria-disabled={pickDisabled || undefined}
-                  onClick={pickDisabled ? undefined : () => onMarkup(action)}
-                />
-              }
-            >
-              <Icon aria-hidden />
-            </SharedTooltipTrigger>
-          ))}
+        {onMarkup ? (
+          <MarkupEntryButton
+            onComment={() => onMarkup("comment")}
+            onDraw={() => onMarkup("draw")}
+            blocked={pickDisabled}
+            blockedReason={pickDisabledReason}
+          />
+        ) : null}
         {onCapture ? (
           <SharedTooltipTrigger
             render={

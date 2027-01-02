@@ -31,7 +31,8 @@ test(
     );
 
     await screen.getByRole("button", "Preview sample.gif").tap();
-    await screen.getByRole("button", "Draw on image").tap();
+    await screen.getByRole("button", "Comment or draw").tap();
+    await screen.getByRole("button", "Pen (D)").tap();
     const drawing = 'svg[aria-label="Draw on sample.gif"]';
     await browser.locator(drawing).waitFor();
     const point = await browser.evaluate((selector) => {

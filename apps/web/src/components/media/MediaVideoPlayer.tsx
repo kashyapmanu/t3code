@@ -1,14 +1,13 @@
 import { mediaIdentity } from "./mediaIdentity";
 import { parseUrl } from "@t3tools/shared/url";
-import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
+import { MarkupEntryButton } from "../annotation/MarkupEntryButton";
 import { createPortal } from "react-dom";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { PlayIcon, RotateCwIcon } from "lucide-react";
 import { useGT } from "gt-react";
-import { use, useState, type CSSProperties } from "react";
+import { use, useState, type CSSProperties, type MouseEvent } from "react";
 
 import { observeIntersection } from "../../lib/observeIntersection";
 import { cn } from "../../lib/utils";
@@ -20,7 +19,6 @@ import { MediaActions, type MediaActionSource } from "./MediaActions";
 import { MediaAnnotationContext } from "../chat/MediaAnnotationContext";
 import { MediaAnnotationDialog } from "../chat/MediaAnnotationDialog";
 import { useRegionShortcut } from "../files/regionShortcut";
-import { Button } from "../ui/button";
 
 interface MediaVideoPlayerProps {
   readonly src: string | null;
@@ -244,6 +242,11 @@ export function MediaVideoPlayer({
     setRetrying(false);
   };
 
+  const openMarkup = (event: MouseEvent, comment: boolean) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void annotateFrame(comment);
+  };
   const annotateButton =
     annotationDestination &&
     !onOpen &&
@@ -252,34 +255,12 @@ export function MediaVideoPlayer({
     !playing &&
     corsAttempt &&
     readyVideo ? (
-      <span className="flex items-center gap-1">
-        {(
-          [
-            [true, gt`Comment on a region`, RegionCommentIcon],
-            [false, gt`Annotate this frame`, DrawOnMediaIcon],
-          ] as const
-        ).map(([comment, label, Icon]) => (
-          <SharedTooltipTrigger
-            key={label}
-            label={label}
-            render={
-              <Button
-                type="button"
-                size={actionsTarget ? "icon" : "icon-sm-pill"}
-                variant={actionsTarget ? "media-action" : "media-close"}
-                aria-label={label}
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  void annotateFrame(comment);
-                }}
-              />
-            }
-          >
-            <Icon aria-hidden />
-          </SharedTooltipTrigger>
-        ))}
-      </span>
+      <MarkupEntryButton
+        size={actionsTarget ? "icon" : "icon-sm-pill"}
+        variant={actionsTarget ? "media-action" : "media-close"}
+        onComment={(event) => openMarkup(event, true)}
+        onDraw={(event) => openMarkup(event, false)}
+      />
     ) : null;
   const player = (
     <span

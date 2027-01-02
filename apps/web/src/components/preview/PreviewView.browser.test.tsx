@@ -273,6 +273,7 @@ function setup() {
   });
   usePreviewMiniPlayerStore.setState({ byThreadKey: {} });
   useBrowserPointerStore.setState({ byTabId: {} });
+  localStorage.removeItem("t3code.markupEntryMode");
 }
 
 describe("PreviewView", () => {
@@ -321,7 +322,7 @@ describe("PreviewView", () => {
     panel.append(host);
     await vi.waitFor(() => expect(frame.contentDocument?.querySelector("button")).not.toBeNull());
     await expect.element(page.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: "Comment on a region" }));
+    await userEvent.click(page.getByRole("button", { name: "Comment or draw" }));
     const surface = page.getByRole("application", { name: /^Draw on/ });
     await expect.element(surface).toHaveFocus();
     // A click comments on the element under it, and the region follows the page as it scrolls.

@@ -1,5 +1,5 @@
 import { InlineMarkup } from "../chat/InlineMarkup";
-import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
+import { MarkupEntryButton } from "../annotation/MarkupEntryButton";
 import { panelMarkup, type PanelMarkup } from "./previewMarkup";
 import { SURFACE_SUBHEADER_CLASS } from "~/components/surfaceSubheader";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -66,7 +66,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
-import { formatShortcutLabel } from "~/keybindings";
 import { useRegionShortcut } from "./regionShortcut";
 import type { SendAnnotation } from "~/components/annotation/regionAnnotation";
 import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
@@ -2379,19 +2378,11 @@ function FilePreviewPanelContent({
               />
             </div>
           </ScrollArea>
-          {canComment ? (
-            <FileSurfaceAction
-              label={gt`Comment on a region (${{ key: formatShortcutLabel(shortcut) }})`}
-              onPress={() => annotate(true)}
-            >
-              <RegionCommentIcon className="size-3.5" />
-            </FileSurfaceAction>
-          ) : null}
-          {canAnnotate ? (
-            <FileSurfaceAction label={gt`Annotate`} onPress={() => onAnnotate?.()}>
-              <DrawOnMediaIcon className="size-3.5" />
-            </FileSurfaceAction>
-          ) : null}
+          <MarkupEntryButton
+            className="shrink-0"
+            onComment={canComment ? () => annotate(true) : undefined}
+            onDraw={onAnnotate}
+          />
           {showsRawText ? (
             <FileSurfaceAction
               label={wordWrap ? gt`Disable word wrap` : gt`Enable word wrap`}

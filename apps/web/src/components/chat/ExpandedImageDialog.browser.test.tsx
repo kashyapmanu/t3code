@@ -33,9 +33,19 @@ describe("ExpandedImageDialog", () => {
         />
       </MediaAnnotationContext>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    localStorage.removeItem("t3code.markupEntryMode");
+    const open = screen.getByRole("button", { name: "Comment or draw" });
+    await userEvent.click(open);
     const overlay = screen.getByRole("application", { name: "Draw on generated.png" });
     await expect.element(overlay).toBeVisible();
+    const pen = screen.getByRole("button", { name: "Pen (D)" });
+    const comment = screen.getByRole("button", { name: /^Comment \(/ });
+    // The one button opens with the tool used last, commenting until there is one.
+    await expect.element(comment).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(pen);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(open);
+    await expect.element(pen).toHaveAttribute("aria-pressed", "true");
     const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const drag = async (x: number, y: number, dx: number, dy: number) => {
       const box = overlay.element().getBoundingClientRect();
@@ -138,7 +148,7 @@ describe("ExpandedImageDialog", () => {
     }
   });
 
-  it("disables Draw on image when the image fails to load", async () => {
+  it("disables Draw when the image fails to load", async () => {
     const file = new File(["not an image"], "shot.png", { type: "image/png" });
     const edit = { file, name: "shot.png", mimeType: "image/png", save: vi.fn() };
     await using screen = await render(
@@ -155,7 +165,7 @@ describe("ExpandedImageDialog", () => {
     );
 
     await expect.element(screen.getByText(/could not be loaded|Image unavailable/)).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Draw on image" })).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Draw", exact: true })).toBeDisabled();
   });
 
   it("Enter saves after using the canvas following a toolbar click", async () => {
@@ -175,7 +185,7 @@ describe("ExpandedImageDialog", () => {
       { router: false },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    await userEvent.click(screen.getByRole("button", { name: "Draw", exact: true }));
     const overlay = screen.getByRole("application", { name: "Draw on shot.png" });
     await expect.element(overlay).toBeVisible();
     const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
@@ -213,7 +223,7 @@ describe("ExpandedImageDialog", () => {
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
     await expect.element(done).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Draw on image" })).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Draw", exact: true })).toHaveFocus();
   });
 
   it("undoes and switches tools on non-Latin layouts and keeps Dvorak mappings", async () => {
@@ -232,7 +242,7 @@ describe("ExpandedImageDialog", () => {
       { router: false },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    await userEvent.click(screen.getByRole("button", { name: "Draw", exact: true }));
     const overlay = screen.getByRole("application", { name: "Draw on shot.png" });
     await expect.element(overlay).toBeVisible();
     const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
@@ -329,7 +339,7 @@ describe("ExpandedImageDialog", () => {
       { router: false },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    await userEvent.click(screen.getByRole("button", { name: "Draw", exact: true }));
     await userEvent.click(screen.getByRole("button", { name: "Text (T)" }));
     const overlay = screen.getByRole("application", { name: "Draw on shot.png" });
     await expect.element(overlay).toBeVisible();
@@ -417,7 +427,7 @@ describe("ExpandedImageDialog", () => {
     const overlay = screen.getByRole("application", { name: "Draw on screenshot.png" });
     const strokeCount = () => overlay.element().querySelectorAll("svg[viewBox] > path").length;
     const open = async () => {
-      await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+      await userEvent.click(screen.getByRole("button", { name: "Comment or draw" }));
       await expect.element(overlay).toBeVisible();
     };
     const leave = () => userEvent.click(screen.getByRole("button", { name: "Close (Esc)" }));
@@ -474,9 +484,9 @@ describe("ExpandedImageDialog", () => {
 
     const drawButton = await vi.waitFor(() => {
       const button = popoutWindow.document.querySelector<HTMLButtonElement>(
-        'button[aria-label="Draw on image"]:not(:disabled)',
+        'button[aria-label="Draw"]:not(:disabled)',
       );
-      if (button === null) throw new Error("waiting for enabled Draw on image button");
+      if (button === null) throw new Error("waiting for enabled Draw button");
       return button;
     });
     await act(async () => {
