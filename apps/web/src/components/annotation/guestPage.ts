@@ -7,7 +7,7 @@ import {
   type PageState,
   type Target,
 } from "./annotationPage";
-import { PAGE_FRAME, type MarkSpec, type Point, type Rect, type Region } from "./marks";
+import { PAGE_FRAME, paintSpecs, type MarkSpec, type Point, type Rect, type Region } from "./marks";
 
 type Guest = HTMLElementTagNameMap["webview"] & {
   readonly capturePage?: () => Promise<{ toDataURL: () => string }>;
@@ -38,9 +38,13 @@ const GUEST_SCRIPT = `(() => {
   svg.style.display = "block";
   const defs = svg.appendChild(document.createElementNS(NS, "defs"));
   host.attachShadow({ mode: "closed" }).appendChild(svg);
-  const show = () => {
+  // \`raise\` also puts it above a dialog the page opened since.
+  const show = (raise) => {
     if (!host.isConnected) document.documentElement.appendChild(host);
-    try { if (!host.matches(":popover-open")) host.showPopover(); } catch {}
+    try {
+      if (raise && host.matches(":popover-open")) host.hidePopover();
+      if (!host.matches(":popover-open")) host.showPopover();
+    } catch {}
   };
   // A scrolling area goes by its path in the document, which finds it again after a reload.
   // "#" enters the shadow root of a web component.
@@ -51,8 +55,10 @@ const GUEST_SCRIPT = `(() => {
   let version = 0;
   // Counts the moves to another place in the page's own history. Rewriting the address is not one.
   let turn = 0;
+  const id = crypto.getRandomValues(new Uint32Array(2)).join("-");
   let waiting = [];
   const held = new Map();
+  let holding = null;
   // "@" marks an element that sticks to the screen: marks on it follow its box, not a scroll offset.
   const idOf = (el, kind) => {
     for (const [id, area] of areas) if (area === el && id.startsWith("@") === (kind === "@")) return id;
@@ -87,13 +93,15 @@ const GUEST_SCRIPT = `(() => {
     const { overflowX, overflowY } = getComputedStyle(el);
     return overflowX !== "visible" || overflowY !== "visible";
   };
-  // An area inside another one shows only where both do.
+  // An area inside another one shows only where both do. \`size\` is its own box: contents that keep
+  // to its right or bottom edge move when it grows, even where it starts stays put.
   const frameOf = (id) => {
     const seen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight, width: innerWidth, height: innerHeight };
     if (id === "page") return { x: -scrollX, y: -scrollY, ...seen, scrollX, scrollY };
     const el = areaOf(id);
     if (!el || !el.isConnected)
-      return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, scrollX: 0, scrollY: 0 };
+      return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, scrollX: 0, scrollY: 0,
+        size: [0, 0] };
     const stuck = id.startsWith("@");
     for (let at = stuck ? parent(el) : el; at; at = parent(at)) {
       if (stuck && getComputedStyle(el).position === "fixed") break;
@@ -110,14 +118,14 @@ const GUEST_SCRIPT = `(() => {
       if (getComputedStyle(at).position === "fixed") break;
     }
     const box = el.getBoundingClientRect();
-    if (stuck) return { x: box.left, y: box.top, ...seen, scrollX: 0, scrollY: 0 };
+    if (stuck) return { x: box.left, y: box.top, ...seen, scrollX: 0, scrollY: 0, size: [box.width, box.height] };
     return { x: box.left + el.clientLeft - el.scrollLeft, y: box.top + el.clientTop - el.scrollTop, ...seen,
-      scrollX: el.scrollLeft, scrollY: el.scrollTop };
+      scrollX: el.scrollLeft, scrollY: el.scrollTop, size: [el.clientWidth, el.clientHeight] };
   };
   const state = () => {
     const frames = { page: frameOf("page") };
     for (const id of areas.keys()) frames[id] = frameOf(id);
-    return { version, turn, address: location.href, width: innerWidth, height: innerHeight, frames };
+    return { version, turn, document: id, address: location.href, width: innerWidth, height: innerHeight, frames };
   };
   const group = (id) => {
     let entry = groups.get(id);
@@ -132,9 +140,15 @@ const GUEST_SCRIPT = `(() => {
     groups.set(id, entry);
     return entry;
   };
+  // Where the marks were last drawn, which a page can move away from without a scroll or a resize.
+  const placed = new Map();
+  const slipped = () => [...placed].some(([id, at]) => JSON.stringify(frameOf(id)) !== at);
   const place = () => {
+    placed.clear();
     for (const [id, { inner, rect }] of groups) {
-      const { x, y, left, top, right, bottom } = frameOf(id);
+      const frame = frameOf(id);
+      placed.set(id, JSON.stringify(frame));
+      const { x, y, left, top, right, bottom } = frame;
       inner.setAttribute("transform", "translate(" + x + " " + y + ")");
       rect.setAttribute("x", left);
       rect.setAttribute("y", top);
@@ -285,16 +299,57 @@ const GUEST_SCRIPT = `(() => {
       moved();
       await this.painted();
     },
+    /**
+     * Draws the marks where their content is now, and watches that it stays there until \`release\`.
+     * A resize observer answers after layout and before paint, so it sees what each frame shows.
+     */
+    hold() {
+      this.release();
+      show(true);
+      if (slipped()) moved();
+      else place();
+      const root = document.documentElement;
+      const look = new ResizeObserver(() => {
+        look.disconnect();
+        watch.slipped ||= slipped();
+        watch.frame = requestAnimationFrame(() => look.observe(root));
+      });
+      const watch = { slipped: false, frame: 0, look };
+      holding = watch;
+      look.observe(root);
+    },
+    release() {
+      if (!holding) return;
+      holding.look.disconnect();
+      cancelAnimationFrame(holding.frame);
+      holding = null;
+    },
+    /**
+     * Waits until what is there now has been painted, and tells whether these marks are part of it,
+     * still where \`hold\` drew them. A frame that never comes means no.
+     */
+    async confirm(ids) {
+      const watch = holding;
+      const painted = await this.painted(2000);
+      const there = host.isConnected && host.matches(":popover-open") && ids.every((id) => {
+        const node = marks.get(id);
+        return !!node && svg.contains(node) &&
+          (node.dataset.frame === "page" || !!areaOf(node.dataset.frame)?.isConnected);
+      });
+      const still = !!watch && watch === holding && !watch.slipped && !slipped();
+      return { covered: painted && there && still, state: state() };
+    },
     lost(frames) {
       moved();
       return frames.filter((id) => id !== "page" && !areaOf(id)?.isConnected);
     },
-    painted: () => Promise.race([
-      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-      new Promise((resolve) => setTimeout(resolve, 300)),
+    painted: (limit = 300) => Promise.race([
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
+      new Promise((resolve) => setTimeout(() => resolve(false), limit)),
     ]),
     // Stays ready to open again, so a drawing left for later finds the same scrolling areas.
     close() {
+      this.release();
       host.remove();
       for (const node of marks.values()) node.remove();
       marks.clear();
@@ -308,16 +363,25 @@ const GUEST_SCRIPT = `(() => {
 
 interface GuestState extends PageState {
   readonly turn: number;
+  /** Tells one load of a page from the next. */
+  readonly document: string;
   readonly address: string;
 }
 
 const isState = (value: unknown): value is GuestState =>
   typeof value === "object" && value !== null && "frames" in value && "version" in value;
 
+const isSameView = (a: PageState, b: PageState) =>
+  a.version === b.version && JSON.stringify(a.frames) === JSON.stringify(b.frames);
+
+type Cover = Extract<MarkSpec, { readonly path: string }>;
+
 const withoutHash = (url: string) => url.replace(/#.*$/, "");
 
 const MAX_VIEWS = 9;
 const VIEW_MARGIN = 24;
+/** A page that moves under its covers gets a few chances to hold still for the picture. */
+const MAX_SHOTS = 3;
 
 interface View {
   readonly frame: string;
@@ -476,10 +540,15 @@ export class GuestPage implements AnnotationPage {
 
   private send(specs: ReadonlyArray<MarkSpec>): Promise<unknown> {
     const changed = specs.filter((spec) => this.sent.get(spec.id) !== spec);
-    this.sent = new Map(specs.map((spec) => [spec.id, spec]));
+    const sent = new Map(specs.map((spec) => [spec.id, spec]));
+    this.sent = sent;
     return this.call(
       `sync(${JSON.stringify(specs.map((spec) => spec.id))}, ${JSON.stringify(changed)})`,
-    ).catch(() => {});
+    ).catch((error: unknown) => {
+      // The page may have none of them, so the next one sends them all.
+      if (this.sent === sent) this.sent = new Map();
+      throw error;
+    });
   }
 
   show(specs: ReadonlyArray<MarkSpec>) {
@@ -488,7 +557,7 @@ export class GuestPage implements AnnotationPage {
     const shown = [...this.sent.values()];
     if (shown.length === specs.length && specs.every((spec, index) => spec === shown[index]))
       return;
-    void this.send(specs);
+    void this.send(specs).catch(() => {});
   }
 
   async locate({ x, y }: Point): Promise<PageSpot | null> {
@@ -519,6 +588,57 @@ export class GuestPage implements AnnotationPage {
     })();
   }
 
+  /**
+   * A picture of the page as it is now. What a cover hides must never be in it, so nothing is
+   * returned unless the page confirms the covers, in the same place, before and after, on frames
+   * still the size they were when each cover was drawn.
+   */
+  private async photograph(document: string, covers: ReadonlyArray<Cover>, drawn: string) {
+    const ids = covers.map((spec) => spec.id);
+    const sizes = (state: PageState) =>
+      JSON.stringify(covers.map((spec) => state.frames[spec.frame]?.size));
+    for (let attempt = 0; attempt < MAX_SHOTS; attempt += 1) {
+      let bitmap: ImageBitmap | null = null;
+      try {
+        await this.call("hold()");
+        const before = await this.confirm(document, ids);
+        bitmap = await createImageBitmap(await this.shoot());
+        const after = await this.confirm(document, ids);
+        if (
+          covers.length === 0 ||
+          (before.covered &&
+            after.covered &&
+            isSameView(before.state, after.state) &&
+            sizes(before.state) === drawn)
+        ) {
+          const taken = { bitmap, state: before.state };
+          bitmap = null;
+          return taken;
+        }
+      } finally {
+        bitmap?.close();
+        // A page that is gone took its watcher with it.
+        await this.call("release()").catch(() => {});
+      }
+    }
+    throw new Error("The covers could not be confirmed");
+  }
+
+  private async confirm(document: string, covers: ReadonlyArray<string>) {
+    const answer = (await this.call(`confirm(${JSON.stringify(covers)})`)) as
+      | { readonly covered: boolean; readonly state: unknown }
+      | undefined;
+    const state = answer?.state;
+    if (
+      !isState(state) ||
+      this.disposed ||
+      state.document !== document ||
+      state.turn !== this.current.turn
+    )
+      throw new Error("The page went away");
+    return { covered: answer!.covered, state };
+  }
+
   /** Targets further away than one screen take several views, so the page scrolls to each and back. */
   async capture<T extends Target>(
     specs: ReadonlyArray<MarkSpec>,
@@ -529,29 +649,39 @@ export class GuestPage implements AnnotationPage {
   ): Promise<PageCapture<T>> {
     if (this.capturing) throw new Error("Already capturing");
     this.capturing = true;
-    const start = this.current;
+    const { document } = this.current;
+    // Only covers are filled among what a picture shows.
+    const covers = specs.filter((spec): spec is Cover => "path" in spec && !!spec.fill);
+    const shots: Array<{ bitmap: ImageBitmap; state: PageState }> = [];
     let moved = false;
     try {
+      // All of them, in case the page never got an earlier one.
+      this.sent = new Map();
       await this.send(specs);
-      await this.call("painted()");
+      const { state: start } = await this.confirm(
+        document,
+        covers.map((spec) => spec.id),
+      );
+      // A cover from before its frame had a size is measured now.
+      const drawn = JSON.stringify(
+        covers.map((spec) => spec.frameSize ?? start.frames[spec.frame]?.size),
+      );
       const { views, left } = viewsFor(targets, start);
-      const shots: Array<{ bitmap: ImageBitmap; state: PageState }> = [];
-      const shoot = async () => createImageBitmap(await this.shoot());
-      if (views.length === 0) shots.push({ bitmap: await shoot(), state: start });
+      if (views.length === 0) shots.push(await this.photograph(document, covers, drawn));
       else cover(await this.shoot());
       for (const { frame, x, y } of views) {
         moved = true;
-        const state = await this.call(`reveal(${JSON.stringify(frame)}, ${x}, ${y})`);
-        if (!isState(state)) throw new Error("The page went away");
-        shots.push({ bitmap: await shoot(), state });
+        await this.call(`reveal(${JSON.stringify(frame)}, ${x}, ${y})`);
+        shots.push(await this.photograph(document, covers, drawn));
       }
       const isPictured = (target: T) => shots.some(({ state }) => isShown(target, state));
       return {
-        ...compose(shots, region),
+        ...compose(shots, specs, region),
         shown: new Set(marks.filter(isPictured)),
         left: left.filter((target) => !isPictured(target)),
       };
     } finally {
+      for (const { bitmap } of shots) bitmap.close();
       if (moved) {
         await this.call("restore()").catch(() => {});
         cover(null);
@@ -572,8 +702,14 @@ export class GuestPage implements AnnotationPage {
   }
 }
 
+/**
+ * The page can put anything above its own marks, even a dialog in a closed shadow root, so each
+ * solid cover is painted again where the confirmed frame put it, with what was drawn after it on
+ * top. Inside a cover that replaces every pixel, so nothing there is painted twice.
+ */
 function compose(
   shots: ReadonlyArray<{ readonly bitmap: ImageBitmap; readonly state: PageState }>,
+  specs: ReadonlyArray<MarkSpec>,
   region: Region | null,
 ): Pick<PageCapture<Target>, "canvas" | "region" | "note"> {
   const { width, height } = shots[0]!.bitmap;
@@ -581,11 +717,38 @@ function compose(
   let place: Rect | null = null;
   shots.forEach(({ bitmap, state }, index) => {
     const { x, y } = cells[index]!;
+    const scale = width / state.width;
     context.drawImage(bitmap, x, y, width, height);
-    bitmap.close();
+    // Clips to what the frame shows and moves to where its content starts, as the page does.
+    const enter = (frame: string) => {
+      const at = state.frames[frame];
+      if (!at) throw new Error("A mark lost its frame");
+      context.setTransform(scale, 0, 0, scale, x, y);
+      context.beginPath();
+      context.rect(
+        at.left,
+        at.top,
+        Math.max(0, at.right - at.left),
+        Math.max(0, at.bottom - at.top),
+      );
+      context.clip();
+      context.translate(at.x, at.y);
+    };
+    specs.forEach((cover, from) => {
+      if (!("path" in cover) || !cover.fill || cover.opacity !== 1) return;
+      context.save();
+      enter(cover.frame);
+      context.clip(new Path2D(cover.path));
+      for (const spec of specs.slice(from)) {
+        context.save();
+        enter(spec.frame);
+        paintSpecs(context, [spec]);
+        context.restore();
+      }
+      context.restore();
+    });
     const frame = region && state.frames[region.frame];
     if (!region || !frame || place) return;
-    const scale = width / state.width;
     const { x: originX, y: originY, left, top, right, bottom } = frame;
     const box = {
       left: Math.max(left, region.box.x + originX),

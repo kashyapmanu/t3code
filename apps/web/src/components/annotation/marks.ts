@@ -24,6 +24,8 @@ export type LineMark = MarkStyle & {
 export type BoxMark = MarkStyle & {
   readonly kind: "rect" | "ellipse" | "cover";
   readonly box: Rect;
+  /** The size of a cover's frame when it was drawn. */
+  readonly frameSize?: readonly [number, number] | undefined;
 };
 export type TextMark = MarkStyle & {
   readonly kind: "text";
@@ -597,6 +599,7 @@ export type MarkSpec = { readonly id: string; readonly frame: string; readonly c
       readonly width: number;
       readonly opacity: number;
       readonly fill?: boolean;
+      readonly frameSize?: readonly [number, number] | undefined;
     }
   | {
       readonly lines: ReadonlyArray<{ readonly text: string } & Point>;
@@ -632,7 +635,7 @@ export function markSpec(mark: Mark): MarkSpec {
       path: markPath(mark),
       width: mark.width,
       opacity: mark.kind === "highlight" ? HIGHLIGHT_OPACITY : 1,
-      ...(mark.kind === "cover" ? { fill: true, width: 0 } : {}),
+      ...(mark.kind === "cover" ? { fill: true, width: 0, frameSize: mark.frameSize } : {}),
     };
   }
   specs.set(mark, spec);

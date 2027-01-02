@@ -1,3 +1,4 @@
+import { mediaIdentity } from "./mediaIdentity";
 import { parseUrl } from "@t3tools/shared/url";
 import { RegionCommentIcon, DrawOnMediaIcon } from "../media/annotationIcons";
 import { createPortal } from "react-dom";
@@ -25,6 +26,8 @@ interface MediaVideoPlayerProps {
   readonly src: string | null;
   readonly actionsTarget?: HTMLElement | null;
   readonly label: string;
+  /** What the video is, when `actionsSource` does not say. */
+  readonly identity?: string | undefined;
   readonly sourceFailed?: boolean | undefined;
   readonly unavailableDetail?: string | undefined;
   readonly originalUrl?: string | undefined;
@@ -46,6 +49,7 @@ interface MediaVideoPlayerProps {
 
 export function MediaVideoPlayer({
   src: latestSrc,
+  identity,
   label,
   sourceFailed = false,
   unavailableDetail,
@@ -422,6 +426,7 @@ export function MediaVideoPlayer({
           environmentId={annotationDestination.environmentId}
           onSend={annotationDestination.onSend}
           file={annotationCapture.file}
+          id={identity ?? mediaIdentity(actionsSource ?? { src: latestSrc })}
           sourceName={label}
           timeSeconds={annotationCapture.timeSeconds}
           onClose={() => setAnnotationCapture(null)}

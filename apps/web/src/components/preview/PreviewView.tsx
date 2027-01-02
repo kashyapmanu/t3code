@@ -85,7 +85,7 @@ import { isHiddenFromPanel } from "./agentOpenedPreviews";
 import { closePreviewSession } from "./closePreviewSession";
 import { openPreviewSession } from "./openPreviewSession";
 import { showPreviewPopup } from "./showPreviewPopup";
-import { PreviewChromeRow } from "./PreviewChromeRow";
+import { PreviewChromeRow, StopRecordingButton } from "./PreviewChromeRow";
 import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
 import { commitBrowserViewportChange } from "~/browser/browserViewportActions";
@@ -852,6 +852,11 @@ export function PreviewView({
     );
   };
 
+  const stopRecording =
+    recordingRuntimeTabId !== null && previewBridge && tabId && !isServerTab
+      ? () => handleCapture(false)
+      : undefined;
+
   const capturePending = useRef(false);
   const currentTab = useRef(runtimeTabId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ignore a late native capture after switching browser tabs
@@ -1033,6 +1038,7 @@ export function PreviewView({
         <BrowserMarkup
           {...frame}
           name={frame.url}
+          actions={stopRecording ? <StopRecordingButton onStop={stopRecording} /> : null}
           destination={{
             target: threadRef,
             environmentId: threadRef.environmentId,
