@@ -15,16 +15,27 @@ export const stashSurface = cn(
   "ml-auto [--stash-inset:--spacing(1.5)] [--stash-radius:calc(var(--radius-2xl)-var(--stash-inset))] p-(--stash-inset) before:border-(--chat-composer-contrast-outline)",
 );
 
-function Shell({ className, ...props }: ComponentProps<"div">) {
+function Shell({
+  className,
+  captain = false,
+  ...props
+}: ComponentProps<"div"> & {
+  /** The thread on screen is a captain: a still glow under its composer. */
+  captain?: boolean;
+}) {
   return (
     <div
       data-slot="composer-shell"
+      data-captain={captain ? "" : undefined}
       className={cn(
         "@container/composer-surface group/composer-surface relative isolate mx-auto w-full max-w-(--chat-content-max-width)",
         composerSurfaceTokens,
         "before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-2xl before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:glass-backdrop",
         "not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-glass-surface)",
         "has-data-[composer-banner-surface=attached]:before:hidden",
+        // Its own layer, so no theme's or banner's composer shadow replaces it.
+        captain &&
+          "after:pointer-events-none after:absolute after:inset-0 after:z-0 after:rounded-2xl after:shadow-captain dark:after:shadow-captain-dark",
         className,
       )}
       {...props}

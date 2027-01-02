@@ -110,7 +110,8 @@ import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsage
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveIdleCompaction } from "@t3tools/contracts/settings";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
-import { captainDraftBannerItem, freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { CaptainDraftToggle } from "./chat/CaptainDraftToggle";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import {
@@ -3415,14 +3416,6 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
-    const captainDraftItems = startsAsCaptain
-      ? [
-          captainDraftBannerItem(
-            () => setDraftThreadContext(composerDraftTarget, { captain: false }),
-            messages,
-          ),
-        ]
-      : [];
     const heldSendItems = composerSendHeld
       ? [
           heldComposerSendBannerItem(
@@ -3441,7 +3434,6 @@ export default function ChatView(props: ChatViewProps) {
         ...usageLimitsItems,
         ...projectCloneItems,
         ...freshSessionItems,
-        ...captainDraftItems,
         ...heldSendItems,
         ...queuedSkillRestartItems,
         ...systemComposerBannerItems,
@@ -3457,7 +3449,6 @@ export default function ChatView(props: ChatViewProps) {
       ...usageLimitsItems,
       ...projectCloneItems,
       ...freshSessionItems,
-      ...captainDraftItems,
       ...heldSendItems,
       ...queuedSkillRestartItems,
       ...systemComposerBannerItems,
@@ -4788,7 +4779,7 @@ export default function ChatView(props: ChatViewProps) {
                       }
                     />
                     <div className="pointer-events-auto relative has-[[data-composer-settings][data-open]]:z-50">
-                      <ComposerSurface.Shell>
+                      <ComposerSurface.Shell captain={activeCaptain !== null}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
@@ -5034,13 +5025,23 @@ export default function ChatView(props: ChatViewProps) {
                         </ComposerSurface.Host>
                         {composerContextHost && isDraftHeroState
                           ? createPortal(
-                              <ComposerSurface.ContextStrip className="flex-wrap gap-x-0.5 gap-y-1 text-sm">
-                                <DraftProjectControl
-                                  draftId={draftId}
-                                  activeProjectRef={activeProjectRef}
-                                  activeProjectTitle={activeProject?.title ?? null}
-                                />
-                                {composerContextToolbar}
+                              <ComposerSurface.ContextStrip className="items-start text-sm">
+                                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-0.5 gap-y-1">
+                                  <DraftProjectControl
+                                    draftId={draftId}
+                                    activeProjectRef={activeProjectRef}
+                                    activeProjectTitle={activeProject?.title ?? null}
+                                  />
+                                  {composerContextToolbar}
+                                </div>
+                                {isLocalDraftThread && captainsEnabled && canRunThreadCommand ? (
+                                  <CaptainDraftToggle
+                                    pressed={startsAsCaptain}
+                                    onPressedChange={(captain) =>
+                                      setDraftThreadContext(composerDraftTarget, { captain })
+                                    }
+                                  />
+                                ) : null}
                               </ComposerSurface.ContextStrip>,
                               composerContextHost,
                             )
