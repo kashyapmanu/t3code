@@ -1,16 +1,20 @@
 import {
   collectLimitAccounts,
   collectLimitPools,
+  limitPageWindows,
   type LimitPool,
 } from "@t3tools/shared/usageLimits";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { BotIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 
+import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import {
   Menu,
+  MenuCheckboxItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -29,6 +33,18 @@ const WINDOWS = ["weekly", "session"] as const;
 const CHARTS = ["remaining", "rate"] as const;
 const BURN_HOURS = [1, 3, 6, 24] as const;
 const FUTURES = ["same", "double", "half", "none"] as const;
+
+const SHOW_OTHER_MODELS_KEY = "t3code:usage-limits:show-other-models";
+
+/** Whether Antigravity's untouched Claude and GPT limits show too. */
+export const useShowOtherModels = () =>
+  useLocalStorage(SHOW_OTHER_MODELS_KEY, false, Schema.Boolean)[0];
+
+// A choice storage rejects still applies for this session.
+const saveShowOtherModels = (show: boolean) =>
+  writeLocalStorageValue(SHOW_OTHER_MODELS_KEY, show, false, Schema.Boolean, {
+    keepRejected: true,
+  });
 
 /** Takes the provider filter's place on Limits: one provider or all, each with its accounts. */
 export function LimitProviderFilter({
@@ -152,11 +168,15 @@ function ChoiceSubmenu<T extends string | number>({
  * controls. What only the charts use shows with them.
  */
 export function LimitViewMenu({
+  presentations,
+  now,
   detail,
   onDetailChange,
   view,
   onViewChange,
 }: {
+  readonly presentations: LimitPresentations;
+  readonly now: number;
   readonly detail: UsageLimitsDetail;
   readonly onDetailChange: (detail: UsageLimitsDetail) => void;
   readonly view: UsageLimitsView;
@@ -164,6 +184,10 @@ export function LimitViewMenu({
 }) {
   const gt = useGT();
   const futures = useFutureUsageLabels();
+  const showOtherModels = useShowOtherModels();
+  const hasOtherModels = collectLimitPools(collectLimitAccounts(presentations), now).some(
+    (pool) => limitPageWindows(pool, showOtherModels).hasOtherModels,
+  );
   const details: Record<UsageLimitsDetail, string> = {
     simple: gt`Simple`,
     detailed: gt`Detailed`,
@@ -226,6 +250,18 @@ export function LimitViewMenu({
               options={FUTURES.map((future) => [future, futures[future]] as const)}
               onSelect={(future) => onViewChange({ ...view, future })}
             />
+          </>
+        ) : null}
+        {hasOtherModels ? (
+          <>
+            <MenuSeparator />
+            <MenuCheckboxItem
+              variant="switch"
+              checked={showOtherModels}
+              onCheckedChange={saveShowOtherModels}
+            >
+              {gt`Other Antigravity models`}
+            </MenuCheckboxItem>
           </>
         ) : null}
       </MenuPopup>

@@ -468,6 +468,8 @@ export function UsagePage() {
       <div className="ms-auto flex min-w-0 basis-full flex-wrap items-center justify-end gap-2 @xl/usage-page:basis-auto">
         {showingLimits ? (
           <LimitViewMenu
+            presentations={limitPresentations}
+            now={limitsNow}
             detail={limitsDetail}
             onDetailChange={(next) => updatePreferences({ limitsDetail: next })}
             view={limitsView}

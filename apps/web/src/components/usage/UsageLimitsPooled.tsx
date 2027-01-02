@@ -15,22 +15,18 @@ import {
   formatResetsIn,
 } from "@t3tools/shared/usageLimitsCopy";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
-import { AlertTriangleIcon, EllipsisIcon, ExternalLinkIcon, InfoIcon } from "lucide-react";
+import { AlertTriangleIcon, ExternalLinkIcon, InfoIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { useLimitHistory } from "../../state/limitHistory";
 import { UsageMeter } from "../chat/UsageMeter";
 import { OpenAI } from "../Icons";
-import { providerClients } from "../settings/providerDriverMeta";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
-import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   ActiveSegmentPopover,
@@ -38,6 +34,7 @@ import {
   SegmentPopoverContext,
   type SegmentPayload,
 } from "./UsageLimitAccount";
+import { useShowOtherModels } from "./UsageLimitControls";
 import { LIMIT_VIEW_BACK_MS, SimpleLimitPool, UsageLimitPool } from "./UsageLimitPool";
 import { DEFAULT_LIMITS_VIEW, type UsageLimitsView } from "./usagePagePreferences";
 import type { LimitUsage } from "./useLimitUsage";
@@ -100,45 +97,6 @@ function ExternalUsageInfo({ link }: { readonly link: ExternalUsageLink }) {
   );
 }
 
-function OtherModelsMenu({
-  label,
-  checked,
-}: {
-  readonly label: string;
-  readonly checked: boolean;
-}) {
-  const gt = useGT();
-  return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            className="-my-0.5"
-            aria-label={gt`More actions for ${{ label }}`}
-          />
-        }
-      >
-        <EllipsisIcon className="size-3.5" />
-      </MenuTrigger>
-      <MenuPopup align="start">
-        <MenuCheckboxItem variant="switch" checked={checked} onCheckedChange={saveShowOtherModels}>
-          {gt`Other models`}
-        </MenuCheckboxItem>
-      </MenuPopup>
-    </Menu>
-  );
-}
-
-const SHOW_OTHER_MODELS_KEY = "t3code:usage-limits:show-other-models";
-
-// A choice storage rejects still applies for this session.
-const saveShowOtherModels = (show: boolean) =>
-  writeLocalStorageValue(SHOW_OTHER_MODELS_KEY, show, false, Schema.Boolean, {
-    keepRejected: true,
-  });
-
 const NO_USAGE: LimitUsage = new Map();
 
 export function UsageLimitsPooled({
@@ -180,14 +138,11 @@ export function UsageLimitsPooled({
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
-  const [showOtherModels] = useLocalStorage(SHOW_OTHER_MODELS_KEY, false, Schema.Boolean);
-  // Antigravity's untouched Claude and GPT quotas wait behind its "Other models" switch.
-  const otherModels = new Set<LimitPool["driver"]>();
+  // Antigravity's untouched Claude and GPT quotas wait behind a switch in the top bar's menu.
+  const showOtherModels = useShowOtherModels();
   const listedPools = pools.map((pool) => {
     const { windows, hasOtherModels } = limitPageWindows(pool, showOtherModels);
-    if (!hasOtherModels) return pool;
-    otherModels.add(pool.driver);
-    return { ...pool, windows };
+    return hasOtherModels ? { ...pool, windows } : pool;
   });
   const shownPools = listedPools.filter(({ driver }) => selected === null || driver === selected);
   const asideOf = (pool: LimitPool) => (
@@ -197,12 +152,6 @@ export function UsageLimitsPooled({
         .map((link) => (
           <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
         ))}
-      {otherModels.has(pool.driver) ? (
-        <OtherModelsMenu
-          label={providerClients.get(pool.driver)?.label ?? String(pool.driver)}
-          checked={showOtherModels}
-        />
-      ) : null}
     </>
   );
   return (

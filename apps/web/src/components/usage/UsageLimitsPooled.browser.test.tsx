@@ -3,7 +3,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -12,7 +12,9 @@ import {
   resolveProviderInstanceInitials,
 } from "~/providerInstances";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { LimitViewMenu } from "./UsageLimitControls";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { DEFAULT_LIMITS_VIEW } from "./usagePagePreferences";
 
 const now = Date.parse("2026-01-01T00:00:00.000Z");
 
@@ -89,4 +91,54 @@ it.each([
     default: await popoverBadge(/12% left/, "12%"),
     second: await popoverBadge(/100% left/, "100%"),
   }).toEqual({ default: defaultBadge, second: secondBadge });
+});
+
+it("the view menu brings back Antigravity's untouched Claude and GPT limits", async () => {
+  localStorage.removeItem("t3code:usage-limits:show-other-models");
+  const provider = claude("antigravity", 0, "2026-01-07T00:00:00.000Z");
+  const window = provider.usageLimits!.windows[0]!;
+  const presentations = new Map([
+    [
+      EnvironmentId.make("primary"),
+      {
+        entry: { target: { label: "Local" } },
+        serverConfig: {
+          providers: [
+            {
+              ...provider,
+              driver: ProviderDriverKind.make("antigravity"),
+              displayName: "Antigravity",
+              usageLimits: {
+                ...provider.usageLimits!,
+                windows: [
+                  { ...window, id: "gemini-weekly", label: "Gemini weekly", usedPercent: 60 },
+                  { ...window, id: "3p-weekly", label: "Claude and GPT weekly" },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ],
+  ]);
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <LimitViewMenu
+        presentations={presentations}
+        now={now}
+        detail="simple"
+        onDetailChange={() => {}}
+        view={DEFAULT_LIMITS_VIEW}
+        onViewChange={() => {}}
+      />
+      <UsageLimitsPooled simple now={now} presentations={presentations} />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText(/Gemini weekly/).first()).toBeVisible();
+  expect(screen.getByText(/Claude and GPT weekly/).elements()).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Limits view: Simple" }));
+  await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Other Antigravity models" }));
+  await expect.element(screen.getByText(/Claude and GPT weekly/).first()).toBeInTheDocument();
+  localStorage.removeItem("t3code:usage-limits:show-other-models");
 });
