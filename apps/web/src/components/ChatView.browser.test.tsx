@@ -2626,6 +2626,8 @@ it("the move card offers a machine that answers again once its picker is opened"
   await expect.element(move).toBeDisabled();
 
   reason = null;
-  await picker.click();
+  // Opened by keyboard: without the app's stylesheet the fork's dock sits above the page.
+  (picker.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
   await expect.element(move).toBeEnabled();
 });
