@@ -48,7 +48,7 @@ export function ThreadTimeline({
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   /** Without the nodes: every tool call replaces them, so the timeline reads them itself. */
-  entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems" | "nodes">;
+  entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems" | "nodes" | "closedQuestions">;
   /** A local draft's optimistic rows; null for a server thread. */
   draftEntries: ReadonlyArray<TimelineEntry> | null;
   activeThreadKey: string | null;
@@ -62,7 +62,9 @@ export function ThreadTimeline({
 }) {
   const m = useMessages();
   const allTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
-  const visibleTurnItems = selectCaptainConversation(allTurnItems, captain);
+  const visibleTurnItems = selectCaptainConversation(allTurnItems, captain, {
+    closedQuestions: true,
+  });
   const status =
     captain === null || detailLoading
       ? null
@@ -87,6 +89,7 @@ export function ThreadTimeline({
       ...entriesInput,
       nodes,
       visibleTurnItems,
+      closedQuestions: captain !== null,
     },
     remembered,
   );

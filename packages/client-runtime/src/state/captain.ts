@@ -377,23 +377,52 @@ function isShownByCaptain({ item }: Row, promotedAtMs: number): boolean {
 // Feeds reuse their last build while they get the same array, so the same rows give the same one.
 const selected = new WeakMap<
   ReadonlyArray<Row>,
-  { readonly promotedAt: string; readonly shown: ReadonlyArray<Row> }
+  { readonly promotedAt: string; readonly closed: boolean; readonly shown: ReadonlyArray<Row> }
 >();
+
+const askedText = (item: Extract<Row["item"], { type: "user_input_request" }>) =>
+  JSON.stringify(
+    item.questions.map(({ question, options }) => [question, options.map(({ label }) => label)]),
+  );
+
+/**
+ * The captain's questions that closed without an answer, which stay readable in its chat. One it
+ * has asked again is left out: the later one stands for it.
+ */
+function closedQuestions(rows: ReadonlyArray<Row>): ReadonlySet<Row> {
+  const closed = new Set<Row>();
+  const askedLater = new Set<string>();
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]!;
+    const { item } = row;
+    if (item.type !== "user_input_request" || item.responseMode !== "message") continue;
+    const text = askedText(item);
+    if (item.status === "cancelled" && !askedLater.has(text)) closed.add(row);
+    askedLater.add(text);
+  }
+  return closed;
+}
 
 /**
  * The conversation a captain's user sees: everything from before the promotion, then only what the
- * user wrote and what the captain sent with `message_user`.
+ * user wrote and what the captain sent with `message_user`. A client that can draw them also asks
+ * for the questions that closed unanswered.
  */
 export function selectCaptainConversation(
   rows: ReadonlyArray<Row>,
   captain: ThreadCaptain | null | undefined,
+  options?: { readonly closedQuestions?: boolean },
 ): ReadonlyArray<Row> {
   if (captain == null) return rows;
+  const closed = options?.closedQuestions === true;
   const previous = selected.get(rows);
-  if (previous?.promotedAt === captain.promotedAt) return previous.shown;
+  if (previous?.promotedAt === captain.promotedAt && previous.closed === closed) {
+    return previous.shown;
+  }
   const promotedAtMs = Date.parse(captain.promotedAt);
-  const shown = rows.filter((row) => isShownByCaptain(row, promotedAtMs));
-  selected.set(rows, { promotedAt: captain.promotedAt, shown });
+  const kept = closed ? closedQuestions(rows) : null;
+  const shown = rows.filter((row) => isShownByCaptain(row, promotedAtMs) || kept?.has(row));
+  selected.set(rows, { promotedAt: captain.promotedAt, closed, shown });
   return shown;
 }
 

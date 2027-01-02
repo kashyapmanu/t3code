@@ -553,6 +553,8 @@ export interface TimelineEntriesInput {
   readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
   readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
   readonly plans?: ReadonlyArray<OrchestrationV2PlanArtifact>;
+  /** A captain's chat draws its questions that closed unanswered instead of logging them. */
+  readonly closedQuestions?: boolean;
   readonly resolve?: MessageResolver;
   readonly locale?: string;
 }
@@ -756,7 +758,13 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    if (STANDALONE_V2_ITEM_TYPES.has(item.type)) {
+    if (
+      STANDALONE_V2_ITEM_TYPES.has(item.type) ||
+      (input.closedQuestions === true &&
+        item.type === "user_input_request" &&
+        item.responseMode === "message" &&
+        item.status === "cancelled")
+    ) {
       entries.push({
         id: item.id,
         kind: "event",
@@ -1011,7 +1019,8 @@ function reuseTimelineEntries(
     !shallow(input.attempts, before.attempts) ||
     !nodesKeepAttempts(before.nodes, input.nodes, before.visibleTurnItems) ||
     !samePlanStatuses(input.plans, before.plans) ||
-    input.resolve !== before.resolve
+    input.resolve !== before.resolve ||
+    input.closedQuestions !== before.closedQuestions
   ) {
     return null;
   }

@@ -5,6 +5,7 @@ import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { isPendingRequestItem } from "./pendingRequestItems";
 import { use } from "react";
 import { V2LifecycleRow } from "./V2LifecycleRow";
+import { ClosedQuestion } from "./ClosedQuestion";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
@@ -60,6 +61,10 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         label={<T>Waiting for your answer</T>}
       />
     );
+  }
+  // Only a captain's closed question gets a row of its own.
+  if (item.type === "user_input_request") {
+    return <ClosedQuestion item={item} threadRef={ctx.threadRef} cwd={ctx.markdownCwd} />;
   }
   if (item.type === "secret_request") {
     return (
